@@ -1,8 +1,11 @@
 import type { DriveInput, GearboxMode } from "../sim/types";
+import type { ControlSettings } from "../game/storage";
+import { DEFAULT_SETTINGS } from "../game/storage";
 
 export interface ControlState {
   input: DriveInput;
   reset: boolean;
+  pause: boolean;
   cycleCar: number;
   toggleCamera: boolean;
   toggleOverhead: boolean;
@@ -14,6 +17,7 @@ const keys = new Set<string>();
 const pressed = new Set<string>();
 let padShiftUp = false;
 let padShiftDown = false;
+let settings: ControlSettings = { ...DEFAULT_SETTINGS.controls };
 
 export function bindControls(): void {
   window.addEventListener("keydown", (event) => {
@@ -26,6 +30,10 @@ export function bindControls(): void {
   });
 }
 
+export function setControlSettings(next: ControlSettings): void {
+  settings = { ...next };
+}
+
 function axis(negative: string[], positive: string[]): number {
   const neg = negative.some((code) => keys.has(code)) ? 1 : 0;
   const pos = positive.some((code) => keys.has(code)) ? 1 : 0;
@@ -34,9 +42,9 @@ function axis(negative: string[], positive: string[]): number {
 
 export function sampleControls(mode: GearboxMode): ControlState {
   const pad = navigator.getGamepads?.()[0] ?? null;
-  const steerKeys = axis(["ArrowLeft", "KeyA"], ["ArrowRight", "KeyD"]);
-  const throttleKeys = keys.has("ArrowUp") || keys.has("KeyW") ? 1 : 0;
-  const brakeKeys = keys.has("ArrowDown") || keys.has("KeyS") ? 1 : 0;
+  const steerKeys = axis(["ArrowLeft", settings.leftKey], ["ArrowRight", settings.rightKey]);
+  const throttleKeys = keys.has("ArrowUp") || keys.has(settings.throttleKey) ? 1 : 0;
+  const brakeKeys = keys.has("ArrowDown") || keys.has(settings.brakeKey) ? 1 : 0;
   const padSteer = pad ? pad.axes[0] ?? 0 : 0;
   const padThrottle = pad ? pad.buttons[7]?.value ?? 0 : 0;
   const padBrake = pad ? pad.buttons[6]?.value ?? 0 : 0;
@@ -47,11 +55,12 @@ export function sampleControls(mode: GearboxMode): ControlState {
   const shiftDown = consumeEdge("KeyQ") || (padDown && !padShiftDown);
   padShiftUp = padUp;
   padShiftDown = padDown;
+  const sensitivity = settings.steerSensitivity;
 
   const input: DriveInput = {
     throttle: Math.max(throttleKeys, padThrottle),
     brake: Math.max(brakeKeys, padBrake),
-    steer: Math.max(-1, Math.min(1, steerKeys !== 0 ? steerKeys : padSteer)),
+    steer: Math.max(-1, Math.min(1, (steerKeys !== 0 ? steerKeys : padSteer) * sensitivity)),
     handbrake,
     clutch: keys.has("KeyX") ? 1 : 0,
     shiftUp,
@@ -64,22 +73,15 @@ export function sampleControls(mode: GearboxMode): ControlState {
   return {
     input,
     reset: consumeEdge("Backspace"),
+    pause: consumeEdge("Escape"),
     cycleCar: consumeEdge("BracketRight") ? 1 : consumeEdge("BracketLeft") ? -1 : 0,
     toggleCamera: consumeEdge("KeyC"),
     toggleOverhead: consumeEdge("KeyO"),
-    course: consumeEdge("Digit0")
-      ? "free"
-      : consumeEdge("Digit4")
-        ? "financial-loop"
-        : consumeEdge("Digit5")
-          ? "waterfront-loop"
-          : consumeEdge("Digit6")
-            ? "old-town-loop"
-            : null,
+    course: null,
     assistToggle: {
-      abs: consumeEdge("Digit1"),
-      tractionControl: consumeEdge("Digit2"),
-      stabilityControl: consumeEdge("Digit3"),
+      abs: false,
+      tractionControl: false,
+      stabilityControl: false,
     },
   };
 }

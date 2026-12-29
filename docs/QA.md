@@ -1,13 +1,13 @@
 # QA log
 
-Stage 2 adds the downtown Toronto world. Stage 1 physics checks still run on the proving ground.
+Stage 3 adds the race loop, AI opponents, menus, HUD, settings, and saved best laps. Stage 1 physics checks still run on the proving ground. Stage 2 city checks still run on the Toronto world.
 
 ## How this was tested
 
-- `npm test`: 27 Vitest checks, 16 from Stage 1 and 11 for the city
+- `npm test`: 45 Vitest checks, 27 from Stages 1 and 2 and 18 for the race loop
 - `npm run build`: TypeScript and production bundle
-- `npm run test:e2e`: 1 Playwright check that loads downtown Toronto and drives with real key presses
-- Browser pass: free roam on Front Street West, circuit barriers, landmark views, and an overhead view
+- `npm run test:e2e`: 1 Playwright check that plays the menu into free roam, time trial, settings, and a quick race, then returns to the menu from the results screen
+- Browser pass: main menu, settings, free roam, countdown, pause, quick race HUD, and results
 
 ## Stage 1 physics, still measured on the proving ground
 
@@ -20,76 +20,48 @@ Stage 2 adds the downtown Toronto world. Stage 1 physics checks still run on the
 
 Those Stage 1 numbers were not remeasured in this stage. The Stage 1 tests still pass.
 
-## Map bake
+## Race rules
 
-- Source: OpenStreetMap, baked into `data/toronto/city.json`
-- File size: 859941 bytes
-- Roads: 1377
-- Buildings: 3046
-- Street signs: 180
-- Shoreline points: 119
-- Origin: 43.6453, -79.3806
-- Free roam spawn: Front Street West
+Headless checks cover:
 
-## Landmark checks
+- Skipping a nearby checkpoint invalidates the lap and leaves the next required checkpoint unchanged
+- Driving forward while facing backward raises the wrong-way warning
+- Reset to track returns the player to the last checkpoint and adds a 3 s penalty
+- A photo finish is ordered by exact finish time when two cars finish within 0.05 s
+- Restarting mid-race returns the field to the grid and countdown
+- Crossing the start line keeps positions and gaps continuous
+- A time trial records a best lap and replays it as a ghost
+- Corrupted saved data falls back to defaults, and out-of-range settings are clamped
 
-Independent published coordinates are projected with the same local frame and compared with the baked landmark positions. Position tolerance is 40 m. Pairwise distance tolerance is 25 m.
+Cutting the track adds a 2 s penalty and invalidates the lap. The results screen waits until every car has finished, then shows the order.
 
-Measured position deltas against those published coordinates:
+## Full grid races
 
-| Landmark | Delta (m) |
-| --- | ---: |
-| CN Tower | 5.3 |
-| Rogers Centre | 29.0 |
-| Union Station | 31.7 |
-| Toronto City Hall | 27.1 |
-| Nathan Phillips Square | 25.1 |
-| Gooderham Building | 2.2 |
+Each race is 1 lap, 6 cars, seed 4. The player car is driven by the hard AI so the whole field can finish. Times below are the five AI opponents, in seconds. Every car finished, and no car needed a reset.
 
-Measured distance deltas:
+| Circuit | Difficulty | AI lap times (s) | Race time (s) |
+| --- | --- | --- | ---: |
+| Financial District Loop | easy | 116.7, 126.6, 121.3, 125.0, 123.2 | 126.6 |
+| Financial District Loop | medium | 99.7, 108.1, 106.3, 106.3, 103.7 | 108.1 |
+| Financial District Loop | hard | 90.9, 97.2, 96.5, 96.3, 94.2 | 97.2 |
+| Waterfront Loop | easy | 109.1, 114.3, 114.4, 116.1, 116.3 | 116.3 |
+| Waterfront Loop | medium | 93.6, 98.7, 98.7, 99.9, 99.5 | 99.9 |
+| Waterfront Loop | hard | 87.7, 90.5, 92.1, 97.1, 94.5 | 97.1 |
+| Old Town Loop | easy | 83.9, 89.1, 89.3, 90.9, 91.1 | 91.1 |
+| Old Town Loop | medium | 72.2, 77.3, 77.1, 78.4, 77.9 | 78.4 |
+| Old Town Loop | hard | 68.6, 71.1, 70.9, 72.0, 71.6 | 72.0 |
 
-| Pair | Real (m) | Baked (m) | Delta (m) |
-| --- | ---: | ---: | ---: |
-| CN Tower to Rogers Centre | 215.0 | 198.7 | 16.3 |
-| CN Tower to Union Station | 584.2 | 593.8 | 9.6 |
-| Union Station to City Hall | 1031.5 | 1026.6 | 4.8 |
-| City Hall to Nathan Phillips Square | 95.1 | 103.6 | 8.5 |
-| Union Station to Gooderham | 651.4 | 635.7 | 15.7 |
-| CN Tower to Gooderham | 1214.5 | 1217.5 | 3.1 |
-| Rogers Centre to City Hall | 1395.6 | 1394.1 | 1.4 |
+Hard opponents are faster than easy opponents because they brake later, carry more corner speed, and make fewer steering mistakes. They use the same vehicle physics as the player. A separate check requires the hard Old Town average to be at least 4 s faster than easy.
 
-## Circuits
+A solo hard time trial on Old Town Loop finished in 67.1 s with no reset.
 
-| Circuit | Streets | Length (m) | Checkpoints | Driver time (s) | Checkpoints hit |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Financial District Loop | Bay, Front West, York, King West | 1182.2 | 25 | 64.48 | 25 |
-| Waterfront Loop | Queens Quay West, York, Bremner, Lower Simcoe | 1088.5 | 23 | 60.32 | 23 |
-| Old Town Loop | Front East, Jarvis, King East, Church | 725.5 | 16 | 41.99 | 16 |
-
-Each racing line is closed, with corner gaps of 0.0 m. A car-sized box sampled along every line hits no wall. The automated driver stayed finite, held a nearly constant ride height of about 0.356 m, and returned to the start.
-
-## Collision abuse
-
-A fast car driven into a waterfront barrier, the shoreline, the west map edge, and the CN Tower stayed finite and did not fall through the world. The shoreline test kept the car north of the sampled shore point. The tower test kept the car more than 6 m from the tower centre.
-
-## Render budget
-
-Measured from the merged city scene in Node:
-
-- Free roam: 306 draw calls, 152735 triangles
-- Financial District Loop: 307 draw calls, 153919 triangles
-
-Measured in Chrome on the free-roam spawn view:
-
-- 247 draw calls, 121026 triangles
-
-Building shadows are off in the city. The production JavaScript chunk is about 1.43 MB because Three.js and the baked city data are bundled together.
+These pack times are slower than the Stage 2 solo driver because the cars start behind the first corner and race in traffic.
 
 ## Browser
 
-The Playwright test loads downtown Toronto, confirms Harbor GT, Front Street, free roam, and the OpenStreetMap attribution, then drives with W and A.
+The Playwright test opens the main menu, drives free roam with W and A, pauses, starts a time trial, changes graphics to low, starts a quick race, reaches the results screen, and returns to the menu.
 
-A separate browser pass drove Front Street West, switched to the Waterfront Loop, and captured the CN Tower and Rogers Centre, Union Station, City Hall and Nathan Phillips Square, the Gooderham Building, the Gardiner Expressway, Lake Ontario, King Street streetcar tracks, a Spadina Avenue and Front Street West sign, and an overhead view. No page errors were recorded.
+A separate browser pass opened the menu, settings, free roam, time trial countdown, pause, and a quick race. After the start-line position fix, the HUD stayed at P1 to P3 with gaps of a few tens of meters. Holding throttle without steering still runs into the first corner barrier, which is expected for a street circuit.
 
 ## Known gaps
 
@@ -99,5 +71,7 @@ A separate browser pass drove Front Street West, switched to the Waterfront Loop
 - Curbs, markings, and tracks are visual. They do not change ride height.
 - There are no pedestrians or spectators yet.
 - Circuit driving is closed to traffic, including on streets that are one-way in the source data.
-- The race loop, AI, damage, weather, and audio are later stages.
+- Red circuit barriers are easy to hit if the driver does not steer for the corner.
+- The city scene is heavy on a software renderer. Low graphics reduces pixel ratio, shadows, and fog.
+- Damage, weather, tire wear, and audio are later stages.
 - Raw OSM tiles are not in the repository. Rebaking needs those tiles locally.

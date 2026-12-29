@@ -7,7 +7,7 @@ export default defineConfig({
   retries: 0,
   workers: 1,
   reporter: [["list"]],
-  timeout: 60000,
+  timeout: 180000,
   use: {
     baseURL: "http://127.0.0.1:4173",
     trace: "off",

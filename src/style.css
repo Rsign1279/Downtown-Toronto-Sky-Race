@@ -28,13 +28,85 @@ body {
   pointer-events: none;
 }
 
-.panel {
+#hud.interactive {
+  pointer-events: auto;
+}
+
+.panel,
+.menu {
   position: absolute;
-  background: rgba(12, 16, 22, 0.72);
+  background: rgba(12, 16, 22, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
   padding: 12px 14px;
   backdrop-filter: blur(8px);
+}
+
+.menu {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(460px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.menu h1,
+.panel h1 {
+  margin: 0;
+  font-size: 28px;
+}
+
+.panel h1 {
+  font-size: 18px;
+}
+
+.eyebrow {
+  margin: 0;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #d7a441;
+  font-size: 12px;
+}
+
+.mode-row,
+.menu-actions,
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+button,
+select,
+input {
+  font: inherit;
+}
+
+button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  border-radius: 999px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+button.active,
+button.primary {
+  background: #d7a441;
+  color: #1a1408;
+  border-color: transparent;
+}
+
+label {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
 }
 
 .top-left {
@@ -65,33 +137,15 @@ body {
   letter-spacing: -0.04em;
 }
 
+.place {
+  margin-top: 6px;
+  font-size: 28px;
+  font-weight: 700;
+}
+
 .muted {
   color: #c5c0b6;
   font-size: 13px;
-}
-
-.row {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
-
-.chip {
-  border-radius: 999px;
-  padding: 3px 8px;
-  background: rgba(255, 255, 255, 0.08);
-  font-size: 12px;
-}
-
-.chip.on {
-  background: #d7a441;
-  color: #1a1408;
-}
-
-h1 {
-  margin: 0 0 4px;
-  font-size: 18px;
 }
 
 .street {
@@ -103,4 +157,48 @@ h1 {
 .attribution {
   text-align: right;
   max-width: 280px;
+}
+
+#minimap {
+  position: absolute;
+  right: 16px;
+  bottom: 84px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.countdown,
+.warning {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 700;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+.countdown {
+  top: 18%;
+  font-size: 84px;
+}
+
+.warning {
+  top: 32%;
+  font-size: 28px;
+  color: #ffd27a;
+}
+
+.results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
 }

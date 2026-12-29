@@ -26,6 +26,7 @@ Landmark checks use independent published coordinates for the CN Tower, Rogers C
 - Four fictional cars: Harbor GT, Lakeshore RS, Queen Compact, and Don Valley V8. Meshes are built in code from each car's dimensions and paint colors.
 - Proving ground surfaces, lane marks, and barriers are generated in code.
 - Toronto roads, sidewalks, curbs, lane markings, streetcar tracks, facades, signs, signals, barriers, and landmark meshes are generated in code from the baked extract.
-- HUD layout and the favicon are original.
+- HUD layout, menus, minimap, and the favicon are original.
+- Race rules, AI driving, and the ghost lap are original simulation code.
 
 No real car-brand or sponsor marks are included.

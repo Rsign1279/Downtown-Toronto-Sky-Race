@@ -63,13 +63,41 @@ function createProvingGroundScene(scene: THREE.Scene, world: World): void {
   }
 }
 
-export function createScene(world: World): SceneView {
+export type GraphicsQuality = "low" | "medium" | "high";
+
+export function pixelRatioFor(quality: GraphicsQuality): number {
+  if (quality === "low") return 1;
+  if (quality === "medium") return Math.min(window.devicePixelRatio, 1.25);
+  return Math.min(window.devicePixelRatio, 1.75);
+}
+
+export function applyGraphicsQuality(view: SceneView, quality: GraphicsQuality, city: boolean): void {
+  view.renderer.setPixelRatio(pixelRatioFor(quality));
+  view.renderer.setSize(window.innerWidth, window.innerHeight);
+  view.renderer.shadowMap.enabled = quality !== "low" && !city ? true : quality === "high";
+  view.sun.castShadow = view.renderer.shadowMap.enabled;
+  const fog = view.scene.fog;
+  if (fog && "near" in fog) {
+    if (quality === "low") {
+      fog.near = city ? 180 : 90;
+      fog.far = city ? 900 : 380;
+    } else if (quality === "medium") {
+      fog.near = city ? 280 : 140;
+      fog.far = city ? 1600 : 540;
+    } else {
+      fog.near = city ? 380 : 180;
+      fog.far = city ? 2600 : 720;
+    }
+  }
+}
+
+export function createScene(world: World, quality: GraphicsQuality = "high"): SceneView {
   const canvas = document.querySelector<HTMLCanvasElement>("#view");
   if (!canvas) throw new Error("Missing canvas");
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== "low" });
+  renderer.setPixelRatio(pixelRatioFor(quality));
   renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = world.kind !== "toronto";
+  renderer.shadowMap.enabled = quality === "high" || world.kind !== "toronto";
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
@@ -100,5 +128,7 @@ export function createScene(world: World): SceneView {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  return { scene, camera, renderer, sun };
+  const view = { scene, camera, renderer, sun };
+  applyGraphicsQuality(view, quality, city);
+  return view;
 }
