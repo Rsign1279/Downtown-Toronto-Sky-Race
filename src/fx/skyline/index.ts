@@ -1,0 +1,200 @@
+import * as THREE from "three";
+import { VIEWPOINTS } from "./data";
+import { hideCoreBuildings, buildMassing, updateMassingNight } from "./massing";
+import { buildLandmarks, hideStandIns } from "./landmarks";
+import { mountSkylinePanel, type SkylinePanelState } from "./panel";
+import { applyViewpoint, flyoverPose, viewpointById } from "./viewpoints";
+import type { FxModule, SkylineContext, SkylineQuality, SkylineState } from "./types";
+
+const STORAGE_KEY = "toronto-fx-skyline";
+
+interface StoredSkyline extends SkylinePanelState {
+  viewpoint: string | null;
+}
+
+function defaultStored(): StoredSkyline {
+  return { massing: true, landmarks: true, facades: true, viewpoints: true, flyover: false, viewpoint: null };
+}
+
+function loadStored(): StoredSkyline {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return defaultStored();
+    return { ...defaultStored(), ...JSON.parse(raw) as Partial<StoredSkyline> };
+  } catch {
+    return defaultStored();
+  }
+}
+
+function saveStored(state: StoredSkyline): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    /* storage may be blocked */
+  }
+}
+
+function extendView(ctx: SkylineContext, quality: SkylineQuality): void {
+  const far = quality === "low" ? 7800 : quality === "medium" ? 9800 : 12000;
+  if (ctx.camera.far < far) {
+    ctx.camera.far = far;
+    ctx.camera.updateProjectionMatrix();
+  }
+  const fog = ctx.scene.fog;
+  if (fog && "far" in fog) {
+    const fogFar = quality === "low" ? 4200 : quality === "medium" ? 6800 : 8600;
+    if (fog.far < fogFar) fog.far = fogFar;
+  }
+}
+
+export function createModule(ctx: SkylineContext): FxModule {
+  const stored = loadStored();
+  let quality = ctx.quality;
+  let massing = stored.massing;
+  let landmarks = stored.landmarks;
+  let facades = stored.facades;
+  let viewpoints = stored.viewpoints;
+  let flyover = stored.flyover;
+  let viewpointId = stored.viewpoint;
+  let flyTime = 0;
+  let massingBuild = buildMassing(quality, true);
+  let landmarkBuild = buildLandmarks(quality);
+  const root = new THREE.Group();
+  root.name = "skyline-fx";
+  root.add(massingBuild.group);
+  root.add(landmarkBuild.group);
+  ctx.scene.add(root);
+
+  const applyVisibility = () => {
+    massingBuild.group.visible = massing;
+    landmarkBuild.group.visible = landmarks;
+    hideCoreBuildings(ctx.city, massing);
+    hideStandIns(ctx.city, landmarks);
+    for (const material of massingBuild.materials) {
+      material.vertexColors = facades;
+      material.needsUpdate = true;
+    }
+  };
+
+  const rebuild = () => {
+    root.remove(massingBuild.group);
+    root.remove(landmarkBuild.group);
+    massingBuild.group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      mesh.geometry?.dispose();
+    });
+    landmarkBuild.group.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      mesh.geometry?.dispose();
+    });
+    massingBuild = buildMassing(quality, true);
+    landmarkBuild = buildLandmarks(quality);
+    root.add(massingBuild.group);
+    root.add(landmarkBuild.group);
+    applyVisibility();
+  };
+
+  const persist = () => saveStored({ massing, landmarks, facades, viewpoints, flyover, viewpoint: viewpointId });
+
+  const panelState = (): SkylinePanelState => ({ massing, landmarks, facades, viewpoints, flyover });
+  if (typeof document !== "undefined") {
+    mountSkylinePanel(
+      panelState(),
+      (next) => {
+        massing = next.massing;
+        landmarks = next.landmarks;
+        facades = next.facades;
+        viewpoints = next.viewpoints;
+        flyover = next.flyover;
+        persist();
+        applyVisibility();
+      },
+      (id) => {
+        viewpointId = id;
+        persist();
+      },
+      VIEWPOINTS.map((item) => ({ id: item.id, label: item.label })),
+    );
+  }
+
+  applyVisibility();
+  extendView(ctx, quality);
+
+  const api = {
+    id: "skyline",
+    features: [
+      { id: "massing", label: "Extended massing" },
+      { id: "landmarks", label: "Hero landmarks" },
+      { id: "facades", label: "Facades and roofs" },
+      { id: "viewpoints", label: "Reference viewpoints" },
+    ],
+    setEnabled(featureId: string, on: boolean) {
+      if (featureId === "massing") massing = on;
+      if (featureId === "landmarks") landmarks = on;
+      if (featureId === "facades") facades = on;
+      if (featureId === "viewpoints") viewpoints = on;
+      persist();
+      applyVisibility();
+    },
+    setQuality(next: SkylineQuality) {
+      quality = next;
+      rebuild();
+      extendView(ctx, quality);
+    },
+    update(dt: number, state: SkylineState) {
+      flyTime += dt;
+      extendView(ctx, quality);
+      if (facades) updateMassingNight(massingBuild.materials, state.timeOfDay);
+      if (!viewpoints) return;
+      if (flyover) {
+        const pose = flyoverPose(flyTime);
+        ctx.camera.position.copy(pose.position);
+        ctx.camera.lookAt(pose.target);
+        ctx.camera.fov = pose.fov;
+        ctx.camera.updateProjectionMatrix();
+        return;
+      }
+      if (viewpointId) applyViewpoint(ctx.camera, viewpointById(viewpointId));
+    },
+    resize(_w: number, _h: number) {
+      ctx.camera.updateProjectionMatrix();
+    },
+    dispose() {
+      hideCoreBuildings(ctx.city, false);
+      hideStandIns(ctx.city, false);
+      ctx.scene.remove(root);
+      root.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const material = mesh.material;
+        if (Array.isArray(material)) material.forEach((item) => item.dispose());
+        else material?.dispose();
+      });
+      document.getElementById("skyline-fx-panel")?.remove();
+    },
+    stats() {
+      return {
+        massing: massingBuild.stats,
+        landmarks: landmarkBuild.heights,
+        viewpoint: viewpointId,
+        flyover,
+      };
+    },
+    setViewpoint(id: string | null) {
+      viewpointId = id;
+      persist();
+    },
+    setFlyover(on: boolean) {
+      flyover = on;
+      persist();
+    },
+  };
+
+  if (typeof window !== "undefined") {
+    const globalFx = ((window as unknown as { __fx?: Record<string, unknown> }).__fx ??= {});
+    globalFx.skyline = api;
+  }
+  return api;
+}
+
+export type { FxModule, SkylineContext, SkylineState };

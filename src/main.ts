@@ -30,6 +30,7 @@ import {
   type MenuSelection,
   type Screen,
 } from "./ui/hud";
+import { createModule as createSkylineModule, type FxModule as SkylineModule } from "./fx/skyline";
 
 const hudRoot = document.querySelector<HTMLElement>("#hud");
 if (!hudRoot) throw new Error("Missing HUD");
@@ -78,6 +79,35 @@ let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
 const audio = new RaceAudio();
+let skyline: SkylineModule | null = null;
+
+function skylineState(inMenu: boolean) {
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: 0,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu,
+  };
+}
+
+function attachSkyline(): void {
+  skyline?.dispose();
+  skyline = null;
+  if (!view) return;
+  skyline = createSkylineModule({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
 
 bindControls();
 
@@ -117,9 +147,12 @@ function clearCars(): void {
 
 function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
+  skyline?.dispose();
+  skyline = null;
   clearCars();
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+  attachSkyline();
 }
 
 function rebuildScene(next: RaceSession): void {
@@ -544,6 +577,7 @@ function drawFrame(now: number): void {
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
+    skyline?.update(dt, skylineState(true));
     view.renderer.render(view.scene, view.camera);
     requestAnimationFrame(frame);
     return;
@@ -557,6 +591,7 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  skyline?.update(dt, skylineState(false));
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
     if (clock) clock.textContent = `${replayTime.toFixed(1)} s · ${cameraMode}`;
@@ -755,6 +790,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  if (view) skyline?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();
