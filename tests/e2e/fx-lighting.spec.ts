@@ -110,6 +110,67 @@ test("lighting features toggle, survive time and weather, and stay finite", asyn
   expect(errors).toEqual([]);
 });
 
+test("city shadows visibly darken the road", async ({ page }) => {
+  await waitReady(page);
+  await page.getByRole("button", { name: "Free roam" }).click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.locator(".street")).toBeVisible();
+  await page.evaluate(() => {
+    window.__RACE_TEST__!.setTimeOfDay("day");
+    window.__RACE_TEST__!.setWeather("dry");
+    window.__RACE_TEST__!.setCamera("chase");
+  });
+  await page.waitForTimeout(700);
+  await page.evaluate(() => {
+    (window as unknown as { __fx: { lighting: { setEnabled: (id: string, on: boolean) => void } } }).__fx.lighting.setEnabled("shadows", true);
+  });
+  await page.waitForTimeout(500);
+  const sample = await page.evaluate(async () => {
+    const canvas = document.querySelector("canvas");
+    return { width: canvas?.width ?? 0, height: canvas?.height ?? 0 };
+  });
+  const shotOn = await page.screenshot({ type: "png" });
+  await page.evaluate(() => {
+    (window as unknown as { __fx: { lighting: { setEnabled: (id: string, on: boolean) => void } } }).__fx.lighting.setEnabled("shadows", false);
+  });
+  await page.waitForTimeout(500);
+  const shotOff = await page.screenshot({ type: "png" });
+  const delta = await page.evaluate(async ({ on, off }) => {
+    const load = async (encoded: string) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${encoded}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Missing 2d context");
+      ctx.drawImage(image, 0, 0);
+      return ctx;
+    };
+    const onCtx = await load(on);
+    const offCtx = await load(off);
+    const luma = (data: Uint8ClampedArray) => 0.2126 * data[0]! + 0.7152 * data[1]! + 0.0722 * data[2]!;
+    let darkened = 0;
+    let best = 0;
+    const w = onCtx.canvas.width;
+    const h = onCtx.canvas.height;
+    for (let y = Math.floor(h * 0.55); y < Math.floor(h * 0.88); y += 6) {
+      for (let x = Math.floor(w * 0.28); x < Math.floor(w * 0.78); x += 6) {
+        const onL = luma(onCtx.getImageData(x, y, 1, 1).data);
+        const offL = luma(offCtx.getImageData(x, y, 1, 1).data);
+        const delta = offL - onL;
+        if (delta > best) best = delta;
+        if (delta > 6) darkened += 1;
+      }
+    }
+    return { onL: 0, offL: 0, delta: best, darkened };
+  }, { on: shotOn.toString("base64"), off: shotOff.toString("base64") });
+  expect(sample.width).toBeGreaterThan(0);
+  expect(delta.delta).toBeGreaterThan(6);
+  expect(delta.darkened).toBeGreaterThan(8);
+});
+
 test("planar reflection math places a marker on the mirrored pixel", async ({ page }) => {
   await waitReady(page);
   const error = await page.evaluate(() => {

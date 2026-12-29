@@ -252,6 +252,7 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
     ctx.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
+      if (mesh.userData.kind === "water" || mesh.userData.surface === "water") return;
       const material = mesh.material;
       const list = Array.isArray(material) ? material : [material];
       for (const item of list) if (item) patchMaterial(item, uniforms);
@@ -280,19 +281,22 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
         lastKey = key;
         const hemi = ctx.hemi;
         if (state.timeOfDay === "night") {
-          hemi.color.setHex(0x8ea4c8);
-          hemi.groundColor.setHex(0x1a1814);
+          hemi.color.setHex(0x6d82a8);
+          hemi.groundColor.setHex(0x12100e);
+          hemi.intensity = 0.12;
         } else if (state.timeOfDay === "dusk") {
-          hemi.color.setHex(0xffc8a0);
+          hemi.color.setHex(state.weather === "rain" ? 0x8aa0b8 : 0xffc8a0);
           hemi.groundColor.setHex(0x3a2a22);
+          hemi.intensity = 0.28;
         } else if (state.weather !== "dry") {
           hemi.color.setHex(0xd5dee6);
           hemi.groundColor.setHex(0x3d4440);
+          hemi.intensity = 0.4;
         } else {
           hemi.color.setHex(0xe7f2ff);
           hemi.groundColor.setHex(0x3d4a3a);
+          hemi.intensity = 0.42;
         }
-        hemi.intensity = THREE.MathUtils.clamp(hemi.intensity, 0.4, 1.2);
       }
     },
     resize() {},

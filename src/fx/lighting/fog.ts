@@ -28,12 +28,16 @@ export function createFog(ctx: LightingContext): FeatureRuntime {
       ctx.camera.updateProjectionMatrix();
       const look = lightingFor(state.timeOfDay, state.weather);
       const near = quality === "low" ? 420 : quality === "medium" ? 700 : 980;
+      let fogHex = look.fog;
+      if (state.timeOfDay === "dusk" && state.weather === "rain") fogHex = 0x5d7390;
+      else if (state.timeOfDay === "dusk") fogHex = 0xc48462;
+      else if (state.timeOfDay === "night") fogHex = 0x0a1018;
       if (ctx.scene.fog && "far" in ctx.scene.fog) {
         ctx.scene.fog.near = near;
         ctx.scene.fog.far = budget.fogFar;
-        ctx.scene.fog.color.setHex(look.fog);
+        ctx.scene.fog.color.setHex(fogHex);
       } else {
-        ctx.scene.fog = new THREE.Fog(look.fog, near, budget.fogFar);
+        ctx.scene.fog = new THREE.Fog(fogHex, near, budget.fogFar);
       }
     },
     resize() {},

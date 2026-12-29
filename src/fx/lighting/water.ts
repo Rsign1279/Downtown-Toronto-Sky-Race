@@ -15,8 +15,8 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
     uniforms: {
       time: { value: 0 },
       sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.2) },
-      deepColor: { value: new THREE.Color(0x0b3d66) },
-      shallowColor: { value: new THREE.Color(0x1d6f8f) },
+      deepColor: { value: new THREE.Color(0x05243f) },
+      shallowColor: { value: new THREE.Color(0x0d4d73) },
       skyTint: { value: new THREE.Color(0x9ec4de) },
     },
     vertexShader: `
@@ -25,11 +25,13 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
       uniform float time;
       void main() {
         vec3 pos = position;
-        float wave = sin(pos.x * 0.08 + time * 1.1) * 0.08 + cos(pos.z * 0.07 + time * 0.9) * 0.06;
+        float wave = sin(pos.x * 0.21 + time * 1.3) * 0.045 + cos(pos.z * 0.19 + time * 1.05) * 0.035 + sin((pos.x + pos.z) * 0.47 + time * 1.7) * 0.018;
         pos.y += wave;
         vec4 world = modelMatrix * vec4(pos, 1.0);
         vWorld = world.xyz;
-        vNormal = normalize(mat3(modelMatrix) * vec3(-0.08 * cos(pos.x * 0.08 + time * 1.1), 1.0, 0.07 * sin(pos.z * 0.07 + time * 0.9)));
+        float dx = 0.21 * 0.045 * cos(pos.x * 0.21 + time * 1.3) + 0.47 * 0.018 * cos((pos.x + pos.z) * 0.47 + time * 1.7);
+        float dz = -0.19 * 0.035 * sin(pos.z * 0.19 + time * 1.05) + 0.47 * 0.018 * cos((pos.x + pos.z) * 0.47 + time * 1.7);
+        vNormal = normalize(mat3(modelMatrix) * vec3(-dx, 1.0, -dz));
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,

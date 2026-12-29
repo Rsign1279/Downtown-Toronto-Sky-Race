@@ -13,7 +13,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
   sky.frustumCulled = false;
   sky.material.fragmentShader = sky.material.fragmentShader.replace(
     "gl_FragColor = vec4( texColor, 1.0 );",
-    "vec3 mapped = texColor / (texColor + vec3(1.0));\n\t\t\tgl_FragColor = vec4(mapped, 1.0);",
+    "vec3 mapped = (texColor * 0.62) / (texColor * 0.62 + vec3(1.0));\n\t\t\tgl_FragColor = vec4(mapped, 1.0);",
   );
   sky.material.needsUpdate = true;
   ctx.scene.add(sky);
@@ -32,7 +32,8 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     uniforms.sunPosition!.value.set(skyDir.x, skyDir.y, skyDir.z).multiplyScalar(4000);
     uniforms.cloudCoverage!.value = clouds.coverage;
     uniforms.cloudDensity!.value = clouds.density;
-    uniforms.cloudElevation!.value = state.weather === "dry" ? 0.42 : 0.62;
+    uniforms.cloudScale!.value = state.weather === "dry" ? 0.00042 : 0.00022;
+    uniforms.cloudElevation!.value = state.weather === "dry" ? 0.38 : 0.62;
     uniforms.time!.value = time;
     if (state.timeOfDay === "night") {
       uniforms.rayleigh!.value = 0.25;
@@ -41,19 +42,19 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
       uniforms.cloudCoverage!.value = Math.min(clouds.coverage, 0.28);
       uniforms.cloudDensity!.value = 0.25;
     } else if (state.timeOfDay === "dusk") {
-      uniforms.rayleigh!.value = 2.4;
-      uniforms.mieCoefficient!.value = 0.012;
-      uniforms.showSunDisc!.value = 1;
+      uniforms.rayleigh!.value = state.weather === "rain" ? 1.8 : 2.6;
+      uniforms.mieCoefficient!.value = state.weather === "rain" ? 0.008 : 0.01;
+      uniforms.showSunDisc!.value = state.weather === "rain" ? 0.2 : 1;
     } else if (state.weather !== "dry") {
-      uniforms.rayleigh!.value = 0.7;
-      uniforms.mieCoefficient!.value = 0.02;
-      uniforms.showSunDisc!.value = 0.15;
+      uniforms.rayleigh!.value = 0.85;
+      uniforms.mieCoefficient!.value = 0.016;
+      uniforms.showSunDisc!.value = 0.12;
     } else {
-      uniforms.rayleigh!.value = 2.2;
-      uniforms.mieCoefficient!.value = 0.004;
+      uniforms.rayleigh!.value = 2.8;
+      uniforms.mieCoefficient!.value = 0.0035;
       uniforms.showSunDisc!.value = 1;
-      uniforms.cloudCoverage!.value = 0.46;
-      uniforms.cloudDensity!.value = 0.5;
+      uniforms.cloudCoverage!.value = 0.34;
+      uniforms.cloudDensity!.value = 0.64;
     }
     sky.scale.setScalar(Math.max(12000, lightingBudget(quality).cameraFar * 0.9));
   };
@@ -72,7 +73,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     envTarget?.dispose();
     envTarget = pmrem.fromScene(skyScene, 0, 0.1, 20000, { size: Math.max(256, lightingBudget(quality).envSize) });
       ctx.scene.environment = envTarget.texture;
-      ctx.scene.environmentIntensity = 0.42;
+      ctx.scene.environmentIntensity = state.timeOfDay === "night" ? 0.08 : state.timeOfDay === "dusk" ? 0.28 : 0.34;
     uniforms.showSunDisc!.value = previousDisc;
   };
 
@@ -98,7 +99,21 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
       ctx.scene.background = null;
       rebuildEnv(state);
       const scale = skyExposureScale(state.timeOfDay, state.weather);
-      ctx.hemi.intensity = THREE.MathUtils.clamp(ctx.hemi.intensity * (0.82 + 0.18 * scale), 0.35, 1.2);
+      if (state.timeOfDay === "night") {
+        ctx.hemi.intensity = 0.12;
+        ctx.scene.environmentIntensity = 0.08;
+        ctx.scene.traverse((object) => {
+          const mesh = object as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const material = mesh.material as THREE.MeshStandardMaterial;
+          if (material?.userData?.windows) material.emissiveIntensity = 0.16;
+        });
+      } else if (state.timeOfDay === "day" && state.weather === "dry") {
+        ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.32);
+        ctx.scene.environmentIntensity = 0.18;
+      } else {
+        ctx.hemi.intensity = THREE.MathUtils.clamp(ctx.hemi.intensity * (0.7 + 0.2 * scale), 0.18, 0.7);
+      }
     },
     resize() {},
     dispose() {

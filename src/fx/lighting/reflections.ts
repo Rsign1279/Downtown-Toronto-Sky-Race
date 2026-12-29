@@ -100,8 +100,11 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       varying vec3 vView;
       void main() {
         vec2 uv = vUv.xy / max(vUv.w, 1e-4);
-        float ripple = water > 0.5 ? 0.012 : 0.004 * wetness;
-        uv += ripple * vec2(sin(vWorld.x * 0.35 + time), cos(vWorld.z * 0.31 + time * 0.8));
+        float ripple = water > 0.5 ? 0.006 : 0.003 * wetness;
+        uv += ripple * vec2(
+          sin(vWorld.x * 0.55 + time * 1.2) + 0.45 * sin(vWorld.z * 0.9 + time),
+          cos(vWorld.z * 0.5 + time * 0.9) + 0.45 * cos(vWorld.x * 0.8 - time)
+        );
         float blur = roughness * (1.0 - wetness * 0.65) * 0.012;
         vec3 refl = texture2D(tDiffuse, uv).rgb;
         refl += texture2D(tDiffuse, uv + vec2(blur, 0.0)).rgb;
@@ -128,7 +131,11 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
   let frame = 0;
   let width = 512;
   let height = 288;
-  const target = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType });
+  const target = new THREE.WebGLRenderTarget(width, height, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
   const textureMatrix = new THREE.Matrix4();
   const lakeMat = makeReflectorMaterial("water");
   const roadMat = makeReflectorMaterial("road");
@@ -146,7 +153,13 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
 
   const ensureOverlays = (): void => {
     if (overlays.children.length > 0 || !ctx.city) return;
-    const lake = ctx.city.getObjectByName("lake-ontario") as THREE.Mesh | undefined;
+    let lake = ctx.city.getObjectByName("lake-ontario") as THREE.Mesh | undefined;
+    if (!lake) {
+      ctx.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!lake && mesh.isMesh && (mesh.userData.kind === "water" || mesh.userData.surface === "water")) lake = mesh;
+      });
+    }
     if (lake) {
       const mesh = new THREE.Mesh(lake.geometry, lakeMat);
       mesh.position.copy(lake.position);
@@ -157,7 +170,15 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       mesh.userData.surface = "water";
       overlays.add(mesh);
     }
-    const roads = ctx.city.getObjectByName("roads") as THREE.Mesh | undefined;
+    let roads = ctx.city.getObjectByName("roads") as THREE.Mesh | undefined;
+    if (!roads) {
+      ctx.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!roads && mesh.isMesh && (mesh.userData.kind === "road" || mesh.userData.surface === "asphalt") && mesh.name !== "lighting-road-reflector") {
+          roads = mesh;
+        }
+      });
+    }
     if (roads) {
       const mesh = new THREE.Mesh(roads.geometry, roadMat);
       mesh.position.y = 0.04;
@@ -189,7 +210,9 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       time += dt;
       wetness = state.wetness;
       ensureOverlays();
+      const lakeMesh = overlays.getObjectByName("lighting-lake-reflector");
       overlays.visible = enabled;
+      if (lakeMesh) lakeMesh.visible = enabled && Boolean(lakeMat.uniforms.tDiffuse!.value);
       lakeMat.uniforms.time!.value = time;
       roadMat.uniforms.time!.value = time;
       roadMat.uniforms.wetness!.value = state.wetness;
@@ -199,7 +222,11 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
     },
     preRender(state) {
       skipped = !visible(state);
-      if (skipped) return;
+      const lakeMesh = overlays.getObjectByName("lighting-lake-reflector");
+      if (skipped) {
+        if (lakeMesh) lakeMesh.visible = false;
+        return;
+      }
       frame += 1;
       if (frame % (quality === "high" ? 2 : 3) !== 0 && lakeMat.uniforms.tDiffuse!.value) return;
       ensureOverlays();

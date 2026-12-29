@@ -37,6 +37,10 @@ Tone mapping and post-processing stay in the postfx stream. Light intensities st
 - Existing e2e stayed green after the lighting panel was moved off the replay controls.
 - Headless Chrome on this VM: about 1.7 fps with lighting on and 2.3 fps with lighting off at 1280x720. The city baseline is already slow in this environment. High quality uses 1024 shadow maps, half-rate reflections, and a 0.3 reflection scale.
 
+## Review fix pass
+
+Daytime sun is stronger than ambient so cars, lamps, and buildings cast readable shadows. Night ambient and window emission are reduced so the street is lit by lamps and headlights. The black aerial horizon came from a lake reflection overlay drawn without a valid reflection target. Water is deeper blue with finer ripples, clouds are tighter on clear days, and dusk rain fog is cooler. The lighting panel starts collapsed. Comparison captures hide the HUD. Shadow, GI, and reflection scans honor `userData.kind` and `userData.surface`.
+
 ## Known gaps
 
 - Planar wet-road reflections are visible but weaker than the blue-hour street reference.

@@ -7,16 +7,20 @@ const outDir = "/opt/cursor/artifacts";
 const refDir = "/cursor/stores/bot/toronto-reference";
 
 const shots = [
-  { id: "7m00-sunny-clouds", ref: "5_07m00s_sunny-clouds-over-towers.jpg", time: "day", weather: "dry", pose: [180, 210, 260, -180, 70, -80] },
-  { id: "7m31-soft-evening", ref: "5_07m31s_soft-evening-light.jpg", time: "dusk", weather: "dry", pose: [40, 160, 340, -220, 60, -40] },
-  { id: "8m01-golden-hour", ref: "5_08m01s_golden-hour-aerial.jpg", time: "dusk", weather: "dry", pose: [320, 230, -40, -80, 50, -220] },
-  { id: "9m40-blue-hour", ref: "5_09m40s_blue-hour-city.jpg", time: "dusk", weather: "dry", pose: [80, 150, 420, -200, 40, 20] },
-  { id: "3m18-overcast", ref: "5_03m18s_overcast-skyline.jpg", time: "day", weather: "rain", pose: [60, 130, 520, -240, 50, 40] },
-  { id: "9m05-harbour-water", ref: "1_09m05s_waterfront-west-cluster.jpg", time: "day", weather: "dry", pose: [-420, 14, -1480, -480, 90, -280] },
-  { id: "9m30-dusk-water", ref: "1_09m30s_full-skyline-silhouette.jpg", time: "dusk", weather: "dry", pose: [-280, 10, -1520, -360, 70, -260] },
-  { id: "6m56-wet-street", ref: "4_06m56s_wet-street-blue-hour.jpg", time: "dusk", weather: "rain", pose: [-1220, 6, -360, -1080, 2, -250] },
-  { id: "8m11-glass-reflect", ref: "3_08m11s_glass-reflection-closeup.jpg", time: "day", weather: "dry", pose: [-90, 36, -70, -160, 48, -140] },
+  { id: "7m00-sunny-clouds", ref: "5_07m00s_sunny-clouds-over-towers.jpg", time: "day", weather: "dry", pose: [-80, 280, 620, -260, 70, -40] },
+  { id: "7m31-soft-evening", ref: "5_07m31s_soft-evening-light.jpg", time: "dusk", weather: "dry", pose: [-40, 240, 680, -240, 60, -20] },
+  { id: "8m01-golden-hour", ref: "5_08m01s_golden-hour-aerial.jpg", time: "dusk", weather: "dry", pose: [420, 260, 180, -80, 50, -180] },
+  { id: "9m40-blue-hour", ref: "5_09m40s_blue-hour-city.jpg", time: "dusk", weather: "dry", pose: [40, 230, 760, -220, 40, 40] },
+  { id: "3m18-overcast", ref: "5_03m18s_overcast-skyline.jpg", time: "day", weather: "rain", pose: [20, 220, 820, -240, 50, 20] },
+  { id: "9m05-harbour-water", ref: "1_09m05s_waterfront-west-cluster.jpg", time: "day", weather: "dry", pose: [-420, 16, -1520, -480, 80, -280] },
+  { id: "9m30-dusk-water", ref: "1_09m30s_full-skyline-silhouette.jpg", time: "dusk", weather: "dry", pose: [-280, 14, -1540, -360, 70, -260] },
+  { id: "6m56-wet-street", ref: "4_06m56s_wet-street-blue-hour.jpg", time: "dusk", weather: "rain", pose: [-1220, 8, -340, -1100, 2, -250] },
+  { id: "8m11-glass-reflect", ref: "3_08m11s_glass-reflection-closeup.jpg", time: "day", weather: "dry", pose: [-1228, 4.2, -352, -1180, 8, -300] },
 ];
+
+async function hideHud(page) {
+  await page.addStyleTag({ content: "#hud,#toronto-fx-lighting-panel{display:none !important}" });
+}
 
 function compose(refPath, gamePath, dest) {
   const py = `
@@ -48,6 +52,7 @@ await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
 await page.getByRole("button", { name: "Free roam" }).click();
 await page.getByRole("button", { name: "Start" }).click();
 await page.waitForSelector(".street");
+await hideHud(page);
 
 const written = [];
 for (const shot of shots) {
@@ -87,6 +92,24 @@ await page.evaluate(() => {
 await page.waitForTimeout(500);
 await page.screenshot({ path: path.join(outDir, "lighting-chase-night.png") });
 written.push(path.join(outDir, "lighting-chase-night.png"));
+
+await page.evaluate(() => {
+  window.__RACE_TEST__.setCamera("chase");
+  window.__RACE_TEST__.setTimeOfDay("day");
+  window.__RACE_TEST__.setWeather("dry");
+});
+for (const feature of ["shadows", "gi", "reflections", "sky"]) {
+  await page.evaluate((id) => window.__fx.lighting.setEnabled(id, false), feature);
+  await page.waitForTimeout(400);
+  const offPath = path.join(outDir, `lighting-${feature}-off.png`);
+  await page.screenshot({ path: offPath });
+  written.push(offPath);
+  await page.evaluate((id) => window.__fx.lighting.setEnabled(id, true), feature);
+  await page.waitForTimeout(400);
+  const onPath = path.join(outDir, `lighting-${feature}-on.png`);
+  await page.screenshot({ path: onPath });
+  written.push(onPath);
+}
 
 await browser.close();
 console.log(written.join("\n"));

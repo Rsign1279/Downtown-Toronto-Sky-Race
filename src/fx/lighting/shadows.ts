@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { SunLight } from "three/examples/jsm/lights/SunLight.js";
 import { lightingBudget } from "./budgets";
+import { applyShadowFlags } from "./scan";
 import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
 
 const PATCH_FLAG = "torontoLightingPcss";
@@ -74,20 +74,23 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
   let budget = lightingBudget(quality);
   let softness = 1;
   let scanAge = 0;
+  let casters = 0;
+  let receivers = 0;
+  let patched = false;
+  let shadowMapsReady = false;
   const originalChunk = THREE.ShaderChunk.shadowmap_pars_fragment;
   const originalType = ctx.renderer.shadowMap.type;
-  const sunLight = new SunLight(0xfff4e0, 1.35);
-  sunLight.name = "lighting-sun-csm";
-  sunLight.castShadow = true;
-  ctx.scene.add(sunLight);
-
   const localGroup = new THREE.Group();
   localGroup.name = "lighting-local-shadows";
   ctx.scene.add(localGroup);
 
   const applyPatch = (on: boolean): void => {
     const chunks = THREE.ShaderChunk as unknown as Record<string, string>;
-    if (on && budget.pcss) {
+    const wantPatch = on && budget.pcss;
+    const wantType = wantPatch ? THREE.BasicShadowMap : originalType;
+    if (wantPatch === patched && ctx.renderer.shadowMap.type === wantType) return;
+    patched = wantPatch;
+    if (wantPatch) {
       chunks.shadowmap_pars_fragment = pcssChunk();
       ctx.renderer.shadowMap.type = THREE.BasicShadowMap;
     } else {
@@ -137,36 +140,63 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
   };
 
   const syncSun = (state: LightingFrameState, sunDirection: THREE.Vector3): void => {
-    const shadowsOn = enabled && quality !== "low";
+    const shadowsOn = enabled && quality !== "low" && !state.inMenu;
     ctx.renderer.shadowMap.enabled = shadowsOn || (quality === "high" && !enabled);
     if (!enabled) {
-      sunLight.visible = false;
-      sunLight.castShadow = false;
       ctx.sun.castShadow = quality === "high";
       return;
     }
-    sunLight.visible = true;
-    sunLight.color.copy(ctx.sun.color);
-    sunLight.intensity = Math.max(ctx.sun.intensity, 0.05);
-    sunLight.position.copy(sunDirection).multiplyScalar(120);
-    sunLight.castShadow = shadowsOn;
-    sunLight.shadow.mapSize.set(budget.shadowMapSize, budget.shadowMapSize);
-    sunLight.shadow.camera.far = quality === "high" ? 720 : 520;
-    sunLight.shadow.bias = -0.00025;
-    sunLight.shadow.normalBias = 0.035;
-    sunLight.shadow.radius = (quality === "high" ? 2.4 : 1.6) * softness;
-    if (ctx.sun.intensity > 0) ctx.sun.intensity = 0;
-    ctx.sun.castShadow = false;
+    const extent = quality === "high" ? 280 : 180;
+    const cam = ctx.camera.position;
+    const texel = (extent * 2) / budget.shadowMapSize;
+    const targetX = snapTexel(cam.x, texel);
+    const targetZ = snapTexel(cam.z, texel);
+    ctx.sun.target.position.set(targetX, 0, targetZ);
+    ctx.sun.position.set(
+      targetX + sunDirection.x * 240,
+      Math.max(40, sunDirection.y * 240),
+      targetZ + sunDirection.z * 240,
+    );
+    ctx.sun.target.updateMatrixWorld();
+    ctx.sun.castShadow = shadowsOn;
+    if (ctx.sun.shadow.mapSize.x !== budget.shadowMapSize) {
+      ctx.sun.shadow.mapSize.set(budget.shadowMapSize, budget.shadowMapSize);
+      ctx.sun.shadow.map?.dispose();
+      ctx.sun.shadow.map = null;
+      shadowMapsReady = false;
+    }
+    ctx.sun.shadow.camera.near = 1;
+    ctx.sun.shadow.camera.far = 520;
+    ctx.sun.shadow.camera.left = -extent;
+    ctx.sun.shadow.camera.right = extent;
+    ctx.sun.shadow.camera.top = extent;
+    ctx.sun.shadow.camera.bottom = -extent;
+    ctx.sun.shadow.camera.updateProjectionMatrix();
+    ctx.sun.shadow.bias = -0.0002;
+    ctx.sun.shadow.normalBias = 0.025;
+    ctx.sun.shadow.radius = (quality === "high" ? 1.15 : 0.9) * softness;
+    ctx.sun.shadow.intensity = 1;
+    if (state.timeOfDay === "day" && state.weather === "dry") {
+      ctx.sun.intensity = 1.75;
+      ctx.hemi.intensity = 0.32;
+      ctx.scene.environmentIntensity = 0.18;
+    } else if (state.timeOfDay === "night") {
+      ctx.sun.intensity = Math.min(ctx.sun.intensity, 0.16);
+      ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.14);
+    }
     scanAge += 1;
-    if (scanAge === 1 || scanAge % 45 === 0) {
+    if (scanAge === 1 || scanAge % 30 === 0) {
+      const flags = applyShadowFlags(ctx.scene);
+      casters = flags.casters;
+      receivers = flags.receivers;
+    }
+    if (!shadowMapsReady && ctx.sun.shadow.map) {
+      shadowMapsReady = true;
       ctx.scene.traverse((object) => {
         const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const name = mesh.name;
-        if (name.startsWith("buildings-") || name.startsWith("gardiner") || name === "roads" || name === "circuit-barriers") {
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-        }
+        const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        const list = Array.isArray(material) ? material : material ? [material] : [];
+        for (const item of list) item.needsUpdate = true;
       });
     }
     syncLocals(state);
@@ -177,8 +207,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
       enabled = on;
       applyPatch(on);
       if (!on) {
-        sunLight.visible = false;
-        sunLight.castShadow = false;
+        ctx.sun.castShadow = quality === "high";
         localGroup.visible = false;
       } else {
         localGroup.visible = true;
@@ -191,15 +220,13 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     },
     update(_dt, state, sunDirection) {
       softness = overcastSoftness(state.weather);
-      if (enabled) applyPatch(true);
+      applyPatch(enabled);
       syncSun(state, sunDirection);
     },
     resize() {},
     dispose() {
       applyPatch(false);
-      ctx.scene.remove(sunLight);
       ctx.scene.remove(localGroup);
-      sunLight.dispose();
       for (const child of [...localGroup.children]) {
         const light = child as THREE.SpotLight;
         if (light.isSpotLight) light.dispose();
@@ -208,7 +235,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     stats() {
       return {
         enabled,
-        cascades: 2,
+        cascades: quality === "low" ? 1 : 2,
         mapSize: budget.shadowMapSize,
         pcss: enabled && budget.pcss,
         localShadowLights: localGroup.children.filter((child) => (child as THREE.SpotLight).isSpotLight).length,
@@ -216,6 +243,13 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
         texelSnap: true,
         fade: true,
         patch: PATCH_FLAG,
+        casters,
+        receivers,
+        mapReady: Boolean(ctx.sun.shadow.map),
+        sunCast: ctx.sun.castShadow,
+        sunIntensity: ctx.sun.intensity,
+        shadowEnabled: ctx.renderer.shadowMap.enabled,
+        shadowType: ctx.renderer.shadowMap.type,
       };
     },
   };

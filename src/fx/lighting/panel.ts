@@ -22,16 +22,23 @@ export function mountLightingPanel(
     "background:rgba(12,16,22,0.82)",
     "border:1px solid rgba(255,255,255,0.14)",
     "border-radius:12px",
-    "padding:10px 12px",
+    "padding:8px 10px",
     "color:#f4f1ea",
     "font:12px/1.4 'Avenir Next','Segoe UI',sans-serif",
-    "min-width:168px",
+    "min-width:132px",
   ].join(";");
 
-  const title = document.createElement("div");
-  title.textContent = "Lighting";
-  title.style.cssText = "font-weight:650;margin-bottom:6px;letter-spacing:0.04em";
-  panel.appendChild(title);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.dataset.testid = "lighting-fx-toggle";
+  toggle.textContent = "Lighting";
+  toggle.style.cssText = "all:unset;cursor:pointer;font-weight:650;letter-spacing:0.04em";
+  panel.appendChild(toggle);
+
+  const body = document.createElement("div");
+  body.dataset.lightingBody = "1";
+  body.style.display = "none";
+  body.style.marginTop = "6px";
 
   for (const feature of LIGHTING_FEATURES) {
     const label = document.createElement("label");
@@ -44,8 +51,13 @@ export function mountLightingPanel(
     const text = document.createElement("span");
     text.textContent = feature.label;
     label.append(input, text);
-    panel.appendChild(label);
+    body.appendChild(label);
   }
+  panel.appendChild(body);
+
+  toggle.addEventListener("click", () => {
+    body.style.display = body.style.display === "none" ? "block" : "none";
+  });
 
   document.body.appendChild(panel);
   return panel;
