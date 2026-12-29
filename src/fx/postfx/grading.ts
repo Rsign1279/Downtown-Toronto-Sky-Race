@@ -9,8 +9,8 @@ varying vec2 vUv;
 void main() {
   vec3 c = texture2D(tColor, vUv).rgb;
   float luma = dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722));
-  luma = clamp(luma, 0.0, 16.0);
-  gl_FragColor = vec4(luma, luma, luma, 1.0);
+  luma = clamp(luma, 0.0, 8.0);
+  gl_FragColor = vec4(luma / 8.0, luma / 8.0, luma / 8.0, 1.0);
 }
 `;
 
@@ -114,8 +114,8 @@ uniform float uKey;
 uniform float uDt;
 varying vec2 vUv;
 void main() {
-  float avg = max(texture2D(tLuma, vec2(0.5)).r, 0.02);
-  float target = clamp(uKey / avg, 0.62, 1.55);
+  float avg = max(texture2D(tLuma, vec2(0.5)).r * 8.0, 0.02);
+  float target = clamp(uKey / avg, 0.7, 1.72);
   float prev = texture2D(tPrev, vec2(0.5)).r;
   if (prev < 0.05) prev = 1.0;
   float tau = target > prev ? 0.85 : 0.45;
@@ -155,9 +155,9 @@ export class GradePass {
     this.quality = quality;
     this.blit = new FullscreenPass();
     const size = qualityBudget(quality).exposureSize;
-    this.luma = makeColorTarget(size, size, THREE.UnsignedByteType);
-    this.reduceA = makeColorTarget(Math.max(4, size / 4), Math.max(4, size / 4), THREE.UnsignedByteType);
-    this.reduceB = makeColorTarget(4, 4, THREE.UnsignedByteType);
+    this.luma = makeColorTarget(size, size);
+    this.reduceA = makeColorTarget(Math.max(4, size / 4), Math.max(4, size / 4));
+    this.reduceB = makeColorTarget(4, 4);
     this.exposureA = makeColorTarget(1, 1);
     this.exposureB = makeColorTarget(1, 1);
     this.lumaMat = makeShader(LUMA_FRAG, { tColor: { value: null } });
@@ -179,7 +179,7 @@ export class GradePass {
       tExposure: { value: this.exposureA.texture },
       uExposure: { value: 1 },
       uLutSize: { value: LUT_SIZE },
-      uDither: { value: 1 / 255 },
+      uDither: { value: 1.6 / 255 },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uApplyLut: { value: 1 },
       uAuto: { value: 1 },
@@ -270,7 +270,7 @@ export class GradePass {
     const next = this.exposeFlip ? this.exposureA : this.exposureB;
     this.adaptMat.uniforms.tLuma!.value = this.reduceB.texture;
     this.adaptMat.uniforms.tPrev!.value = prev.texture;
-    this.adaptMat.uniforms.uKey!.value = this.time === "night" ? 0.14 : this.time === "dusk" ? 0.16 : 0.18;
+    this.adaptMat.uniforms.uKey!.value = this.time === "night" ? 0.16 : this.time === "dusk" ? 0.17 : 0.18;
     this.adaptMat.uniforms.uDt!.value = Math.max(dt, 1 / 60);
     this.blit.draw(renderer, this.adaptMat, next);
     this.exposeFlip = !this.exposeFlip;

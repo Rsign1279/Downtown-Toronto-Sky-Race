@@ -5,7 +5,7 @@ Shared HDR pipeline for Downtown Toronto Sky Race. Order: scene, volumetrics, de
 ## Features
 
 - Emissive bloom: mip-chain dual filter, soft threshold, hue-preserving extract, Karis firefly suppression. Headlights, brake lights, streetlights, signals, signs, lit windows, and CN Tower bands are boosted into HDR. Strength follows time of day and weather. Day stays restrained. Night and rain are richer.
-- Color grading: ACES filmic tone mapping, smoothed auto exposure, 16^3 LUTs for day, dusk, night, rain, and snow, Natural / Cinematic / Vivid looks, and triangular dither.
+- Color grading: ACES filmic tone mapping, HDR auto exposure, 16^3 LUTs for day, dusk, night, rain, and snow, split shadow and highlight tint, Natural / Cinematic / Vivid looks, and dither. Day is more saturated, dusk keeps cooler shadows, night lifts blue midtones, and rain stays flatter.
 - Depth of field: thin-lens circle of confusion with separate near dilation and far gather. Autofocus tracks the player car. Subtle or off while driving, stronger in menus, replays, and results. User selectable.
 - Volumetric light: low-res raymarch with sun shadow shafts, height fog, aerial perspective, and a budgeted set of headlight and streetlight cones. Stronger in rain. Depth-aware upsample. Reads sun direction and the scene shadow map.
 

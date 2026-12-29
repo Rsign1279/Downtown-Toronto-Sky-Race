@@ -114,6 +114,12 @@ describe("postfx math", () => {
     expect(night.gain[2]).toBeGreaterThan(night.gain[0]);
     expect(rain.saturation).toBeLessThan(day.saturation);
     expect(snow.saturation).toBeLessThan(day.saturation);
+    const natural = gradeFor("day", "dry", "natural");
+    const vivid = gradeFor("day", "dry", "vivid");
+    expect(vivid.saturation).toBeGreaterThan(natural.saturation + 0.15);
+    expect(vivid.contrast).toBeGreaterThan(natural.contrast + 0.08);
+    expect(night.lift[2]).toBeGreaterThan(night.lift[0]);
+    expect(dusk.shadow[2]).toBeGreaterThan(dusk.shadow[0]);
   });
 
   it("scales quality budgets for low, medium, and high", () => {

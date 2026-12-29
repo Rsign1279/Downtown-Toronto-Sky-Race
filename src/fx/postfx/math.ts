@@ -99,6 +99,8 @@ export interface GradeParams {
   contrast: number;
   temperature: number;
   tint: number;
+  shadow: [number, number, number];
+  highlight: [number, number, number];
 }
 
 export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): GradeParams {
@@ -110,67 +112,81 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
   let params: GradeParams;
   if (night) {
     params = {
-      lift: [0.01, 0.016, 0.03],
-      gamma: [0.96, 0.98, 1.04],
-      gain: [0.92, 0.96, 1.08],
-      saturation: 0.92,
-      contrast: 1.08,
-      temperature: -0.08,
-      tint: 0.02,
+      lift: [0.018, 0.028, 0.048],
+      gamma: [1.02, 1.0, 0.96],
+      gain: [0.9, 0.96, 1.1],
+      saturation: 0.98,
+      contrast: 0.96,
+      temperature: -0.1,
+      tint: 0.01,
+      shadow: [-0.02, 0.0, 0.05],
+      highlight: [0.04, 0.02, -0.01],
     };
   } else if (dusk) {
     params = {
-      lift: [0.006, 0.01, 0.018],
+      lift: [0.016, 0.016, 0.022],
       gamma: [1.0, 1.0, 1.02],
-      gain: [1.03, 1.0, 0.98],
-      saturation: 0.96,
-      contrast: 1.05,
-      temperature: 0.04,
-      tint: 0.02,
+      gain: [1.02, 1.0, 0.98],
+      saturation: 1.02,
+      contrast: 1.02,
+      temperature: 0.035,
+      tint: 0.0,
+      shadow: [-0.015, 0.0, 0.028],
+      highlight: [0.03, 0.012, -0.012],
     };
   } else if (rain) {
     params = {
-      lift: [0.012, 0.014, 0.018],
-      gamma: [0.98, 1.0, 1.03],
-      gain: [0.94, 0.97, 1.02],
-      saturation: 0.86,
-      contrast: 0.96,
-      temperature: -0.06,
+      lift: [0.014, 0.016, 0.02],
+      gamma: [1.0, 1.01, 1.03],
+      gain: [0.96, 0.98, 1.02],
+      saturation: 0.9,
+      contrast: 0.94,
+      temperature: -0.05,
       tint: 0.0,
+      shadow: [-0.01, 0.0, 0.02],
+      highlight: [0.0, 0.005, 0.01],
     };
   } else if (snow) {
     params = {
-      lift: [0.02, 0.022, 0.026],
-      gamma: [1.02, 1.02, 1.04],
-      gain: [1.02, 1.03, 1.06],
-      saturation: 0.8,
-      contrast: 0.94,
-      temperature: -0.04,
+      lift: [0.022, 0.024, 0.028],
+      gamma: [1.02, 1.02, 1.03],
+      gain: [1.01, 1.02, 1.04],
+      saturation: 0.84,
+      contrast: 0.93,
+      temperature: -0.03,
       tint: 0.01,
+      shadow: [-0.005, 0.0, 0.015],
+      highlight: [0.01, 0.01, 0.015],
     };
   } else {
     params = {
-      lift: [0.008, 0.008, 0.01],
-      gamma: [1.0, 1.0, 1.0],
-      gain: [1.04, 1.02, 0.98],
-      saturation: 1.1,
-      contrast: 1.06,
+      lift: [0.004, 0.006, 0.01],
+      gamma: [0.98, 1.0, 1.02],
+      gain: [1.06, 1.03, 0.98],
+      saturation: 1.08,
+      contrast: 1.08,
       temperature: 0.02,
       tint: 0.0,
+      shadow: [-0.008, 0.0, 0.016],
+      highlight: [0.018, 0.008, -0.006],
     };
   }
 
   if (look === "natural") {
-    params.saturation = lerp(params.saturation, 1, 0.55);
-    params.contrast = lerp(params.contrast, 1, 0.5);
-    params.temperature *= 0.45;
+    params.saturation = lerp(params.saturation, 1, 0.7);
+    params.contrast = lerp(params.contrast, 1, 0.65);
+    params.temperature *= 0.35;
+    params.shadow = [params.shadow[0] * 0.4, params.shadow[1] * 0.4, params.shadow[2] * 0.4];
+    params.highlight = [params.highlight[0] * 0.4, params.highlight[1] * 0.4, params.highlight[2] * 0.4];
   } else if (look === "vivid") {
-    params.saturation *= 1.16;
-    params.contrast *= 1.08;
-    params.gain = [params.gain[0] * 1.03, params.gain[1] * 1.02, params.gain[2] * 1.01];
+    params.saturation *= 1.14;
+    params.contrast *= 1.06;
+    params.gain = [params.gain[0] * 1.04, params.gain[1] * 1.02, params.gain[2] * 1.0];
+    params.shadow = [params.shadow[0] * 1.25, params.shadow[1] * 1.25, params.shadow[2] * 1.25];
+    params.highlight = [params.highlight[0] * 1.2, params.highlight[1] * 1.2, params.highlight[2] * 1.2];
   } else {
-    params.contrast *= 1.04;
-    params.saturation *= 1.03;
+    params.contrast *= 1.03;
+    params.saturation *= 1.04;
   }
   return params;
 }
@@ -191,12 +207,22 @@ export function applyGradeRgb(
   rr += params.temperature * 0.08;
   bb -= params.temperature * 0.08;
   gg += params.tint * 0.05;
-  const luma = luminance(rr, gg, bb);
+  let luma = luminance(rr, gg, bb);
+  const shadowW = 1 - clamp((luma - 0.12) / 0.4, 0, 1);
+  const highW = clamp((luma - 0.48) / 0.42, 0, 1);
+  rr += params.shadow[0] * shadowW + params.highlight[0] * highW;
+  gg += params.shadow[1] * shadowW + params.highlight[1] * highW;
+  bb += params.shadow[2] * shadowW + params.highlight[2] * highW;
+  luma = luminance(rr, gg, bb);
   rr = luma + (rr - luma) * params.saturation;
   gg = luma + (gg - luma) * params.saturation;
   bb = luma + (bb - luma) * params.saturation;
   const contrast = (c: number) => (c - 0.5) * params.contrast + 0.5;
-  return [clamp(contrast(rr), 0, 1), clamp(contrast(gg), 0, 1), clamp(contrast(bb), 0, 1)];
+  const shoulder = (c: number) => {
+    const x = contrast(c);
+    return x < 0.82 ? x : 0.82 + (1 - Math.exp(-(x - 0.82) * 2.4)) * 0.18;
+  };
+  return [clamp(shoulder(rr), 0, 1), clamp(shoulder(gg), 0, 1), clamp(shoulder(bb), 0, 1)];
 }
 
 export function buildLut(size: number, params: GradeParams | null): Float32Array {
