@@ -8,6 +8,8 @@ import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cam
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
+import { createModule as createLighting, type LightingModule } from "./fx/lighting";
+import type { LightingFrameState } from "./fx/lighting/types";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
 import { RaceAudio } from "./audio/raceAudio";
@@ -77,6 +79,7 @@ let paintedScreen: Screen | null = null;
 let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
+let lighting: LightingModule | null = null;
 const audio = new RaceAudio();
 
 bindControls();
@@ -115,11 +118,41 @@ function clearCars(): void {
   }
 }
 
+function lightingState(): LightingFrameState {
+  const race = session?.snapshot();
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: race?.wetness ?? defaultTrack(settings.weather).wetness,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+  };
+}
+
+function bindLighting(): void {
+  lighting?.dispose();
+  lighting = createLighting({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
+
 function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
+  lighting?.dispose();
+  lighting = null;
   clearCars();
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+  bindLighting();
 }
 
 function rebuildScene(next: RaceSession): void {
@@ -544,6 +577,8 @@ function drawFrame(now: number): void {
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
+    lighting?.update(dt, lightingState());
+    lighting?.preRender();
     view.renderer.render(view.scene, view.camera);
     requestAnimationFrame(frame);
     return;
@@ -557,10 +592,12 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  lighting?.update(dt, lightingState());
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
     if (clock) clock.textContent = `${replayTime.toFixed(1)} s · ${cameraMode}`;
   } else if (screen === "race" || paintedScreen !== screen) paint();
+  lighting?.preRender();
   view.renderer.render(view.scene, view.camera);
   requestAnimationFrame(frame);
 }
@@ -639,6 +676,8 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
+    lighting?.update(1 / 60, lightingState());
+    lighting?.preRender();
     view.renderer.render(view.scene, view.camera);
   },
   drivePlayer: (enabled) => session?.setPlayerDriver(enabled ? "ai" : "human"),
@@ -755,6 +794,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  lighting?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();
