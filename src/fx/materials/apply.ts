@@ -1,0 +1,209 @@
+import * as THREE from "three";
+import { bevelBox, bevelSegments, boxSizeOf, shouldBevelMesh } from "./bevel";
+import { inferCarPart, inferSurface } from "./infer";
+import { getMaterial } from "./library";
+import { createUniforms, patchMaterialShader, uniformsOf } from "./shader";
+import { enableSss } from "./sss";
+import type { Quality } from "./types";
+
+export interface ApplyStats {
+  upgraded: number;
+  facades: number;
+  skippedWater: number;
+  beveled: number;
+  sss: number;
+}
+
+interface MeshBackup {
+  material: THREE.Material | THREE.Material[];
+  geometry: THREE.BufferGeometry;
+}
+
+const backups = new WeakMap<THREE.Mesh, MeshBackup>();
+
+function materialsOf(mesh: THREE.Mesh): THREE.Material[] {
+  return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+}
+
+function looksLikeCar(mesh: THREE.Mesh): boolean {
+  let node: THREE.Object3D | null = mesh;
+  while (node) {
+    if (node.userData.kind === "car") return true;
+    node = node.parent;
+  }
+  const material = mesh.material as THREE.MeshStandardMaterial;
+  if (!material || !("roughness" in material)) return false;
+  if (mesh.geometry?.type === "CylinderGeometry" && material.roughness > 0.85) return true;
+  if (mesh.geometry?.type === "BoxGeometry" && material.metalness > 0.5) return true;
+  if (mesh.geometry?.type === "BoxGeometry" && material.transparent && material.opacity < 0.9) return true;
+  return false;
+}
+
+function upgradeMaterial(
+  mesh: THREE.Mesh,
+  material: THREE.Material,
+  surface: string,
+  quality: Quality,
+  facade: boolean,
+): THREE.Material {
+  const std = material as THREE.MeshStandardMaterial;
+  if (!std || !("roughness" in std)) return material;
+  if (facade || mesh.userData.fxCar) {
+    const uniforms = uniformsOf(std) ?? createUniforms();
+    uniforms.uFacadeGrime.value = facade ? 1 : 0;
+    uniforms.uImperfection.value = facade ? 0.35 : 1;
+    if (!uniformsOf(std)) patchMaterialShader(std, uniforms, facade ? "concrete" : surface);
+    if (facade) {
+      std.userData.windows = true;
+      mesh.userData.kind = mesh.userData.kind ?? "building";
+    }
+    return std;
+  }
+
+  const next = getMaterial(surface, {
+    color: std.color?.getHex(),
+    quality,
+    vertexColors: std.vertexColors,
+    map: std.map,
+    emissiveMap: std.emissiveMap,
+    emissive: std.emissive?.getHex(),
+    emissiveIntensity: std.emissiveIntensity,
+    transparent: std.transparent,
+    opacity: std.opacity,
+    side: std.side,
+    skipMaps: Boolean(std.map) || std.vertexColors,
+  }).clone();
+  const uniforms = createUniforms();
+  patchMaterialShader(next, uniforms, surface);
+  next.userData.windows = std.userData.windows;
+  next.userData.shared = false;
+  if (std.map) {
+    next.map = std.map;
+    next.map.anisotropy = Math.max(next.map.anisotropy, quality === "high" ? 8 : 4);
+  }
+  if (std.emissiveMap) next.emissiveMap = std.emissiveMap;
+  if (std.vertexColors) next.vertexColors = true;
+  if (std.emissive) next.emissive.copy(std.emissive);
+  next.emissiveIntensity = std.emissiveIntensity;
+  mesh.userData.fxOriginalMaterial = std;
+  return next;
+}
+
+export function applyMaterials(
+  root: THREE.Object3D,
+  quality: Quality,
+  camera: THREE.Camera,
+  features: { pbr: boolean; imperfections: boolean; sss: boolean; bevels: boolean },
+): ApplyStats {
+  const stats: ApplyStats = { upgraded: 0, facades: 0, skippedWater: 0, beveled: 0, sss: 0 };
+  const cameraPos = new THREE.Vector3();
+  camera.getWorldPosition(cameraPos);
+
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
+    if (!mesh.geometry) return;
+    if (!backups.has(mesh)) backups.set(mesh, { material: mesh.material, geometry: mesh.geometry });
+    const backup = backups.get(mesh);
+    if (backup) {
+      mesh.material = backup.material;
+      mesh.geometry = backup.geometry;
+    }
+
+    const car = looksLikeCar(mesh);
+    if (car) mesh.userData.fxCar = true;
+    const inferred = car ? inferCarPart(mesh) : inferSurface(mesh);
+    if (inferred === "skip") {
+      stats.skippedWater += 1;
+      mesh.userData.surface = mesh.userData.surface ?? "water";
+      mesh.userData.kind = mesh.userData.kind ?? "water";
+      return;
+    }
+
+    if (!features.pbr) {
+      const backup = backups.get(mesh);
+      if (backup) {
+        mesh.material = backup.material;
+        mesh.geometry = backup.geometry;
+      }
+      return;
+    }
+
+    const facade = inferred === "facade";
+    const surface = facade ? "concrete" : inferred;
+    if (mesh.userData.fxCar) mesh.userData.surface = inferred;
+    if (facade) {
+      mesh.userData.fxFacade = true;
+      mesh.userData.kind = mesh.userData.kind ?? "building";
+    } else {
+      mesh.userData.surface = mesh.userData.surface ?? surface;
+    }
+
+    const current = materialsOf(mesh);
+    const upgraded = current.map((material) => upgradeMaterial(mesh, material, surface, quality, facade));
+    mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0]!;
+    stats.upgraded += 1;
+    if (facade) stats.facades += 1;
+
+    for (const material of materialsOf(mesh)) {
+      const uniforms = uniformsOf(material);
+      if (!uniforms) continue;
+      uniforms.uImperfection.value = features.imperfections ? (quality === "low" ? 0.45 : 1) : 0;
+      uniforms.uFacadeGrime.value = facade && features.imperfections ? 1 : 0;
+      uniforms.uDetailFade.value = quality === "low" ? 0.35 : quality === "medium" ? 0.7 : 1;
+      enableSss(material, surface, features.sss);
+      if (features.sss && uniforms.uSss.value > 0) stats.sss += 1;
+    }
+
+    if (features.bevels && shouldBevelMesh(mesh, cameraPos, quality) && mesh.geometry.type === "BoxGeometry") {
+      const size = boxSizeOf(mesh.geometry);
+      if (size) {
+        const radius = Math.min(size.w, size.h, size.d) * 0.08;
+        const segments = bevelSegments(quality, mesh.getWorldPosition(new THREE.Vector3()).distanceTo(cameraPos));
+        mesh.userData.bevelSource = mesh.geometry;
+        mesh.geometry = bevelBox(size.w, size.h, size.d, Math.max(0.012, radius), segments);
+        stats.beveled += 1;
+      }
+    } else if (!features.bevels) {
+      const backup = backups.get(mesh);
+      if (backup) mesh.geometry = backup.geometry;
+    }
+  });
+
+  return stats;
+}
+
+export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: number, dirt: number, time: number): void {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const original = mesh.userData.fxOriginalMaterial as THREE.MeshStandardMaterial | undefined;
+    for (const material of materialsOf(mesh)) {
+      const std = material as THREE.MeshStandardMaterial;
+      if (original && std.color && original.color) std.color.copy(original.color);
+      if (original && "emissiveIntensity" in std && "emissiveIntensity" in original) {
+        std.emissiveIntensity = original.emissiveIntensity;
+      }
+      const uniforms = uniformsOf(material);
+      if (!uniforms) continue;
+      uniforms.uWetness.value = wetness;
+      uniforms.uSnow.value = snow;
+      uniforms.uTime.value = time;
+      if (mesh.userData.surface === "carpaint" || mesh.userData.kind === "car" || mesh.userData.fxCar) uniforms.uDirt.value = dirt;
+      if (snow > 0.2 && (mesh.userData.surface === "asphalt" || mesh.userData.surface === "concrete" || mesh.userData.surface === "snow")) {
+        uniforms.uSss.value = Math.max(uniforms.uSss.value, 0.55);
+        uniforms.uThickness.value = 0.42;
+      }
+    }
+  });
+}
+
+export function restoreScene(root: THREE.Object3D): void {
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    const backup = backups.get(mesh);
+    if (!backup) return;
+    mesh.material = backup.material;
+    mesh.geometry = backup.geometry;
+  });
+}

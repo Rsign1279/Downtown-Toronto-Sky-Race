@@ -1,0 +1,48 @@
+# Materials stream
+
+This folder owns the PBR library, surface wear, subsurface scattering, and beveled geometry for Downtown Toronto Sky Race.
+
+## Exports
+
+`src/fx/materials/index.ts` exports:
+
+- `createModule(ctx)` for the shared FX hook
+- `getMaterial(surface, opts)` for later building and prop integration
+- `bevelBox(w, h, d, radius)` for later car, curb, and barrier integration
+
+## What the apply pass does
+
+The module walks the live scene and upgrades meshes from `userData.surface`. Untagged meshes are inferred from name, material, and kind. Water is left to the lighting stream. Building facades keep their existing window maps and only receive subtle large-scale grime.
+
+Wetness and snow are shader layers on the upgraded materials. They darken and smooth wet horizontal surfaces and lay snow on upward faces.
+
+## Features
+
+1. PBR materials. Procedural canvas maps, sRGB albedo, linear normal and roughness maps, anisotropic filtering, and calibrated ranges for asphalt, concrete, brick, stone, metal, rubber, road paint, grass, snow, clear-coat car paint, carbon fiber, glass, and interior trim.
+2. Surface imperfections. World-space cracks, patches, oil, worn paint, racing-line rubber, facade streaks, and edge wear. No extra coplanar decals, so there is no z-fighting. Car dirt builds during a race and resets in the menu.
+3. Subsurface scattering. Backlit transmission for foliage, snow, skin, fabric, and plastic cones. Transmission falls with thickness and is multiplied by the sun shadow term.
+4. Beveled geometry. `bevelBox` keeps the original outer size. Nearby cars and box props get weighted-normal bevels. Segment count drops with distance and quality. Collision stays in the simulation.
+
+## Toggles
+
+Settings live in a self-contained panel and persist under `toronto-fx-materials`. Runtime access is `window.__fx.materials`.
+
+## Credits
+
+- Three.js, MIT license, including `RoundedBoxGeometry` from the Three.js examples.
+- Procedural maps generated at runtime. No third-party texture packs.
+- Reference frames from the Downtown Toronto flyover are visual reference only and are not shipped.
+
+## Tests
+
+- `tests/fx/materials/*.test.ts`
+- `tests/e2e/fx-materials.spec.ts`
+
+## Known gaps
+
+- Facade window patterns stay with the skyline stream.
+- Water shading stays with the lighting stream.
+- Merged curb and barrier ribbons are not rebuilt as beveled solids; nearby box props and car panels are.
+- Existing car meshes keep their original paint materials so menu color checks stay valid. `getMaterial("carpaint")` still provides clear-coat paint for later integration.
+- Node unit tests cannot rasterize canvas maps, so map generation is covered in the browser.
+- Reflections, sky, and water shading belong to the lighting and postfx streams, so wet streets darken without full mirror reflections.

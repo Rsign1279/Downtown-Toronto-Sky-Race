@@ -1,0 +1,119 @@
+import { applyMaterials, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
+import { bevelBox } from "./bevel";
+import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
+import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
+import { mountPanel, loadToggles, saveToggles, type MaterialsToggles } from "./panel";
+import { disposeMaps } from "./textures";
+import type { FxContext, FxModule, FxState, Quality } from "./types";
+
+export { getMaterial } from "./library";
+export { bevelBox } from "./bevel";
+export type { MaterialOpts, Surface } from "./types";
+
+export interface MaterialsModule extends FxModule {
+  stats(): ApplyStats & { dirt: number; library: number; wetness: number; snow: number };
+  resetRaceDirt(): void;
+}
+
+export function createModule(ctx: FxContext): MaterialsModule {
+  const toggles: MaterialsToggles = loadToggles(ctx.quality);
+  const dirt = createDirtState();
+  let quality: Quality = ctx.quality;
+  let lastStats: ApplyStats = { upgraded: 0, facades: 0, skippedWater: 0, beveled: 0, sss: 0 };
+  let wetness = 0;
+  let snow = 0;
+  let time = 0;
+  let panel: HTMLElement | null = null;
+  const anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
+
+  const features = () => ({
+    pbr: toggles.pbr,
+    imperfections: toggles.imperfections,
+    sss: toggles.sss,
+    bevels: toggles.bevels,
+  });
+
+  const apply = () => {
+    ensureMaps(anisotropy, quality);
+    lastStats = applyMaterials(ctx.scene, quality, ctx.camera, features());
+  };
+
+  apply();
+  if (typeof document !== "undefined") {
+    panel = mountPanel(toggles, () => apply());
+  }
+
+  const api = {
+    setEnabled(featureId: string, on: boolean) {
+      if (featureId === "pbr" || featureId === "imperfections" || featureId === "sss" || featureId === "bevels") {
+        toggles[featureId] = on;
+        saveToggles(toggles);
+        apply();
+      }
+    },
+    setQuality(q: Quality) {
+      quality = q;
+      toggles.quality = q;
+      saveToggles(toggles);
+      apply();
+    },
+    update(dt: number, state: FxState) {
+      time += dt;
+      wetness = state.wetness;
+      snow = state.weather === "snow" ? Math.max(state.wetness * 0.35, 0.45) : 0;
+      if (state.inMenu || state.inReplay) {
+        if (state.inMenu) resetDirt(dirt);
+      } else {
+        stepDirt(dirt, dt, state.speedKmh, state.weather, state.wetness, toggles.imperfections);
+      }
+      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time);
+    },
+    resize(_w: number, _h: number) {
+      /* materials are resolution independent */
+    },
+    dispose() {
+      restoreScene(ctx.scene);
+      panel?.remove();
+      panel = null;
+    },
+    stats() {
+      return { ...lastStats, dirt: dirtAmount(dirt), library: librarySize(), wetness, snow };
+    },
+    resetRaceDirt() {
+      resetDirt(dirt);
+    },
+  };
+
+  const module: MaterialsModule = {
+    id: "materials",
+    features: [
+      { id: "pbr", label: "PBR materials" },
+      { id: "imperfections", label: "Surface wear" },
+      { id: "sss", label: "Subsurface scattering" },
+      { id: "bevels", label: "Beveled edges" },
+    ],
+    ...api,
+  };
+
+  if (typeof window !== "undefined") {
+    const host = window as unknown as { __fx?: Record<string, unknown> };
+    host.__fx = host.__fx ?? {};
+    host.__fx.materials = {
+      module,
+      setEnabled: module.setEnabled,
+      setQuality: module.setQuality,
+      stats: module.stats,
+      resetRaceDirt: module.resetRaceDirt,
+      getMaterial,
+      bevelBox,
+      toggles,
+    };
+  }
+
+  return module;
+}
+
+export function disposeMaterialsRuntime(): void {
+  disposeLibrary();
+  disposeMaps();
+}

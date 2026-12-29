@@ -8,6 +8,7 @@ import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cam
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
+import { createModule as createMaterialsModule, type MaterialsModule } from "./fx/materials";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
 import { RaceAudio } from "./audio/raceAudio";
@@ -77,6 +78,7 @@ let paintedScreen: Screen | null = null;
 let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
+let materialsFx: MaterialsModule | null = null;
 const audio = new RaceAudio();
 
 bindControls();
@@ -117,9 +119,37 @@ function clearCars(): void {
 
 function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
+  materialsFx?.dispose();
+  materialsFx = null;
   clearCars();
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+}
+
+function bindMaterials(): void {
+  materialsFx?.dispose();
+  materialsFx = createMaterialsModule({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
+
+function materialsState(speedKmh: number, wetness: number, inMenu: boolean, inReplay: boolean) {
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness,
+    cameraMode,
+    speedKmh,
+    inReplay,
+    inMenu,
+  };
 }
 
 function rebuildScene(next: RaceSession): void {
@@ -145,6 +175,7 @@ function rebuildScene(next: RaceSession): void {
   }
   cameraSnap = true;
   cameraLocked = false;
+  bindMaterials();
 }
 
 function showMenuWorld(): void {
@@ -178,6 +209,7 @@ function showMenuWorld(): void {
   const rightZ = -Math.sin(yaw);
   view.camera.position.set(pose.position.x - forwardX * 9, 3.6, pose.position.z - forwardZ * 9);
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
+  bindMaterials();
   menuWorldReady = true;
 }
 
@@ -459,6 +491,7 @@ function updatePresentation(dt: number, telemetry: VehicleTelemetry): void {
     view.camera.position,
     dt,
   );
+  materialsFx?.update(dt, materialsState(telemetry.speedKmh, session.track.wetness, false, screen === "replay"));
   const slip = telemetry.wheels.reduce((sum, wheel) => sum + Math.hypot(wheel.slipRatio, Math.tan(wheel.slipAngle)), 0) / 4;
   audio.update({
     rpm: telemetry.rpm,
@@ -544,6 +577,7 @@ function drawFrame(now: number): void {
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
+    materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
     view.renderer.render(view.scene, view.camera);
     requestAnimationFrame(frame);
     return;
@@ -755,6 +789,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  materialsFx?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();
