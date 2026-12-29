@@ -237,7 +237,7 @@ export class RaceSession {
               x: before.x + (car.x - before.x) * u,
               y: before.y + (car.y - before.y) * u,
               z: before.z + (car.z - before.z) * u,
-              yaw: before.yaw + (car.yaw - before.yaw) * u,
+              yaw: before.yaw + wrapAngle(car.yaw - before.yaw) * u,
               speedKmh: before.speedKmh + (car.speedKmh - before.speedKmh) * u,
             };
           }),
@@ -348,6 +348,10 @@ export class RaceSession {
 
   setPlayerDriver(driver: "human" | "ai"): void {
     this.playerDriver = driver;
+  }
+
+  setAssists(assists: Partial<AssistSettings>): void {
+    for (const racer of this.racers) racer.vehicle.setAssists(assists);
   }
 
   pause(): void {

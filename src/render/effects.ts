@@ -78,6 +78,15 @@ export class RaceEffects {
     this.group.add(this.weather, this.smoke, this.spray, this.skids);
   }
 
+  dispose(): void {
+    this.group.remove(this.weather, this.smoke, this.spray, this.skids);
+    disposePoints(this.weather);
+    disposePoints(this.smoke);
+    disposePoints(this.spray);
+    this.skids.geometry.dispose();
+    (this.skids.material as THREE.Material).dispose();
+  }
+
   stats(): EffectStats {
     return {
       particles: this.weather.geometry.drawRange.count === Infinity ? 0 : this.weather.geometry.drawRange.count,
@@ -201,7 +210,8 @@ function makeSkids(count: number): THREE.InstancedMesh {
 
 function disposePoints(points: THREE.Points): void {
   points.geometry.dispose();
-  (points.material as THREE.Material).dispose();
+  const material = points.material as THREE.PointsMaterial;
+  material.dispose();
 }
 
 function makePoints(positions: Float32Array, color: number, size: number, map?: THREE.Texture): THREE.Points {
@@ -246,6 +256,7 @@ function particleTexture(kind: "snow" | "rain" | "soft" = "soft"): THREE.Texture
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.needsUpdate = true;
+  texture.userData.shared = true;
   particleMaps.set(kind, texture);
   return texture;
 }

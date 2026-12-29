@@ -93,10 +93,26 @@ export function applyGraphicsQuality(view: SceneView, quality: GraphicsQuality, 
   }
 }
 
-export function createScene(world: World, quality: GraphicsQuality = "high"): SceneView {
+function antialiasOf(renderer: THREE.WebGLRenderer): boolean | undefined {
+  return renderer.getContext().getContextAttributes()?.antialias;
+}
+
+export function createScene(world: World, quality: GraphicsQuality = "high", existing?: THREE.WebGLRenderer): SceneView {
   const canvas = document.querySelector<HTMLCanvasElement>("#view");
   if (!canvas) throw new Error("Missing canvas");
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: qualityBudget(quality).antialias });
+  const wantAntialias = qualityBudget(quality).antialias;
+  let renderer = existing;
+  if (renderer && antialiasOf(renderer) !== wantAntialias) {
+    renderer.dispose();
+    renderer.forceContextLoss();
+    renderer = undefined;
+    const next = document.createElement("canvas");
+    next.id = "view";
+    canvas.replaceWith(next);
+  }
+  const target = document.querySelector<HTMLCanvasElement>("#view");
+  if (!target) throw new Error("Missing canvas");
+  if (!renderer) renderer = new THREE.WebGLRenderer({ canvas: target, antialias: wantAntialias });
   renderer.setPixelRatio(pixelRatioFor(quality));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = quality === "high" || world.kind !== "toronto";
@@ -126,13 +142,53 @@ export function createScene(world: World, quality: GraphicsQuality = "high"): Sc
   if (cityGroup) scene.add(cityGroup);
   else createProvingGroundScene(scene, world);
 
-  window.addEventListener("resize", () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  });
-
   const view = { scene, camera, renderer, sun, hemi, city: cityGroup };
   applyGraphicsQuality(view, quality, city);
   return view;
+}
+
+export function resizeScene(view: SceneView): void {
+  view.camera.aspect = window.innerWidth / window.innerHeight;
+  view.camera.updateProjectionMatrix();
+  view.renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+export function disposeObject(root: THREE.Object3D): void {
+  const disposed = new Set<THREE.Material | THREE.BufferGeometry | THREE.Texture>();
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.geometry && !disposed.has(mesh.geometry)) {
+      mesh.geometry.dispose();
+      disposed.add(mesh.geometry);
+    }
+    const material = mesh.material;
+    const materials = Array.isArray(material) ? material : material ? [material] : [];
+    for (const item of materials) {
+      disposeMaterial(item, disposed);
+    }
+    const light = node as THREE.Light;
+    if (light.isLight) light.dispose();
+  });
+}
+
+function disposeMaterial(
+  material: THREE.Material,
+  disposed: Set<THREE.Material | THREE.BufferGeometry | THREE.Texture>,
+): void {
+  if (disposed.has(material)) return;
+  disposed.add(material);
+  const mapped = material as THREE.MeshStandardMaterial;
+  for (const texture of [mapped.map, mapped.emissiveMap, mapped.normalMap, mapped.roughnessMap, mapped.metalnessMap, mapped.alphaMap]) {
+    if (!texture || texture.userData.shared || disposed.has(texture)) continue;
+    texture.dispose();
+    disposed.add(texture);
+  }
+  material.dispose();
+}
+
+export function disposeScene(view: SceneView, releaseRenderer = false): void {
+  disposeObject(view.scene);
+  if (!releaseRenderer) return;
+  view.renderer.dispose();
+  view.renderer.forceContextLoss();
 }

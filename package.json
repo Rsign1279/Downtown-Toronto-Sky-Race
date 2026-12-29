@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Realistic 3D browser racing game set in downtown Toronto. Stage 4: weather, time of day, damage, audio, and cameras.",
+  "description": "Realistic 3D browser racing game set in downtown Toronto. Stage 5: adversarial stress test and hardening.",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

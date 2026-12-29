@@ -1,14 +1,69 @@
 # QA log
 
-Stage 4 adds weather, time of day, tire temperature and wear, fuel burn, drafting, damage, audio, cameras, replay, and graphics presets. Stage 1 physics checks still run on the proving ground with the realism switches off. Stage 2 city checks and Stage 3 race checks still run.
+Stage 5 is the hardening pass. Stage 1 physics checks still run on the proving ground with the realism switches off. Stage 2 city checks, Stage 3 race checks, and Stage 4 realism checks still run.
 
 ## How this was tested
 
-- `npm test`: 65 Vitest checks, 45 from Stages 1 to 3 and 20 for the realism pass
+- `npm test`: 69 Vitest checks
 - `npm run build`: TypeScript and production bundle
-- `npm run test:e2e`: 2 Playwright checks. The Stage 3 check still plays the menu into free roam, time trial, settings, and a quick race. The Stage 4 check cycles every camera, weather, time of day, and graphics preset, and fails on a console error
-- `npx tsx scripts/measure-realism.ts`: braking, tire, fuel, draft, and AI pace numbers below
-- Browser pass: menu, settings, chase, hood, cockpit dashboard, bumper, rain, snow, dusk, night, low preset, race pack, and replay
+- `npm run test:e2e`: 10 Playwright checks in Chrome against the production preview
+- Headless stress: 27 full races, a 5 lap snow soak, 40 s of fuzzed input, and 12 pause, resume, and restart cycles
+- Browser pass on the production preview at `http://127.0.0.1:4173/`
+- Clean install: a fresh copy with no `node_modules`, `dist`, or `.git` ran `npm ci`, `npm test` with 69 passed, and `npm run build`. The clean build wrote the same `index-BuNCGROU.js` script, 1,497,151 bytes.
+
+## Stage 5 bugs found and fixed
+
+- Results added the penalty twice. The classified time already included the penalty, and the screen also printed `+N s`. The results line now shows the classified time once and says the penalty is included.
+- Settings checkboxes were rebuilt on click before the change stuck. A click on ABS left it checked. Checkboxes now stay on the value that was clicked and save it.
+- A missed keyup or a lost focus left the throttle held. Blur, a hidden tab, and keyup now release the held controls. After a hidden-tab event with W still down, throttle measured 0.
+- A missing WebGL context left the page blank and threw. The page now shows `WebGL unavailable`.
+- Quit left race audio started. Quit now mutes the race audio.
+- Changing the menu car or circuit rebuilt the scene, but the canvas kept the first frame because each rebuild created a new renderer on the same canvas. The menu now keeps one renderer. The selected car and circuit are visible beside the menu.
+- The menu camera ignored the car heading, so the circuit preview did not show the car. The camera now sits behind the car.
+- Switching graphics from high to low and then starting a race left a black canvas, because the new context could not replace the old one. That switch now replaces the canvas and starts a new renderer. The race view stayed visible.
+- Replay yaw interpolated the long way around. It now uses the short turn.
+- The replay HUD was rebuilt every frame, so Back to results could not be clicked. The replay clock now updates in place.
+- Street lights that left the local set were removed without dispose. They are disposed now.
+- Scene rebuilds added a resize listener each time and left old car meshes undisposed. Rebuilds now dispose the old scene and use one resize listener.
+- The assists test hook saved the setting without applying it to the live cars. It now updates the session.
+- The chase camera moved a fixed fraction each render frame. On this software renderer, frames took about 0.5 s to 1.7 s, so the camera fell behind and the view showed another car or empty road while the HUD still named the player car. Camera follow now uses elapsed time. A browser check requires the chase camera to stay within 3 m of the point 8.2 m behind the player while speed is above 28 km/h. Restoring the old per-frame lerp made that check fail with a 49.7 m error.
+- The race loop advanced 1/30 s on each timer tick, even when the tick was late. A 1.2 s main-thread stall advanced race time by only 0.43 s. The loop now advances by elapsed wall time, capped at 1 s. The stall check requires race time to stay within 0.45 s of wall time.
+- Gamepad disconnect cleared only the shift flags. Disconnect now releases held controls and ignores a stale pad until it reconnects or disappears. A mock pad throttle went from held to 0 after disconnect.
+- Changing graphics quality now rebuilds the view so a low to high switch can replace the drawing surface.
+
+## Mutation checks
+
+- Removing classified-time order from `rankStandings` made the hardening standings test fail. The older photo-finish test still passed, because its ids already sorted in finish order.
+- Forcing `weatherGrip` to 1 made the rain and snow braking test fail.
+- Disabling checkpoint skip invalidation made the skipped-checkpoint test fail.
+- Restoring the old chase lerp made the chase camera browser test fail.
+- Restoring the fixed 1/30 s race tick made the stall catch-up test fail.
+
+## Stress results
+
+27 of 27 one-lap quick races finished with finite state. The set covered every circuit, dry, rain, and snow, and easy, medium, and hard, while rotating all four cars and day, dusk, and night.
+
+A 5 lap Old Town snow race at dusk finished in 592.3 s of race time. All six cars completed 5 laps.
+
+40 s of fuzzed throttle, brake, steer, handbrake, and shifts stayed finite. Final speed was 2.9 km/h and damage stayed 0.
+
+Twelve pause, resume, and restart cycles left the session finite. The last restart returned the race to countdown.
+
+In the browser, six Escape presses alternated paused and racing. Resize set the canvas to 1440 by 900. Remapping throttle to ArrowUp made W apply 0 throttle and ArrowUp apply full throttle. Turning fuel burn off left fuel at 50.32 kg after 1.5 s of throttle. Free roam disabled the circuit selector.
+
+## Performance on this machine
+
+This VM uses a software renderer. Pixel ratio stayed 1 on every preset because the device pixel ratio is 1. These frame times are not a MacBook Air measurement. The low preset was not consistently faster than medium in this sample.
+
+| Preset | Average frame (ms) | Median (ms) | p95 (ms) | Draw calls | Triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Low | 714.3 | 516.7 | 1683.2 | 68 | 640636 |
+| Medium | 547.6 | 616.6 | 783.2 | 69 | 640636 |
+| High | 761.9 | 783.2 | 1033.4 | 102 | 649250 |
+
+One production load reached the test hook in 6603 ms on this VM. The production script is `dist/assets/index-BuNCGROU.js`, 1,497,151 bytes, and the stylesheet is 2,341 bytes. The build reported the script gzip size as 426.82 kB.
+
+Eight race start and quit cycles kept menu draw calls at 47 and triangles at 636437. Used JS heap samples were 111, 93, 101, 84, 124, 52, 67, and 68 MB.
 
 ## Stage 1 physics, still measured on the proving ground
 
@@ -65,11 +120,11 @@ Snow is 45.85 s slower than dry on the average lap. Separate checks finish easy 
 
 ## Time of day, audio, cameras, and quality
 
-Day window glow is 0.04. Night window glow is 0.85. Night also raises street glow and headlight output. The browser check requires a headlight beam above intensity 20 and nearby street lights at night.
+Day window glow is 0.04. Night window glow is 0.85. Night also raises street glow and headlight output. The browser check requires a headlight beam above intensity 20 and nearby street lights at night. The menu preview switches to night lighting when Time of day is set to night.
 
-Engine frequency rises with RPM. Engine gain rises with throttle. Engine output is multiplied by the engine volume slider, and a volume of 0 silences it. Tire squeal stays off below the slip threshold. Master, engine, and effects volumes clamp to 0 through 1.
+Engine frequency rises with RPM. Engine gain rises with throttle. Engine output is multiplied by the engine volume slider, and a volume of 0 silences it. Tire squeal stays off below the slip threshold. Master, engine, and effects volumes clamp to 0 through 1. The browser check set the sliders to 0.25, 0.15, and 0.05 and read those values back from the audio state and the save.
 
-Cameras cycle through chase, hood, cockpit, and bumper. The cockpit shows a dashboard with speed, RPM, gear, fuel, tire temperature, wear, and damage. A finished race can be replayed, and the replay records at least 20 frames.
+Cameras cycle through chase, hood, cockpit, and bumper. O switches to overhead. The cockpit shows a dashboard with speed, RPM, gear, fuel, tire temperature, wear, and damage. A finished race can be replayed, and the replay records at least 20 frames.
 
 | Preset | Pixel ratio cap | Shadows | Particles | Street lights | Skid marks |
 | --- | ---: | --- | ---: | ---: | ---: |
@@ -77,13 +132,7 @@ Cameras cycle through chase, hood, cockpit, and bumper. The cockpit shows a dash
 | Medium | 1.25 | off | 180 | 3 | 80 |
 | High | 1.75 | on | 460 | 6 | 220 |
 
-Low also turns off tire smoke, spray, reflections, and antialias. Switching from low back to high restores the high particle budget.
-
-## Browser
-
-The realism Playwright check opens free roam, starts audio, cycles chase, hood, cockpit, and bumper, switches dry, rain, and snow, switches day, dusk, and night, and switches low, medium, and high. Rain and snow must show more than 20 weather particles. Night must light windows, headlights, and nearby street lights. The check then opens the replay screen and requires no page or console errors.
-
-A separate capture drove the car for screenshots in those conditions and recorded a short Old Town race and replay.
+Low also turns off tire smoke, spray, reflections, and antialias. Switching from low back to high restores the high particle budget. On this VM the measured pixel ratio stayed 1 for every preset.
 
 ## Known gaps
 
@@ -100,5 +149,8 @@ A separate capture drove the car for screenshots in those conditions and recorde
 - The cockpit camera hides the cabin and shows the dashboard. It does not model a full interior.
 - Replay stores car poses, not the full telemetry stream.
 - Tire smoke and skid marks are simple particles and decals.
-- This run measured the game on a software renderer. Frame time on a MacBook Air was not measured here.
+- The old photo-finish test can still pass if finish order is removed, because its ids already sort in finish order. The hardening test covers the missing case.
+- After a stall longer than 1 s, the race clock catches up by at most 1 s.
+- Frame time on a MacBook Air was not measured here. This run used a software renderer, and frames stayed well below 60 fps.
 - Raw OSM tiles are not in the repository. Rebaking needs those tiles locally.
+- The race HUD rebuilds its DOM every frame. That cost is small next to the software renderer on this VM, and it was not reworked in this pass.

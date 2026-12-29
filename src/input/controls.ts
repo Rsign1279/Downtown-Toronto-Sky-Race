@@ -19,7 +19,16 @@ const pressed = new Set<string>();
 const latched = new Set<string>();
 let padShiftUp = false;
 let padShiftDown = false;
+let padIgnored = false;
 let settings: ControlSettings = { ...DEFAULT_SETTINGS.controls };
+
+export function releaseControls(): void {
+  keys.clear();
+  pressed.clear();
+  latched.clear();
+  padShiftUp = false;
+  padShiftDown = false;
+}
 
 export function bindControls(): void {
   window.addEventListener("keydown", (event) => {
@@ -30,6 +39,18 @@ export function bindControls(): void {
   });
   window.addEventListener("keyup", (event) => {
     keys.delete(event.code);
+    latched.delete(event.code);
+  });
+  window.addEventListener("blur", () => releaseControls());
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) releaseControls();
+  });
+  window.addEventListener("gamepaddisconnected", () => {
+    releaseControls();
+    padIgnored = true;
+  });
+  window.addEventListener("gamepadconnected", () => {
+    padIgnored = false;
   });
 }
 
@@ -44,7 +65,9 @@ function axis(negative: string[], positive: string[]): number {
 }
 
 export function sampleControls(mode: GearboxMode): ControlState {
-  const pad = navigator.getGamepads?.()[0] ?? null;
+  const livePad = navigator.getGamepads?.()[0] ?? null;
+  if (!livePad) padIgnored = false;
+  const pad = padIgnored ? null : livePad;
   const steerKeys = axis(["ArrowLeft", settings.leftKey], ["ArrowRight", settings.rightKey]);
   const throttleKeys = keys.has("ArrowUp") || keys.has(settings.throttleKey) || latched.has("ArrowUp") || latched.has(settings.throttleKey) ? 1 : 0;
   const brakeKeys = keys.has("ArrowDown") || keys.has(settings.brakeKey) || latched.has("ArrowDown") || latched.has(settings.brakeKey) ? 1 : 0;
@@ -66,7 +89,7 @@ export function sampleControls(mode: GearboxMode): ControlState {
     brake: Math.max(brakeKeys, padBrake),
     steer: Math.max(-1, Math.min(1, (steerKeys !== 0 ? steerKeys : padSteer) * sensitivity)),
     handbrake,
-    clutch: keys.has("KeyX") ? 1 : 0,
+    clutch: keys.has("KeyX") || latched.has("KeyX") ? 1 : 0,
     shiftUp,
     shiftDown,
     requestReverse: consumeEdge("KeyR"),

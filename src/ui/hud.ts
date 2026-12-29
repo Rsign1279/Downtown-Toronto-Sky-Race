@@ -22,6 +22,14 @@ function formatTime(seconds: number | null | undefined): string {
   return `${minutes}:${rest.toFixed(3).padStart(6, "0")}`;
 }
 
+export function formatRaceResult(rawFinish: number | null, penalty: number, finished: boolean): string {
+  if (!finished || rawFinish === null || !Number.isFinite(rawFinish)) return "DNF";
+  const classified = rawFinish + Math.max(0, penalty);
+  const clock = formatTime(classified);
+  if (penalty > 0) return `${clock} includes ${penalty.toFixed(0)} s penalty`;
+  return clock;
+}
+
 function gearLabel(gear: number): string {
   return gear < 0 ? "R" : gear === 0 ? "N" : String(gear);
 }
@@ -186,10 +194,9 @@ export function renderResults(root: HTMLElement, snapshot: RaceSnapshot): void {
   const rows = snapshot.standings
     .map((row) => {
       const racer = snapshot.racers.find((item) => item.id === row.id);
-      const time = row.finished ? formatTime(row.finishTime) : "DNF";
+      const time = formatRaceResult(racer?.finishTime ?? null, racer?.penalty ?? 0, row.finished);
       const note = row.photoFinish ? " photo finish" : "";
-      const penalty = racer && racer.penalty > 0 ? ` +${racer.penalty.toFixed(0)} s` : "";
-      return `<li><span>P${row.position} ${row.name}</span><span>${time}${penalty}${note}</span><span>${racer?.bestLap ? formatTime(racer.bestLap) : ""}</span></li>`;
+      return `<li><span>P${row.position} ${row.name}</span><span>${time}${note}</span><span>${racer?.bestLap ? formatTime(racer.bestLap) : ""}</span></li>`;
     })
     .join("");
   root.innerHTML = `
@@ -212,7 +219,7 @@ export function renderReplay(root: HTMLElement, snapshot: RaceSnapshot, time: nu
     <section class="panel top-left" data-testid="replay-screen">
       <h1>Replay</h1>
       <div class="muted">${snapshot.circuitName}</div>
-      <div class="muted">${time.toFixed(1)} s · ${cameraMode}</div>
+      <div class="muted" data-replay-time>${time.toFixed(1)} s · ${cameraMode}</div>
     </section>
     <section class="panel bottom">
       <div class="muted">C cycles the camera. Esc returns to the results.</div>

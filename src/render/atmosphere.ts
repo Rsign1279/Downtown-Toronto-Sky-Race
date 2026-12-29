@@ -108,7 +108,9 @@ function syncStreetLights(
   }
   while (group.children.length > count) {
     const child = group.children.pop();
-    if (child) group.remove(child);
+    if (!child) continue;
+    group.remove(child);
+    (child as THREE.PointLight).dispose();
   }
   const lamps = nearestLamps(root, player, count).filter((lamp) => lamp.d < 36);
   group.children.forEach((child, index) => {

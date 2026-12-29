@@ -4,7 +4,9 @@ import { yawFromQuat } from "./sim/math";
 import type { DriveInput, VehicleTelemetry } from "./sim/types";
 import { bindControls, sampleControls, setControlSettings } from "./input/controls";
 import { createCarView, type CarView } from "./render/carMesh";
-import { applyGraphicsQuality, createScene, type SceneView } from "./render/scene";
+import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
+import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
+import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
@@ -66,8 +68,13 @@ let cameraMode: CameraMode = "chase";
 let cameraSnap = true;
 let cameraLocked = false;
 let last = performance.now();
+let lastSim = performance.now();
+let simCarry = 0;
 let menuWorldReady = false;
+let previewCarId = selection.carId;
+let previewCircuitId = selection.circuitId;
 let paintedScreen: Screen | null = null;
+let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
 const audio = new RaceAudio();
@@ -91,22 +98,32 @@ function featureFlags() {
 
 function clearCars(): void {
   if (!view) return;
-  for (const car of carViews) view.scene.remove(car.group);
+  for (const car of carViews) {
+    view.scene.remove(car.group);
+    disposeObject(car.group);
+  }
   carViews = [];
   if (ghostView) {
     view.scene.remove(ghostView.group);
+    disposeObject(ghostView.group);
     ghostView = null;
   }
   if (effects) {
     view.scene.remove(effects.group);
+    effects.dispose();
     effects = null;
   }
 }
 
-function rebuildScene(next: RaceSession): void {
+function replaceView(world: RaceSession["world"]): void {
+  const renderer = view?.renderer;
   clearCars();
-  view.renderer.dispose();
-  view = createScene(next.world, settings.graphics);
+  if (view) disposeScene(view);
+  view = createScene(world, settings.graphics, renderer);
+}
+
+function rebuildScene(next: RaceSession): void {
+  replaceView(next.world);
   effects = new RaceEffects(settings.graphics);
   view.scene.add(effects.group);
   for (const racer of next.allTelemetry()) {
@@ -133,7 +150,7 @@ function rebuildScene(next: RaceSession): void {
 function showMenuWorld(): void {
   if (menuWorldReady) return;
   const preview = new RaceSession({
-    mode: "free-roam",
+    mode: selection.mode === "free-roam" ? "free-roam" : "time-trial",
     circuitId: selection.circuitId,
     carId: selection.carId,
     laps: 1,
@@ -142,19 +159,25 @@ function showMenuWorld(): void {
     timeOfDay: settings.timeOfDay,
     features: featureFlags(),
   });
-  clearCars();
-  if (view) view.renderer.dispose();
-  view = createScene(preview.world, settings.graphics);
+  replaceView(preview.world);
+  previewCarId = selection.carId;
+  previewCircuitId = selection.circuitId;
   effects = new RaceEffects(settings.graphics);
   view.scene.add(effects.group);
   const carView = createCarView(getCar(selection.carId), true);
   view.scene.add(carView.group);
   carViews = [carView];
   const light = lightingFor(settings.timeOfDay, settings.weather);
-  carView.sync(preview.telemetry(), 0, light.headlight);
-  atmosphere = applyAtmosphere(view, view.city, settings.timeOfDay, preview.track, settings.graphics, preview.telemetry().position);
-  view.camera.position.set(preview.telemetry().position.x - 8, 4, preview.telemetry().position.z - 10);
-  view.camera.lookAt(preview.telemetry().position.x, 1, preview.telemetry().position.z);
+  const pose = preview.telemetry();
+  carView.sync(pose, 0, light.headlight);
+  atmosphere = applyAtmosphere(view, view.city, settings.timeOfDay, preview.track, settings.graphics, pose.position);
+  const yaw = yawFromQuat(pose.orientation);
+  const forwardX = Math.sin(yaw);
+  const forwardZ = Math.cos(yaw);
+  const rightX = Math.cos(yaw);
+  const rightZ = -Math.sin(yaw);
+  view.camera.position.set(pose.position.x - forwardX * 9, 3.6, pose.position.z - forwardZ * 9);
+  view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
   menuWorldReady = true;
 }
 
@@ -192,8 +215,20 @@ function quitToMenu(): void {
   session = null;
   screen = "menu";
   menuWorldReady = false;
+  audio.silence();
   showMenuWorld();
   paint();
+}
+
+function showWebglError(): void {
+  webglFailed = true;
+  hud.classList.add("interactive");
+  hud.innerHTML = `
+    <section class="menu" data-testid="webgl-error">
+      <h1>WebGL unavailable</h1>
+      <p>This browser could not start WebGL, so the 3D race cannot run. Try a browser with WebGL enabled.</p>
+    </section>
+  `;
 }
 
 function paint(): void {
@@ -213,18 +248,18 @@ hud.addEventListener("click", (event) => {
   const mode = target.closest("button")?.getAttribute("data-mode");
   if (mode === "quick" || mode === "time-trial" || mode === "free-roam") {
     selection.mode = mode;
+    menuWorldReady = false;
     paint();
     return;
   }
   const action = target.closest("button")?.getAttribute("data-action");
+  if (!action) return;
   if (action === "start") startRace();
   if (action === "settings") {
     screen = "settings";
-    paint();
   }
   if (action === "back") {
     screen = "menu";
-    paint();
   }
   if (action === "resume" && session) {
     session.resume();
@@ -235,7 +270,10 @@ hud.addEventListener("click", (event) => {
     screen = "race";
     cameraSnap = true;
   }
-  if (action === "quit") quitToMenu();
+  if (action === "quit") {
+    quitToMenu();
+    return;
+  }
   if (action === "again") startRace();
   if (action === "replay" && session) {
     replayTime = 0;
@@ -249,8 +287,14 @@ hud.addEventListener("click", (event) => {
 hud.addEventListener("change", (event) => {
   const target = event.target as HTMLInputElement | HTMLSelectElement;
   const field = target.getAttribute("data-field");
-  if (field === "carId") selection.carId = target.value;
-  if (field === "circuitId") selection.circuitId = target.value;
+  if (field === "carId") {
+    selection.carId = target.value;
+    menuWorldReady = false;
+  }
+  if (field === "circuitId") {
+    selection.circuitId = target.value;
+    menuWorldReady = false;
+  }
   if (field === "laps") selection.laps = Number(target.value);
   if (field === "difficulty" && (target.value === "easy" || target.value === "medium" || target.value === "hard")) {
     selection.difficulty = target.value;
@@ -267,8 +311,7 @@ hud.addEventListener("change", (event) => {
     setControlSettings(settings.controls);
   } else if (setting === "graphics" && (target.value === "low" || target.value === "medium" || target.value === "high")) {
     settings.graphics = target.value;
-    applyGraphicsQuality(view, settings.graphics, true);
-    effects?.applyQuality(settings.graphics);
+    applyGraphicsChoice(settings.graphics);
   } else if (setting === "weather" && (target.value === "dry" || target.value === "rain" || target.value === "snow")) {
     settings.weather = target.value;
     session?.setConditions(settings.weather, settings.timeOfDay, featureFlags());
@@ -294,7 +337,16 @@ function nextCamera(): void {
   cameraSnap = true;
 }
 
-function placeCamera(telemetry: VehicleTelemetry): void {
+function applyGraphicsChoice(quality: GraphicsQuality): void {
+  settings.graphics = quality;
+  if (session) rebuildScene(session);
+  else {
+    menuWorldReady = false;
+    showMenuWorld();
+  }
+}
+
+function placeCamera(telemetry: VehicleTelemetry, dt: number): void {
   const yaw = yawFromQuat(telemetry.orientation);
   const forwardX = Math.sin(yaw);
   const forwardZ = Math.cos(yaw);
@@ -331,7 +383,8 @@ function placeCamera(telemetry: VehicleTelemetry): void {
     view.camera.position.copy(desired);
     cameraSnap = false;
   } else {
-    view.camera.position.lerp(desired, cameraMode === "chase" ? 0.16 : 0.55);
+    const rate = cameraMode === "chase" ? CHASE_FOLLOW_RATE : CAMERA_FOLLOW_RATE;
+    view.camera.position.lerp(desired, followBlend(dt, rate));
   }
   if (cameraMode === "overhead") view.camera.lookAt(telemetry.position.x, 0, telemetry.position.z);
   else {
@@ -441,16 +494,25 @@ function simulate(dt: number): void {
       screen = "results";
     }
   }
-  if (controls.cycleCamera) nextCamera();
-  if (controls.toggleOverhead) {
-    cameraMode = cameraMode === "overhead" ? "chase" : "overhead";
-    cameraSnap = true;
+  if (screen === "race" || screen === "replay") {
+    if (controls.cycleCamera) nextCamera();
+    if (controls.toggleOverhead) {
+      cameraMode = cameraMode === "overhead" ? "chase" : "overhead";
+      cameraSnap = true;
+    }
   }
+  if (screen === "pause") simCarry = 0;
   if (screen === "race") {
     if (controls.reset) session.resetToTrack();
     session.setPlayerInput(controls.input);
-    const steps = Math.max(1, Math.round(dt / (1 / 120)));
-    for (let i = 0; i < Math.min(steps, 120); i++) session.step();
+    simCarry += dt;
+    let steps = 0;
+    while (simCarry >= SIM_DT && steps < 120) {
+      session.step();
+      simCarry -= SIM_DT;
+      steps += 1;
+    }
+    if (steps === 120) simCarry = 0;
     if (session.snapshot().player.finished && session.mode !== "free-roam" && session.allFinished()) {
       screen = "results";
       persist();
@@ -463,6 +525,20 @@ function simulate(dt: number): void {
 }
 
 function frame(now: number): void {
+  if (webglFailed) return;
+  try {
+    drawFrame(now);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/webgl|context/i.test(message)) {
+      showWebglError();
+      return;
+    }
+    throw error;
+  }
+}
+
+function drawFrame(now: number): void {
   const dt = Math.min(1, Math.max(0, (now - last) / 1000));
   last = now;
   if (screen === "menu" || screen === "settings") {
@@ -478,15 +554,31 @@ function frame(now: number): void {
 
   const telemetry = screen === "replay" ? replayTelemetry() ?? session.telemetry() : session.telemetry();
   syncViews(dt);
-  if (!cameraLocked) placeCamera(telemetry);
+  if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
-  if (screen === "race" || screen === "replay" || paintedScreen !== screen) paint();
+  if (screen === "replay" && paintedScreen === "replay") {
+    const clock = hud.querySelector("[data-replay-time]");
+    if (clock) clock.textContent = `${replayTime.toFixed(1)} s · ${cameraMode}`;
+  } else if (screen === "race" || paintedScreen !== screen) paint();
   view.renderer.render(view.scene, view.camera);
   requestAnimationFrame(frame);
 }
 
 function simLoop(): void {
-  simulate(1 / 30);
+  if (webglFailed) return;
+  try {
+    const now = performance.now();
+    const elapsed = Math.min(1, Math.max(0, (now - lastSim) / 1000));
+    lastSim = now;
+    simulate(elapsed);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/webgl|context/i.test(message)) {
+      showWebglError();
+      return;
+    }
+    throw error;
+  }
   window.setTimeout(simLoop, 1000 / 30);
 }
 
@@ -510,8 +602,10 @@ export interface RaceTestHook {
   setTimeOfDay: (time: TimeOfDay) => void;
   setGraphics: (quality: GraphicsQuality) => void;
   camera: () => CameraMode;
+  cameraPose: () => { x: number; y: number; z: number };
   atmosphere: () => AtmosphereStats | null;
-  audio: () => { started: boolean; master: number; engine: number; effects: number };
+  audio: () => { started: boolean; muted: boolean; master: number; engine: number; effects: number };
+  preview: () => { carId: string; circuitId: string };
   startReplay: () => void;
   effects: () => { particles: number; skidMarks: number; smoke: number; spray: number } | null;
   lights: () => {
@@ -542,7 +636,7 @@ const hook: RaceTestHook = {
     }
     syncViews(1 / 60);
     cameraSnap = true;
-    if (!cameraLocked) placeCamera(session.telemetry());
+    if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
     view.renderer.render(view.scene, view.camera);
   },
@@ -554,6 +648,11 @@ const hook: RaceTestHook = {
     settings.abs = assists.abs ?? settings.abs;
     settings.tractionControl = assists.tractionControl ?? settings.tractionControl;
     settings.stabilityControl = assists.stabilityControl ?? settings.stabilityControl;
+    session?.setAssists({
+      abs: settings.abs,
+      tractionControl: settings.tractionControl,
+      stabilityControl: settings.stabilityControl,
+    });
     persist();
   },
   setCamera: (mode) => {
@@ -589,14 +688,14 @@ const hook: RaceTestHook = {
     persist();
   },
   setGraphics: (quality) => {
-    settings.graphics = quality;
-    applyGraphicsQuality(view, quality, true);
-    effects?.applyQuality(quality);
+    applyGraphicsChoice(quality);
     persist();
   },
   camera: () => cameraMode,
+  cameraPose: () => ({ x: view.camera.position.x, y: view.camera.position.y, z: view.camera.position.z }),
   atmosphere: () => atmosphere,
-  audio: () => ({ started: audio.started, ...audio.volumesNow() }),
+  audio: () => ({ started: audio.started, muted: audio.muted, ...audio.volumesNow() }),
+  preview: () => ({ carId: previewCarId, circuitId: previewCircuitId }),
   effects: () => effects?.stats() ?? null,
   startReplay: () => {
     if (!session) return;
@@ -627,7 +726,7 @@ const hook: RaceTestHook = {
 
 function showMenuTelemetry(): VehicleTelemetry {
   const preview = new RaceSession({
-    mode: "free-roam",
+    mode: selection.mode === "free-roam" ? "free-roam" : "time-trial",
     circuitId: selection.circuitId,
     carId: selection.carId,
     laps: 1,
@@ -643,11 +742,18 @@ declare global {
 }
 
 window.__RACE_TEST__ = hook;
-showMenuWorld();
-paint();
-requestAnimationFrame((now) => {
-  last = now;
-  hook.ready = true;
-  frame(now);
+window.addEventListener("resize", () => {
+  if (view) resizeScene(view);
 });
-simLoop();
+try {
+  showMenuWorld();
+  paint();
+  requestAnimationFrame((now) => {
+    last = now;
+    hook.ready = true;
+    frame(now);
+  });
+  simLoop();
+} catch {
+  showWebglError();
+}

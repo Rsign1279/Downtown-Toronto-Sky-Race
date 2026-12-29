@@ -1,8 +1,8 @@
 # Downtown Toronto Sky Race
 
-Stage 4 is the realism pass on the downtown Toronto street circuits. Weather, time of day, tires, fuel, drafting, damage, audio, cameras, and graphics presets all run in the browser.
+A browser racing game on closed street circuits in downtown Toronto. Stage 5 is the hardening pass: the same cars, circuits, weather, and race rules, with the bugs found in the stress test fixed.
 
-Stage 1 physics still runs on the proving ground in the automated tests. The game itself opens in Toronto.
+The game runs in the browser. It needs no account, paid service, or runtime key. Stage 1 physics checks still use the proving ground. The game itself opens in Toronto.
 
 ## Run
 
@@ -11,11 +11,20 @@ npm install
 npm run dev
 ```
 
-Open the local Vite URL. The production build is `npm run build`, then `npm run preview`.
+Open the local Vite URL. For the production build:
 
-## Modes
+```bash
+npm run build
+npm run preview
+```
 
-- Quick race: six cars, starting grid, countdown, live positions, and a results screen
+Then open `http://127.0.0.1:4173/`.
+
+## How to play
+
+The menu chooses the mode, car, circuit, laps, difficulty, weather, and time of day. The car beside the menu is the selected car. Quick race and time trial also show the selected circuit. Free roam opens the downtown streets and turns the circuit, lap, and difficulty choices off.
+
+- Quick race: six cars, a starting grid, a countdown, live positions, and a results screen
 - Time trial: one car, lap timing, and a translucent ghost of the saved best lap
 - Free roam: open downtown streets with no circuit barriers
 
@@ -26,6 +35,10 @@ Circuits:
 - Old Town Loop: Front Street East, Jarvis Street, King Street East, Church Street
 
 Laps can be set from 1 to 5. Difficulty changes how the AI drives. It does not change the car physics or pull the AI toward the player.
+
+Checkpoints must be taken in order. Skipping a checkpoint or leaving the track invalidates the lap. Leaving the track also adds a 2 s penalty. A reset adds a 3 s penalty. The results screen shows the classified time once and says how many penalty seconds are included.
+
+After a race, Race again starts the same event, Watch replay plays the recorded cars, and Back to menu returns to the menu.
 
 ## Controls
 
@@ -43,23 +56,11 @@ Keyboard:
 - C: cycle chase, hood, cockpit, and bumper cameras
 - O: overhead camera
 - Backspace: reset to the track, with a 3 s penalty in a race
-- Esc: pause
+- Esc: pause, or leave the replay
 
-Gamepad: left stick steers, right trigger is throttle, left trigger is brake, A is handbrake, bumpers shift.
+Gamepad: left stick steers, right trigger is throttle, left trigger is brake, A is handbrake, bumpers shift. Disconnecting the gamepad releases those inputs. Losing window focus or hiding the tab also releases held keys.
 
-## Realism
-
-The menu chooses dry, rain, or snow, and day, dusk, or night. Rain wets the track and then dries after the weather clears. Snow covers the road. Grip, braking, spray, and AI pace all change with the surface.
-
-Settings can switch weather effects, tire temperature and wear, fuel burn, drafting, and damage on or off. Those switches apply to the player and to AI cars. Volume sliders cover master, engine, and effects.
-
-Night and dusk turn on headlights, street lights, and lit windows. The cockpit camera shows a dashboard with speed, RPM, gear, fuel, tire temperature, wear, and damage. After a race, Watch replay plays the recorded cars back.
-
-Graphics presets change pixel ratio, shadows, particles, street lights, skid marks, smoke, and spray. Low turns those extras off.
-
-## Race rules
-
-Checkpoints must be taken in order. Skipping a checkpoint or leaving the track invalidates the lap. Leaving the track also adds a 2 s penalty. Driving the wrong way shows a warning. The HUD shows speed in km/h, gear, RPM, position, gap, lap, sector times, weather, and a minimap.
+Settings can change ABS, traction control, stability control, steering sensitivity, throttle and brake keys, graphics quality, weather, time of day, the realism switches, and the three volume sliders.
 
 ## Cars
 
@@ -69,6 +70,18 @@ All cars are fictional. No real manufacturer or sponsor marks are used.
 - Lakeshore RS: all wheel drive track coupe
 - Queen Compact: front drive hot hatch
 - Don Valley V8: rear drive muscle coupe
+
+## Realism
+
+Rain wets the track and then dries after the weather clears. Snow covers the road. Grip, braking, spray, and AI pace change with the surface.
+
+Settings can switch weather effects, tire temperature and wear, fuel burn, drafting, and damage on or off. Those switches apply to the player and to AI cars.
+
+Night and dusk turn on headlights, street lights, and lit windows. The cockpit camera shows a dashboard with speed, RPM, gear, fuel, tire temperature, wear, and damage.
+
+Graphics presets change pixel ratio, shadows, particles, street lights, skid marks, smoke, and spray. Low turns those extras off. Switching between low and the higher presets rebuilds the drawing surface so the race stays visible.
+
+If the browser cannot start WebGL, the page shows a WebGL unavailable message. If storage is blocked, the menu still opens and the race uses in-memory settings.
 
 ## Simulation
 
@@ -86,10 +99,12 @@ npm run measure
 npx tsx scripts/measure-realism.ts
 ```
 
-`npm test` keeps the Stage 1, Stage 2, and Stage 3 checks and adds weather, tires, fuel, drafting, damage, lighting, audio, quality budgets, and AI races in rain and snow. The browser tests play the menus and cycle every camera, weather, time of day, and graphics preset.
+`npm test` keeps the Stage 1 to Stage 4 checks and adds the hardening checks for classified results, standing order, replay yaw, and camera follow. The browser tests play the menus, cycle cameras and conditions, and cover the Stage 5 fixes, including chase camera follow, stall catch-up, gamepad disconnect, and volume sliders.
+
+The race clock follows real time. After a long frame stall it catches up by at most 1 second. The chase camera stays behind the player car even when frames are slow.
 
 ## Credits
 
 Map data (c) OpenStreetMap contributors, ODbL.
 
-See `docs/CREDITS.md`, `docs/QA.md`, and `roadmap.md`.
+See `docs/CREDITS.md`, `docs/QA.md`, `docs/REQUIREMENTS.md`, and `roadmap.md`.

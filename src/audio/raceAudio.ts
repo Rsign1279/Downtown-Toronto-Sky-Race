@@ -53,8 +53,10 @@ export class RaceAudio {
   private lastCollide = false;
   private volumes: AudioVolumes = { master: 0.8, engine: 0.7, effects: 0.65 };
   started = false;
+  muted = false;
   lastShift = 0;
   lastCollision = 0;
+  private muteRequested = false;
 
   setVolumes(volumes: AudioVolumes): void {
     this.volumes = {
@@ -69,9 +71,25 @@ export class RaceAudio {
     return { ...this.volumes };
   }
 
+  silence(): void {
+    this.muteRequested = true;
+    this.muted = true;
+    if (this.master) this.master.gain.value = 0;
+    if (this.engineGainNode) this.engineGainNode.gain.value = 0;
+    if (this.effectsGain) this.effectsGain.gain.value = 0;
+    if (this.windGain) this.windGain.gain.value = 0;
+    if (this.rainGain) this.rainGain.gain.value = 0;
+    if (this.squealGain) this.squealGain.gain.value = 0;
+    if (this.ctx && this.ctx.state === "running") void this.ctx.suspend();
+  }
+
   async start(): Promise<void> {
+    this.muteRequested = false;
+    this.muted = false;
     if (this.started) {
+      this.applyVolumes();
       if (this.ctx?.state === "suspended") await this.ctx.resume();
+      if (this.muteRequested) this.silence();
       return;
     }
     const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -126,10 +144,11 @@ export class RaceAudio {
     this.applyVolumes();
     this.started = true;
     if (this.ctx.state === "suspended") await this.ctx.resume();
+    if (this.muteRequested) this.silence();
   }
 
   update(frame: AudioFrame): void {
-    if (!this.ctx || !this.engineOsc || !this.engineHarmonic || !this.engineGainNode) return;
+    if (this.muted || !this.ctx || !this.engineOsc || !this.engineHarmonic || !this.engineGainNode) return;
     const now = this.ctx.currentTime;
     const freq = engineFrequency(frame.rpm);
     this.engineOsc.frequency.setTargetAtTime(freq, now, 0.04);
