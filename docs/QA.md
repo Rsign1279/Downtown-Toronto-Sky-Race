@@ -4,12 +4,12 @@ Stage 5 is the hardening pass. Stage 1 physics checks still run on the proving g
 
 ## How this was tested
 
-- `npm test`: 69 Vitest checks
+- `npm test`: 70 Vitest checks
 - `npm run build`: TypeScript and production bundle
-- `npm run test:e2e`: 10 Playwright checks in Chrome against the production preview
+- `npm run test:e2e`: 12 Playwright checks in Chrome against the production preview
 - Headless stress: 27 full races, a 5 lap snow soak, 40 s of fuzzed input, and 12 pause, resume, and restart cycles
 - Browser pass on the production preview at `http://127.0.0.1:4173/`
-- Clean install: a fresh copy with no `node_modules`, `dist`, or `.git` ran `npm ci`, `npm test` with 69 passed, and `npm run build`. The clean build wrote the same `index-BuNCGROU.js` script, 1,497,151 bytes.
+- Clean install: a fresh copy with no `node_modules`, `dist`, or `.git` ran `npm ci`, `npm test` with 70 passed, and `npm run build`. The clean build wrote the same `index-C55CQLdD.js` script, 1,497,366 bytes.
 
 ## Stage 5 bugs found and fixed
 
@@ -30,10 +30,14 @@ Stage 5 is the hardening pass. Stage 1 physics checks still run on the proving g
 - The race loop advanced 1/30 s on each timer tick, even when the tick was late. A 1.2 s main-thread stall advanced race time by only 0.43 s. The loop now advances by elapsed wall time, capped at 1 s. The stall check requires race time to stay within 0.45 s of wall time.
 - Gamepad disconnect cleared only the shift flags. Disconnect now releases held controls and ignores a stale pad until it reconnects or disappears. A mock pad throttle went from held to 0 after disconnect.
 - Changing graphics quality now rebuilds the view so a low to high switch can replace the drawing surface.
+- The menu weather choice updated the saved setting, but rain and snow particles stayed at 0 on the menu. The menu loop now updates weather particles. A browser check requires rain and snow particles above 20 on the menu, and night window glow above 0.5. Forcing the menu particles to stay dry made that check fail.
+- The photo-finish test used ids that already sorted in finish order. The ids now sort the other way, and removing classified-time order made that test fail.
+- Leaving the track adds a 2 s penalty. A new race test covers that penalty. Disabling the penalty made the test fail.
+- A hidden tab now has a browser check that a held throttle returns to 0.
 
 ## Mutation checks
 
-- Removing classified-time order from `rankStandings` made the hardening standings test fail. The older photo-finish test still passed, because its ids already sorted in finish order.
+- Removing classified-time order from `rankStandings` made both the photo-finish test and the hardening standings test fail.
 - Forcing `weatherGrip` to 1 made the rain and snow braking test fail.
 - Disabling checkpoint skip invalidation made the skipped-checkpoint test fail.
 - Restoring the old chase lerp made the chase camera browser test fail.
@@ -61,7 +65,7 @@ This VM uses a software renderer. Pixel ratio stayed 1 on every preset because t
 | Medium | 547.6 | 616.6 | 783.2 | 69 | 640636 |
 | High | 761.9 | 783.2 | 1033.4 | 102 | 649250 |
 
-One production load reached the test hook in 6603 ms on this VM. The production script is `dist/assets/index-BuNCGROU.js`, 1,497,151 bytes, and the stylesheet is 2,341 bytes. The build reported the script gzip size as 426.82 kB.
+One production load reached the test hook in 6603 ms on this VM. The production script is `dist/assets/index-C55CQLdD.js`, 1,497,366 bytes, and the stylesheet is 2,341 bytes. The build reported the script gzip size as 426.85 kB.
 
 Eight race start and quit cycles kept menu draw calls at 47 and triangles at 636437. Used JS heap samples were 111, 93, 101, 84, 124, 52, 67, and 68 MB.
 
@@ -149,8 +153,8 @@ Low also turns off tire smoke, spray, reflections, and antialias. Switching from
 - The cockpit camera hides the cabin and shows the dashboard. It does not model a full interior.
 - Replay stores car poses, not the full telemetry stream.
 - Tire smoke and skid marks are simple particles and decals.
-- The old photo-finish test can still pass if finish order is removed, because its ids already sort in finish order. The hardening test covers the missing case.
 - After a stall longer than 1 s, the race clock catches up by at most 1 s.
+- Turning weather effects off restores dry grip. Rain and snow visuals and rain audio still follow the selected weather.
 - Frame time on a MacBook Air was not measured here. This run used a software renderer, and frames stayed well below 60 fps.
 - Raw OSM tiles are not in the repository. Rebaking needs those tiles locally.
 - The race HUD rebuilds its DOM every frame. That cost is small next to the software renderer on this VM, and it was not reworked in this pass.

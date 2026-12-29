@@ -11,7 +11,7 @@ import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
 import { RaceAudio } from "./audio/raceAudio";
-import { lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
+import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
 import { RaceSession, type RaceMode, type RaceSnapshot } from "./game/race";
 import {
   loadSave,
@@ -543,6 +543,7 @@ function drawFrame(now: number): void {
   last = now;
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
+    effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     view.renderer.render(view.scene, view.camera);
     requestAnimationFrame(frame);
     return;
@@ -680,11 +681,13 @@ const hook: RaceTestHook = {
   setWeather: (weather) => {
     settings.weather = weather;
     session?.setConditions(weather, settings.timeOfDay, featureFlags());
+    if (!session) menuWorldReady = false;
     persist();
   },
   setTimeOfDay: (time) => {
     settings.timeOfDay = time;
     session?.setConditions(settings.weather, time, featureFlags());
+    if (!session) menuWorldReady = false;
     persist();
   },
   setGraphics: (quality) => {
@@ -731,6 +734,14 @@ function showMenuTelemetry(): VehicleTelemetry {
     carId: selection.carId,
     laps: 1,
     difficulty: selection.difficulty,
+    weather: settings.weather,
+    timeOfDay: settings.timeOfDay,
+    features: featureFlags(),
+    assists: {
+      abs: settings.abs,
+      tractionControl: settings.tractionControl,
+      stabilityControl: settings.stabilityControl,
+    },
   });
   return preview.telemetry();
 }

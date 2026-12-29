@@ -10,8 +10,8 @@ Stage 5 audit of the Stage 1 to Stage 4 requirements. Each item is pass, partial
 | Original or licensed assets, no real car or sponsor marks | pass | Cars are fictional. Credits list Three.js, Vite, and OpenStreetMap. |
 | Closed street circuits | pass | City tests keep three closed circuits. Barriers stop a fast car. |
 | Spectators and pedestrians stay behind barriers | partial | No pedestrians or spectators are in the world. Circuit barriers keep the cars on the closed streets. |
-| Tests fail if the feature breaks | partial | Mutation checks caught weather grip, checkpoint skips, classified-time order, chase camera lag, and stall catch-up. The old photo-finish test still passed when finish-time order was removed, because its ids already sorted that way. `tests/hardening.test.ts` uses an order that fails if classified time is ignored. |
-| Full suite, production build, and a real browser before the stage ends | pass | `npm test` 69 passed. `npm run build` succeeded. `npm run test:e2e` 10 passed in Chrome. |
+| Tests fail if the feature breaks | pass | Mutation checks caught weather grip, checkpoint skips, classified-time order, the 2 s track-limit penalty, menu rain particles, chase camera lag, and stall catch-up. |
+| Full suite, production build, and a real browser before the stage ends | pass | `npm test` 70 passed. `npm run build` succeeded. `npm run test:e2e` 12 passed in Chrome. |
 | QA log | pass | `docs/QA.md` |
 | Do not publish until asked | pass | The production preview is local. Nothing was published. |
 
@@ -41,7 +41,7 @@ Stage 5 audit of the Stage 1 to Stage 4 requirements. Each item is pass, partial
 | Requirement | Status | Evidence |
 | --- | --- | --- |
 | Quick race, time trial, and free roam | pass | Browser drive test plays each mode and returns to the menu. |
-| Grid, countdown, checkpoints, wrong way, reset penalty | pass | Race rule tests pass. |
+| Grid, countdown, checkpoints, wrong way, reset penalty | pass | Race rule tests pass, including the 2 s track-limit penalty. |
 | AI opponents and difficulty | pass | Full-grid races finish on each circuit and difficulty. Hard AI is faster than easy AI. |
 | Ghost lap and saved best lap | pass | Time trial ghost test passes. Corrupt saves fall back to defaults. |
 | Menus, HUD, pause, and results | pass | Drive test and hardening tests cover menu, pause, results, and replay return. |
@@ -57,7 +57,7 @@ Stage 5 audit of the Stage 1 to Stage 4 requirements. Each item is pass, partial
 | Fuel burn and empty tank | pass | Fuel test passes. Browser check with fuel burn off left fuel at 50.32 kg. |
 | Drafting | pass | Wake test passes. |
 | Damage | pass | Damage slows the car unless the switch is off. |
-| Day, dusk, and night lighting | pass | Lighting test and browser night check pass. Menu night preview shows a dark sky and lit windows. |
+| Day, dusk, and night lighting | pass | Lighting test and browser night check pass. The menu night check requires window glow above 0.5. Rain and snow on the menu require more than 20 particles. |
 | Procedural audio and volume sliders | pass | Audio unit test covers pitch, load, and volume. Browser check reads master 0.25, engine 0.15, effects 0.05 after the sliders move. |
 | Chase, hood, cockpit, bumper, and overhead cameras | pass | Browser cycle returned hood, cockpit, bumper, chase, overhead. Chase follow check keeps the camera behind the player car. |
 | Replay | pass | Replay opens and Back to results works. Yaw interpolation uses the short turn. |
@@ -69,7 +69,7 @@ Stage 5 audit of the Stage 1 to Stage 4 requirements. Each item is pass, partial
 | --- | --- | --- |
 | Menu car and circuit preview match the selection | pass | Browser pixels: Queen Compact adds yellow, Don Valley V8 adds green, and Waterfront Loop changes the street view. Fresh screenshots show Harbor GT and Queen Compact on the chosen circuits. |
 | Settings checkboxes stick and save | pass | ABS click leaves the box unchecked and saves `abs: false`. Traction control, fuel, throttle key, and steer sensitivity also saved. |
-| Held keys release on focus loss | pass | After blur, throttle is 0. After a hidden-tab event with W held, throttle measured 0. |
+| Held keys release on focus loss | pass | After blur, throttle is 0. The hidden-tab browser check requires throttle to return to 0 while W is still held. |
 | Gamepad disconnect releases throttle | pass | Mock pad throttle went from held to 0 after disconnect, including when the mock pad stayed listed. |
 | Missing WebGL shows a message | pass | Browser test sees `WebGL unavailable` and no page error. |
 | Blocked storage still opens the menu | pass | Browser test passes. |
@@ -77,5 +77,6 @@ Stage 5 audit of the Stage 1 to Stage 4 requirements. Each item is pass, partial
 | Chase camera stays behind the player | pass | While speed was above 28 km/h, the camera stayed within 3 m of the chase point. The old per-frame lerp failed the same check by 49.7 m. |
 | Race clock survives a long frame stall | pass | After a 1.2 s stall, race time stayed within 0.45 s of wall time. The old fixed tick advanced only 0.43 s while 1.78 s of wall time passed. |
 | Repeated race restarts do not grow draw calls | pass | Eight start and quit cycles stayed at 47 calls and 636437 triangles. Heap moved between 52 MB and 124 MB and did not climb steadily. |
-| Production build from a clean install | pass | Fresh copy, `npm ci`, 69 tests passed, and `npm run build` wrote `index-BuNCGROU.js`. |
+| Production build from a clean install | pass | Fresh copy, `npm ci`, 70 tests passed, and `npm run build` wrote `index-C55CQLdD.js`. |
+| Menu weather preview shows rain and snow | pass | After rain or snow is selected on the menu, particle count is above 20. Night also raises window glow above 0.5. |
 | Smooth play on an ordinary laptop | partial | This VM is software rendered. Measured frames were about 0.5 s to 1.7 s. A MacBook Air frame time was not measured. |

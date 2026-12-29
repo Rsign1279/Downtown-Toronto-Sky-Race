@@ -328,6 +328,46 @@ test("volume sliders change the saved mix", async ({ page }) => {
   expect(saved.effectsVolume).toBe(0.05);
 });
 
+test("menu weather and night change the preview", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
+  expect(await page.evaluate(() => window.__RACE_TEST__!.effects()?.particles ?? 0)).toBe(0);
+
+  await page.locator("select[data-setting='weather']").selectOption("rain");
+  await page.waitForFunction(() => window.__RACE_TEST__!.atmosphere()?.weather === "rain", null, { timeout: 15000 });
+  await page.waitForFunction(() => (window.__RACE_TEST__!.effects()?.particles ?? 0) > 20, null, { timeout: 15000 });
+
+  await page.locator("select[data-setting='timeOfDay']").selectOption("night");
+  await page.waitForFunction(() => window.__RACE_TEST__!.atmosphere()?.timeOfDay === "night", null, { timeout: 15000 });
+  const night = await page.evaluate(() => window.__RACE_TEST__!.atmosphere());
+  expect(night?.windowGlow ?? 0).toBeGreaterThan(0.5);
+  expect(night?.headlight ?? 0).toBeGreaterThan(0.5);
+
+  await page.evaluate(() => window.__RACE_TEST__!.setWeather("snow"));
+  await page.waitForFunction(() => window.__RACE_TEST__!.atmosphere()?.weather === "snow", null, { timeout: 15000 });
+  await page.waitForFunction(() => (window.__RACE_TEST__!.effects()?.particles ?? 0) > 20, null, { timeout: 15000 });
+});
+
+test("a hidden tab releases a held throttle", async ({ page }) => {
+  await page.goto("/");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
+  await page.getByRole("button", { name: "Free roam" }).click();
+  await page.getByRole("button", { name: "Start" }).click();
+  await page.waitForFunction(() => window.__RACE_TEST__?.getRace()?.phase === "racing");
+  await page.keyboard.down("KeyW");
+  await page.waitForFunction(() => window.__RACE_TEST__!.getState().throttle > 0.5);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForFunction(() => window.__RACE_TEST__!.getState().throttle === 0);
+  await page.keyboard.up("KeyW");
+});
+
 test("blocked storage still opens the menu", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, "localStorage", {

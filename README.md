@@ -99,7 +99,7 @@ npm run measure
 npx tsx scripts/measure-realism.ts
 ```
 
-`npm test` keeps the Stage 1 to Stage 4 checks and adds the hardening checks for classified results, standing order, replay yaw, and camera follow. The browser tests play the menus, cycle cameras and conditions, and cover the Stage 5 fixes, including chase camera follow, stall catch-up, gamepad disconnect, and volume sliders.
+`npm test` keeps the Stage 1 to Stage 4 checks and adds the hardening checks for classified results, standing order, track limits, replay yaw, and camera follow. The browser tests play the menus, cycle cameras and conditions, and cover the Stage 5 fixes, including chase camera follow, stall catch-up, gamepad disconnect, volume sliders, menu rain and night, and a hidden tab.
 
 The race clock follows real time. After a long frame stall it catches up by at most 1 second. The chase camera stays behind the player car even when frames are slow.
 

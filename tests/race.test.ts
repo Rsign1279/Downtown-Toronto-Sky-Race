@@ -60,13 +60,24 @@ describe("race rules", () => {
 
   it("orders a photo finish by the exact finish time", () => {
     const standings = rankStandings([
-      { id: "b", name: "B", finished: true, finishTime: 60.02, progress: 100, penalty: 0 },
-      { id: "a", name: "A", finished: true, finishTime: 60.0, progress: 100, penalty: 0 },
+      { id: "a", name: "A", finished: true, finishTime: 60.02, progress: 100, penalty: 0 },
+      { id: "b", name: "B", finished: true, finishTime: 60.0, progress: 100, penalty: 0 },
       { id: "c", name: "C", finished: false, finishTime: null, progress: 80, penalty: 0 },
     ]);
-    expect(standings.map((row) => row.id)).toEqual(["a", "b", "c"]);
+    expect(standings.map((row) => row.id)).toEqual(["b", "a", "c"]);
     expect(standings[1]!.photoFinish).toBe(true);
     expect(standings[0]!.finishTime).toBe(60);
+  });
+
+  it("adds a 2 s penalty and invalidates the lap after leaving the track", () => {
+    const session = startedRace();
+    const circuit = circuitById("old-town-loop");
+    session.teleport("player", circuit.start.x + 40, circuit.start.z + 40, circuit.start.heading);
+    for (let i = 0; i < 70; i++) session.step(SIM_DT);
+    const player = session.snapshot().player;
+    expect(player.lapInvalid).toBe(true);
+    expect(player.penalty).toBeGreaterThanOrEqual(2);
+    expect(session.snapshot().warning).toContain("2 s penalty");
   });
 
   it("keeps grid order after the field crosses the start line", () => {
