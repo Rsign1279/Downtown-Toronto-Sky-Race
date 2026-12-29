@@ -1,5 +1,5 @@
 import { CITY } from "../../world/cityData";
-import { distToSegment } from "./geom";
+import { distToSegment, pointInRing, ringBounds } from "./geom";
 
 const CELL = 36;
 
@@ -99,4 +99,68 @@ export function sidewalkPoint(
     x: x + Math.cos(yaw) * side * dist,
     z: z - Math.sin(yaw) * side * dist,
   };
+}
+
+interface BuildingFootprint {
+  pts: number[];
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+const buildings: BuildingFootprint[] = [];
+const buildingHash = new Map<string, number[]>();
+
+function ensureBuildings(): void {
+  if (buildings.length > 0) return;
+  for (const building of CITY.buildings) {
+    if (building.pts.length < 6) continue;
+    const bounds = ringBounds(building.pts);
+    const footprint: BuildingFootprint = {
+      pts: building.pts,
+      minX: bounds.minX,
+      maxX: bounds.maxX,
+      minZ: bounds.minZ,
+      maxZ: bounds.maxZ,
+    };
+    const index = buildings.length;
+    buildings.push(footprint);
+    const pad = 1.2;
+    for (let x = Math.floor((bounds.minX - pad) / CELL); x <= Math.floor((bounds.maxX + pad) / CELL); x++) {
+      for (let z = Math.floor((bounds.minZ - pad) / CELL); z <= Math.floor((bounds.maxZ + pad) / CELL); z++) {
+        const id = `${x},${z}`;
+        const list = buildingHash.get(id);
+        if (list) list.push(index);
+        else buildingHash.set(id, [index]);
+      }
+    }
+  }
+}
+
+function distToRing(x: number, z: number, pts: number[]): number {
+  let best = Infinity;
+  const closed = pts.length >= 4 && pts[0] === pts[pts.length - 2] && pts[1] === pts[pts.length - 1];
+  const last = closed ? pts.length - 2 : pts.length;
+  for (let i = 0; i < last; i += 2) {
+    const j = i + 2 < pts.length ? i + 2 : 0;
+    best = Math.min(best, distToSegment(x, z, pts[i]!, pts[i + 1]!, pts[j]!, pts[j + 1]!));
+  }
+  return best;
+}
+
+/** True when a tree trunk would sit inside a building footprint or against its wall. */
+export function insideBuildingFootprint(x: number, z: number, pad = 0.55): boolean {
+  ensureBuildings();
+  const list = buildingHash.get(key(x, z)) ?? [];
+  for (const id of list) {
+    const building = buildings[id];
+    if (!building) continue;
+    if (x < building.minX - pad || x > building.maxX + pad || z < building.minZ - pad || z > building.maxZ + pad) {
+      continue;
+    }
+    if (pointInRing(x, z, building.pts)) return true;
+    if (pad > 0 && distToRing(x, z, building.pts) <= pad) return true;
+  }
+  return false;
 }

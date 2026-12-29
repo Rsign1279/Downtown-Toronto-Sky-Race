@@ -57,9 +57,19 @@ export function mountPanel(
   panel.setAttribute("data-testid", "fx-dressing-panel");
   panel.style.cssText =
     "position:fixed;left:12px;top:148px;z-index:20;background:rgba(12,16,22,0.82);color:#f4f1ea;padding:10px 12px;border-radius:10px;font:12px/1.4 sans-serif;pointer-events:auto;max-width:180px;";
-  const title = document.createElement("strong");
-  title.textContent = "Dressing";
-  panel.append(title);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.dataset.testid = "fx-dressing-toggle";
+  toggle.textContent = "Dressing";
+  toggle.style.cssText =
+    "display:block;width:100%;background:transparent;color:#f4f1ea;border:0;padding:0;font:inherit;cursor:pointer;text-align:left;";
+  const body = document.createElement("div");
+  body.dataset.testid = "fx-dressing-body";
+  body.hidden = true;
+  toggle.addEventListener("click", () => {
+    body.hidden = !body.hidden;
+  });
+  panel.append(toggle, body);
   for (const feature of FEATURES) {
     const label = document.createElement("label");
     label.style.display = "block";
@@ -69,7 +79,7 @@ export function mountPanel(
     input.dataset.feature = feature.id;
     input.addEventListener("change", () => onChange(feature.id, input.checked));
     label.append(input, ` ${feature.label}`);
-    panel.append(label);
+    body.append(label);
   }
   document.body.append(panel);
   return panel;

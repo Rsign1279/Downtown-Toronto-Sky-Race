@@ -10,6 +10,9 @@ test("dressing module mounts, toggles, and keeps frames finite", async ({ page }
   await page.goto("/");
   await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
   await expect(page.getByTestId("fx-dressing-panel")).toBeVisible();
+  await expect(page.getByTestId("fx-dressing-body")).toBeHidden();
+  await page.getByTestId("fx-dressing-toggle").click();
+  await expect(page.getByTestId("fx-dressing-body")).toBeVisible();
 
   const boot = await page.evaluate(() => {
     const fx = (window as unknown as { __fx?: { dressing?: { stats: () => { instances: number; hash: string } } } }).__fx;
@@ -28,6 +31,8 @@ test("dressing module mounts, toggles, and keeps frames finite", async ({ page }
   await page.evaluate(() => window.__RACE_TEST__!.setWeather("rain"));
   await page.waitForFunction(() => window.__RACE_TEST__!.getRace()?.weather === "rain");
 
+  await page.getByTestId("fx-dressing-toggle").click();
+  await expect(page.getByTestId("fx-dressing-body")).toBeVisible();
   await page.locator("#fx-dressing-panel input[data-feature='vegetation']").uncheck();
   await page.locator("#fx-dressing-panel input[data-feature='vegetation']").check();
   await page.evaluate(() => window.__RACE_TEST__!.setGraphics("low"));

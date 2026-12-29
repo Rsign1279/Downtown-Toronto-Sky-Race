@@ -1,4 +1,21 @@
 import * as THREE from "three";
+import {
+  barrierGeometry as buildBarrier,
+  benchGeometry as buildBench,
+  binGeometry as buildBin,
+  coneGeometry as buildCone,
+  fenceGeometry as buildFence,
+  hydrantGeometry as buildHydrant,
+  lampGeometry as buildLamp,
+  shelterGeometry as buildShelter,
+  signalGeometry as buildSignal,
+  spectatorGeometry as buildSpectator,
+  streetlightGeometry as buildStreetlight,
+  loadScannedStreetProps,
+} from "./props";
+
+export { loadScannedStreetProps };
+export type { ScannedStreetProps } from "./props";
 
 function paint(geometry: THREE.BufferGeometry, color: THREE.Color): THREE.BufferGeometry {
   const count = geometry.getAttribute("position").count;
@@ -46,97 +63,127 @@ function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged;
 }
 
-function box(w: number, h: number, d: number, x: number, y: number, z: number, color: number): THREE.BufferGeometry {
+function box(
+  w: number,
+  h: number,
+  d: number,
+  x: number,
+  y: number,
+  z: number,
+  color: number,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): THREE.BufferGeometry {
   const geometry = new THREE.BoxGeometry(w, h, d);
+  if (rx !== 0) geometry.rotateX(rx);
+  if (ry !== 0) geometry.rotateY(ry);
+  if (rz !== 0) geometry.rotateZ(rz);
   geometry.translate(x, y, z);
   return paint(geometry, new THREE.Color(color));
 }
 
-function cyl(rTop: number, rBot: number, h: number, x: number, y: number, z: number, color: number, segs = 6): THREE.BufferGeometry {
+function cyl(
+  rTop: number,
+  rBot: number,
+  h: number,
+  x: number,
+  y: number,
+  z: number,
+  color: number,
+  segs = 6,
+  rx = 0,
+  ry = 0,
+  rz = 0,
+): THREE.BufferGeometry {
   const geometry = new THREE.CylinderGeometry(rTop, rBot, h, segs);
+  if (rx !== 0) geometry.rotateX(rx);
+  if (ry !== 0) geometry.rotateY(ry);
+  if (rz !== 0) geometry.rotateZ(rz);
   geometry.translate(x, y, z);
   return paint(geometry, new THREE.Color(color));
 }
 
-export function streetlightGeometry(): THREE.BufferGeometry {
-  return merge([
-    cyl(0.07, 0.1, 5.4, 0, 2.7, 0, 0x2a3036),
-    box(1.15, 0.08, 0.08, 0.5, 5.25, 0, 0x2a3036),
-    box(0.28, 0.12, 0.22, 1.05, 5.12, 0, 0xffe6b0),
-  ]);
+function wheel(radius: number, width: number, x: number, y: number, z: number, tire: number, hub: number, segs = 6): THREE.BufferGeometry {
+  const source = new THREE.CylinderGeometry(radius, radius, width, segs);
+  source.rotateZ(Math.PI / 2);
+  source.rotateX(Math.PI / 6);
+  source.translate(x, y, z);
+  const position = source.getAttribute("position");
+  const normal = source.getAttribute("normal");
+  const index = source.getIndex();
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const tireColor = new THREE.Color(tire);
+  const hubColor = new THREE.Color(hub);
+  const innerSign = x >= 0 ? -1 : 1;
+  const triCount = index ? index.count / 3 : position.count / 3;
+  let next = 0;
+  for (let t = 0; t < triCount; t++) {
+    const ia = index ? index.getX(t * 3) : t * 3;
+    const ib = index ? index.getX(t * 3 + 1) : t * 3 + 1;
+    const ic = index ? index.getX(t * 3 + 2) : t * 3 + 2;
+    const nx = (normal.getX(ia) + normal.getX(ib) + normal.getX(ic)) / 3;
+    if (Math.abs(nx) > 0.85 && nx * innerSign > 0) continue;
+    const hubFace = Math.abs(nx) > 0.85;
+    const color = hubFace ? hubColor : tireColor;
+    for (const vi of [ia, ib, ic]) {
+      positions.push(position.getX(vi), position.getY(vi), position.getZ(vi));
+      normals.push(normal.getX(vi), normal.getY(vi), normal.getZ(vi));
+      colors.push(color.r, color.g, color.b);
+      indices.push(next);
+      next += 1;
+    }
+  }
+  source.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  return geometry;
 }
 
-export function signalGeometry(): THREE.BufferGeometry {
-  return merge([
-    cyl(0.08, 0.1, 4.4, 0, 2.2, 0, 0x2c3136),
-    box(0.38, 1.12, 0.32, 0, 4.15, 0.18, 0x1a1d20),
-    box(0.12, 0.12, 0.08, 0, 4.48, 0.36, 0xc4453a),
-    box(0.12, 0.12, 0.08, 0, 4.15, 0.36, 0xd4b03a),
-    box(0.12, 0.12, 0.08, 0, 3.82, 0.36, 0x3dcc6a),
-  ]);
+export function streetlightGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildStreetlight(detail);
 }
 
-export function hydrantGeometry(): THREE.BufferGeometry {
-  return merge([
-    cyl(0.12, 0.16, 0.62, 0, 0.31, 0, 0xc43b32, 8),
-    cyl(0.08, 0.08, 0.18, 0.16, 0.42, 0, 0xc43b32, 6),
-    cyl(0.08, 0.08, 0.18, -0.16, 0.42, 0, 0xc43b32, 6),
-    cyl(0.1, 0.1, 0.08, 0, 0.66, 0, 0xd8c36a, 8),
-  ]);
+export function signalGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildSignal(detail);
 }
 
-export function benchGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(1.5, 0.08, 0.42, 0, 0.42, 0, 0x6b4a32),
-    box(1.5, 0.38, 0.08, 0, 0.64, -0.18, 0x6b4a32),
-    box(0.08, 0.42, 0.08, -0.62, 0.21, 0.14, 0x3a3f44),
-    box(0.08, 0.42, 0.08, 0.62, 0.21, 0.14, 0x3a3f44),
-  ]);
+export function hydrantGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildHydrant(detail);
 }
 
-export function binGeometry(): THREE.BufferGeometry {
-  return merge([cyl(0.22, 0.2, 0.72, 0, 0.36, 0, 0x3d4a42, 8), cyl(0.24, 0.24, 0.06, 0, 0.74, 0, 0x2a332e, 8)]);
+export function benchGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildBench(detail);
 }
 
-export function shelterGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(3.2, 0.08, 1.3, 0, 2.35, 0, 0x4a5560),
-    box(0.08, 2.3, 0.08, -1.5, 1.15, -0.55, 0x6d767e),
-    box(0.08, 2.3, 0.08, 1.5, 1.15, -0.55, 0x6d767e),
-    box(0.08, 2.3, 0.08, -1.5, 1.15, 0.55, 0x6d767e),
-    box(0.08, 2.3, 0.08, 1.5, 1.15, 0.55, 0x6d767e),
-    box(3.0, 1.5, 0.04, 0, 1.2, -0.58, 0x8fb4c8),
-    box(1.4, 0.08, 0.38, 0, 0.46, 0.1, 0x6b4a32),
-  ]);
+export function binGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildBin(detail);
 }
 
-export function barrierGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(1.8, 0.85, 0.18, 0, 0.48, 0, 0xd4523a),
-    box(1.8, 0.12, 0.2, 0, 0.78, 0, 0xf0efe8),
-  ]);
+export function shelterGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildShelter(detail);
 }
 
-export function coneGeometry(): THREE.BufferGeometry {
-  return merge([cyl(0.04, 0.16, 0.55, 0, 0.28, 0, 0xe36a2c, 8), box(0.32, 0.04, 0.32, 0, 0.02, 0, 0x2a2a2a)]);
+export function barrierGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildBarrier(detail);
 }
 
-export function fenceGeometry(): THREE.BufferGeometry {
-  return merge([
-    box(2.2, 0.06, 0.06, 0, 1.05, 0, 0x8a9096),
-    box(2.2, 0.06, 0.06, 0, 0.55, 0, 0x8a9096),
-    box(0.06, 1.15, 0.06, -1.05, 0.58, 0, 0x6d7378),
-    box(0.06, 1.15, 0.06, 1.05, 0.58, 0, 0x6d7378),
-  ]);
+export function coneGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildCone(detail);
 }
 
-export function spectatorGeometry(): THREE.BufferGeometry {
-  return merge([
-    cyl(0.16, 0.18, 0.7, 0, 0.85, 0, 0x3d5a80, 6),
-    cyl(0.12, 0.12, 0.22, 0, 1.32, 0, 0xd2b39a, 6),
-    box(0.16, 0.5, 0.16, -0.1, 0.28, 0, 0x2c333a),
-    box(0.16, 0.5, 0.16, 0.1, 0.28, 0, 0x2c333a),
-  ]);
+export function fenceGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildFence(detail);
+}
+
+export function spectatorGeometry(detail: "high" | "low" = "high"): THREE.BufferGeometry {
+  return buildSpectator(detail);
 }
 
 export function treeGeometry(detail: "high" | "low"): THREE.BufferGeometry {
@@ -170,12 +217,22 @@ export function trainGeometry(): THREE.BufferGeometry {
 }
 
 export function trafficCarGeometry(): THREE.BufferGeometry {
+  const paintBody = 0xffffff;
+  const glass = 0x8aa0b0;
+  const tire = 0x1a1c1e;
+  const hub = 0x8a9096;
   return merge([
-    box(1.7, 0.55, 4.1, 0, 0.42, 0, 0xffffff),
-    box(1.55, 0.5, 2.0, 0, 0.92, -0.15, 0xdde6ee),
+    box(1.68, 0.42, 4.05, 0, 0.4, 0, paintBody),
+    box(1.52, 0.46, 1.9, 0, 0.84, -0.18, glass),
+    box(1.5, 0.08, 0.12, 0, 0.46, 2.02, 0xf2f0d8),
+    box(1.5, 0.08, 0.1, 0, 0.46, -2.02, 0xc42828),
+    wheel(0.28, 0.18, 0.78, 0.28, 1.28, tire, hub, 6),
+    wheel(0.28, 0.18, -0.78, 0.28, 1.28, tire, hub, 6),
+    wheel(0.28, 0.18, 0.78, 0.28, -1.28, tire, hub, 6),
+    wheel(0.28, 0.18, -0.78, 0.28, -1.28, tire, hub, 6),
   ]);
 }
 
 export function lampGeometry(): THREE.BufferGeometry {
-  return paint(new THREE.SphereGeometry(0.16, 8, 8), new THREE.Color(0xffe6b0));
+  return buildLamp();
 }

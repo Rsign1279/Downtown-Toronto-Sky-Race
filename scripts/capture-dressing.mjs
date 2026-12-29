@@ -11,35 +11,35 @@ const shots = [
     ref: "/cursor/stores/bot/toronto-reference/4_06m46s_red-transit-lane-street.jpg",
     time: "dusk",
     weather: "dry",
-    pose: [-40, 18, 300, 10, 3, 390],
+    pose: [-760, 7.5, 136, -640, 2.2, 174],
   },
   {
     id: "6m56-wet-blue-hour",
     ref: "/cursor/stores/bot/toronto-reference/4_06m56s_wet-street-blue-hour.jpg",
     time: "dusk",
     weather: "rain",
-    pose: [-40, 16, 300, 10, 2.5, 400],
+    pose: [-760, 7, 136, -640, 2, 174],
   },
   {
     id: "3m26-low-rise",
     ref: "/cursor/stores/bot/toronto-reference/4_03m26s_low-rise-corridor.jpg",
     time: "day",
     weather: "dry",
-    pose: [-1227, 16, -380, -1100, 4, -280],
+    pose: [-1228, 6.5, -368, -1226, 2.2, -280],
   },
   {
     id: "3m06-rail-corridor",
     ref: "/cursor/stores/bot/toronto-reference/4_03m06s_rail-corridor-green-roof.jpg",
     time: "day",
     weather: "dry",
-    pose: [80, 48, -40, -40, 2, -160],
+    pose: [-78, 11, -248, -108, 2.2, -150],
   },
   {
     id: "5m50-rail-cut",
     ref: "/cursor/stores/bot/toronto-reference/4_05m50s_rail-cut-and-rooftops.jpg",
     time: "day",
     weather: "dry",
-    pose: [220, 36, -80, 40, 2, -180],
+    pose: [-250, 22, -230, -180, 2, -150],
   },
   {
     id: "5m10-campus",
@@ -60,14 +60,14 @@ const shots = [
     ref: "/cursor/stores/bot/toronto-reference/1_09m05s_waterfront-west-cluster.jpg",
     time: "day",
     weather: "dry",
-    pose: [-525, 10, -1080, -525, 40, -304],
+    pose: [-300, 7, -870, -295, 1.2, -790],
   },
   {
     id: "9m30-boats",
     ref: "/cursor/stores/bot/toronto-reference/1_09m30s_full-skyline-silhouette.jpg",
     time: "dusk",
     weather: "dry",
-    pose: [-220, 5, -1240, -180, 18, -280],
+    pose: [-300, 6.5, -868, -294, 1.3, -792],
   },
 ];
 
@@ -81,6 +81,10 @@ await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
 await page.getByRole("button", { name: "Free roam" }).click();
 await page.getByRole("button", { name: "Start" }).click();
 await page.waitForTimeout(800);
+await page.evaluate(() => {
+  const panel = document.getElementById("fx-dressing-panel");
+  if (panel) panel.style.display = "none";
+});
 
 const chasePath = `${outDir}/dressing-chase.png`;
 await page.screenshot({ path: chasePath });

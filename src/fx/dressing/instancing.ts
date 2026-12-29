@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Placement, Quality } from "./types";
 
-const CHUNK = 480;
+const CHUNK = 820;
 
 interface ChunkBucket {
   key: string;
@@ -10,18 +10,27 @@ interface ChunkBucket {
   items: Placement[];
   mesh: THREE.InstancedMesh | null;
   lodMesh: THREE.InstancedMesh | null;
+  farMesh: THREE.InstancedMesh | null;
 }
 
 export interface LayerOptions {
   name: string;
   geometry: THREE.BufferGeometry;
   lodGeometry?: THREE.BufferGeometry;
-  material: THREE.Material;
+  farGeometry?: THREE.BufferGeometry;
+  farMaterial?: THREE.Material;
+  farDistance?: number;
+  minDistance?: number;
+  maxDistance?: number;
+  material: THREE.Material | THREE.Material[];
+  lodMaterial?: THREE.Material | THREE.Material[];
   surface: string;
   kind: string;
   lodDistance?: number;
+  lodByInstance?: boolean;
   castShadow?: boolean;
   varyColor?: boolean;
+  tintMode?: "foliage" | "prop";
 }
 
 export class ChunkedLayer {
@@ -56,7 +65,7 @@ export class ChunkedLayer {
       const key = `${cx},${cz}`;
       let bucket = this.buckets.get(key);
       if (!bucket) {
-        bucket = { key, cx, cz, items: [], mesh: null, lodMesh: null };
+        bucket = { key, cx, cz, items: [], mesh: null, lodMesh: null, farMesh: null };
         this.buckets.set(key, bucket);
       }
       bucket.items.push(item);
@@ -68,22 +77,84 @@ export class ChunkedLayer {
     this.visibleInstances = 0;
     this.visibleChunks = 0;
     if (!this.enabled) return;
-    const cull = this.quality === "low" ? 720 : this.quality === "medium" ? 1100 : 1650;
+    const cull = this.options.maxDistance ?? (this.quality === "low" ? 720 : this.quality === "medium" ? 1100 : 1650);
+    const minDistance = this.options.minDistance ?? 0;
     const lodDistance = this.options.lodDistance ?? 280;
     const cam = camera.position;
     for (const bucket of this.buckets.values()) {
       const dx = bucket.cx * CHUNK + CHUNK * 0.5 - cam.x;
       const dz = bucket.cz * CHUNK + CHUNK * 0.5 - cam.z;
       const dist = Math.hypot(dx, dz);
-      const visible = dist < cull + CHUNK;
-      const useLod = Boolean(bucket.lodMesh) && dist >= lodDistance;
-      if (bucket.mesh) bucket.mesh.visible = visible && !useLod;
-      if (bucket.lodMesh) bucket.lodMesh.visible = visible && useLod;
+      const visible = dist < cull + CHUNK && dist >= minDistance;
+      if (this.options.lodByInstance && bucket.mesh && bucket.lodMesh) {
+        this.partitionLod(bucket, cam, visible, lodDistance);
+      } else {
+        const farDistance = this.options.farDistance ?? lodDistance + 220;
+        const useFar = Boolean(bucket.farMesh) && dist >= farDistance;
+        const useLod = Boolean(bucket.lodMesh) && dist >= lodDistance && !useFar;
+        if (bucket.mesh) bucket.mesh.visible = visible && !useLod && !useFar;
+        if (bucket.lodMesh) bucket.lodMesh.visible = visible && useLod;
+        if (bucket.farMesh) bucket.farMesh.visible = visible && useFar;
+      }
       if (visible) {
         this.visibleChunks += 1;
         this.visibleInstances += bucket.items.length;
       }
     }
+  }
+
+  private partitionLod(
+    bucket: ChunkBucket,
+    cam: THREE.Vector3,
+    visible: boolean,
+    lodDistance: number,
+  ): void {
+    const close = bucket.mesh;
+    const lod = bucket.lodMesh;
+    if (!close || !lod) return;
+    if (!visible) {
+      close.visible = false;
+      lod.visible = false;
+      close.count = 0;
+      lod.count = 0;
+      return;
+    }
+    let closeCount = 0;
+    let lodCount = 0;
+    for (const item of bucket.items) {
+      const near = Math.hypot(item.x - cam.x, item.z - cam.z) < lodDistance;
+      const mesh = near ? close : lod;
+      const index = near ? closeCount : lodCount;
+      this.writeInstance(mesh, index, item);
+      if (near) closeCount += 1;
+      else lodCount += 1;
+    }
+    close.count = closeCount;
+    lod.count = lodCount;
+    close.visible = closeCount > 0;
+    lod.visible = lodCount > 0;
+    close.instanceMatrix.needsUpdate = true;
+    lod.instanceMatrix.needsUpdate = true;
+    if (close.instanceColor) close.instanceColor.needsUpdate = true;
+    if (lod.instanceColor) lod.instanceColor.needsUpdate = true;
+  }
+
+  private writeInstance(mesh: THREE.InstancedMesh, index: number, item: Placement): void {
+    this.dummy.position.set(item.x, item.y, item.z);
+    this.dummy.rotation.set(0, item.yaw, 0);
+    this.dummy.scale.setScalar(item.scale);
+    this.dummy.updateMatrix();
+    mesh.setMatrixAt(index, this.dummy.matrix);
+    if (this.options.varyColor) {
+      const warmth = item.tint;
+      if (this.options.tintMode === "prop") {
+        const hue = item.variant / 5;
+        this.color.setRGB(0.78 + warmth * 0.28, 0.76 + (1 - warmth) * 0.22 + hue * 0.08, 0.74 + hue * 0.26);
+      } else {
+        this.color.setRGB(0.82 + warmth * 0.22, 0.88 + (1 - warmth) * 0.12, 0.7 + warmth * 0.16);
+      }
+    } else this.color.setRGB(1, 1, 1);
+    mesh.setColorAt(index, this.color);
   }
 
   stats(): { drawCalls: number; triangles: number; chunks: number; instances: number } {
@@ -92,7 +163,8 @@ export class ChunkedLayer {
     let instances = 0;
     for (const bucket of this.buckets.values()) {
       instances += bucket.items.length;
-      for (const mesh of [bucket.mesh, bucket.lodMesh]) {
+      if (!this.enabled) continue;
+      for (const mesh of [bucket.mesh, bucket.lodMesh, bucket.farMesh]) {
         if (!mesh || !mesh.visible) continue;
         drawCalls += 1;
         const index = mesh.geometry.getIndex();
@@ -113,14 +185,34 @@ export class ChunkedLayer {
     bucket.mesh = this.makeMesh(bucket.items, this.options.geometry, `${this.options.name}-${bucket.key}`);
     this.group.add(bucket.mesh);
     if (this.options.lodGeometry) {
-      bucket.lodMesh = this.makeMesh(bucket.items, this.options.lodGeometry, `${this.options.name}-lod-${bucket.key}`);
+      bucket.lodMesh = this.makeMesh(
+        bucket.items,
+        this.options.lodGeometry,
+        `${this.options.name}-lod-${bucket.key}`,
+        this.options.lodMaterial ?? this.options.material,
+      );
       bucket.lodMesh.visible = false;
       this.group.add(bucket.lodMesh);
     }
+    if (this.options.farGeometry) {
+      bucket.farMesh = this.makeMesh(
+        bucket.items,
+        this.options.farGeometry,
+        `${this.options.name}-far-${bucket.key}`,
+        this.options.farMaterial ?? this.options.material,
+      );
+      bucket.farMesh.visible = false;
+      this.group.add(bucket.farMesh);
+    }
   }
 
-  private makeMesh(items: Placement[], geometry: THREE.BufferGeometry, name: string): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(geometry, this.options.material, items.length);
+  private makeMesh(
+    items: Placement[],
+    geometry: THREE.BufferGeometry,
+    name: string,
+    material: THREE.Material | THREE.Material[] = this.options.material,
+  ): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geometry, material, items.length);
     mesh.name = name;
     mesh.castShadow = this.options.castShadow ?? false;
     mesh.receiveShadow = true;
@@ -133,7 +225,19 @@ export class ChunkedLayer {
       this.dummy.scale.setScalar(item.scale);
       this.dummy.updateMatrix();
       mesh.setMatrixAt(index, this.dummy.matrix);
-      if (this.options.varyColor) this.color.setHSL(item.tint, 0.32, 0.38 + item.variant * 0.05);
+      if (this.options.varyColor) {
+        const warmth = item.tint;
+        if (this.options.tintMode === "prop") {
+          const hue = item.variant / 5;
+          this.color.setRGB(
+            0.78 + warmth * 0.28,
+            0.76 + (1 - warmth) * 0.22 + hue * 0.08,
+            0.74 + hue * 0.26,
+          );
+        } else {
+          this.color.setRGB(0.82 + warmth * 0.22, 0.88 + (1 - warmth) * 0.12, 0.7 + warmth * 0.16);
+        }
+      }
       else this.color.setRGB(1, 1, 1);
       mesh.setColorAt(index, this.color);
     });
@@ -154,6 +258,11 @@ export class ChunkedLayer {
         this.group.remove(bucket.lodMesh);
         bucket.lodMesh.dispose();
         bucket.lodMesh = null;
+      }
+      if (bucket.farMesh) {
+        this.group.remove(bucket.farMesh);
+        bucket.farMesh.dispose();
+        bucket.farMesh = null;
       }
     }
   }
