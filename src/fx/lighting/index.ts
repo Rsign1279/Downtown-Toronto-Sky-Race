@@ -106,7 +106,7 @@ export function createModule(ctx: LightingContext): LightingModule {
       const dir = sunDirectionFor(state.timeOfDay);
       const sunDirection = new THREE.Vector3(dir.x, dir.y, dir.z);
       for (const feature of LIGHTING_FEATURES) {
-        if (!toggles[feature.id]) continue;
+        if (!toggles[feature.id] && feature.id !== "shadows") continue;
         for (const runtime of runtimes[feature.id]) runtime.update(dt, state, sunDirection);
       }
     },

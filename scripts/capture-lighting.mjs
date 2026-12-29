@@ -8,6 +8,7 @@ const refDir = "/cursor/stores/bot/toronto-reference";
 
 const shots = [
   { id: "7m00-sunny-clouds", ref: "5_07m00s_sunny-clouds-over-towers.jpg", time: "day", weather: "dry", pose: [-80, 280, 620, -260, 70, -40] },
+  { id: "4m12-residential-towers", ref: "3_04m12s_residential-towers-and-field.jpg", time: "day", weather: "dry", pose: [-980, 160, -180, -1180, 18, -420] },
   { id: "7m31-soft-evening", ref: "5_07m31s_soft-evening-light.jpg", time: "dusk", weather: "dry", pose: [-40, 240, 680, -240, 60, -20] },
   { id: "8m01-golden-hour", ref: "5_08m01s_golden-hour-aerial.jpg", time: "dusk", weather: "dry", pose: [420, 260, 180, -80, 50, -180] },
   { id: "9m40-blue-hour", ref: "5_09m40s_blue-hour-city.jpg", time: "dusk", weather: "dry", pose: [40, 230, 760, -220, 40, 40] },
