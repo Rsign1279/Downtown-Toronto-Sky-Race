@@ -4,6 +4,17 @@ import { SURFACE_KIND } from "./types";
 
 const PATCH_KEY = "toronto-fx-materials-v1";
 
+let whiteDetail: THREE.DataTexture | null = null;
+
+function fallbackDetail(): THREE.DataTexture {
+  if (whiteDetail) return whiteDetail;
+  const data = new Uint8Array([255, 255, 255, 255]);
+  whiteDetail = new THREE.DataTexture(data, 1, 1);
+  whiteDetail.needsUpdate = true;
+  whiteDetail.userData.shared = true;
+  return whiteDetail;
+}
+
 export function createUniforms(): ShaderUniforms {
   return {
     uWetness: { value: 0 },
@@ -16,6 +27,9 @@ export function createUniforms(): ShaderUniforms {
     uDetailFade: { value: 1 },
     uTime: { value: 0 },
     uSurfaceKind: { value: 0 },
+    uHasDetail: { value: 0 },
+    uTileMeters: { value: 2 },
+    uDetailMap: { value: fallbackDetail() },
   };
 }
 
@@ -62,6 +76,9 @@ uniform float uFacadeGrime;
 uniform float uDetailFade;
 uniform float uTime;
 uniform float uSurfaceKind;
+uniform float uHasDetail;
+uniform float uTileMeters;
+uniform sampler2D uDetailMap;
 
 float fxHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -95,6 +112,14 @@ const FRAGMENT_ALBEDO = `
   vec3 nWorld = normalize(vFxWorldNormal);
   float up = clamp(nWorld.y, 0.0, 1.0);
   float distFade = clamp(uDetailFade, 0.0, 1.0);
+  float dist = length(cameraPosition - vFxWorldPos);
+  distFade *= 1.0 - smoothstep(36.0, 150.0, dist);
+  if (uHasDetail > 0.5) {
+    vec3 blend = abs(nWorld);
+    vec2 detailUv = blend.y > 0.55 ? vFxWorldPos.xz : (blend.x > blend.z ? vFxWorldPos.zy : vFxWorldPos.xy);
+    vec3 detail = texture2D(uDetailMap, detailUv / max(0.25, uTileMeters)).rgb;
+    diffuseColor.rgb *= mix(vec3(1.0), detail, 0.55 + 0.45 * distFade);
+  }
   vec2 xz = vFxWorldPos.xz;
   float n1 = fxFbm(xz * 0.085);
   float n2 = fxFbm(xz * 0.41 + 17.2);
@@ -107,7 +132,9 @@ const FRAGMENT_ALBEDO = `
 
   if (uImperfection > 0.001) {
     if (uSurfaceKind < 1.5) {
-      diffuseColor.rgb *= 0.78;
+      float grain = fxFbm(xz * 3.6);
+      diffuseColor.rgb *= 0.86 + grain * 0.22 * distFade;
+      diffuseColor.rgb *= 0.7;
       diffuseColor.rgb *= 1.0 - cracks * 0.22 * uImperfection;
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.82, 0.8, 0.76), patches * 0.35 * uImperfection);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04), oil * 0.45 * uImperfection);
@@ -235,7 +262,7 @@ export function patchMaterialShader(
       );
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|${surface}`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|${surface}|detail`;
   std.needsUpdate = true;
   std.userData.fxUniforms = uniforms;
   std.userData.fxSurface = surface;

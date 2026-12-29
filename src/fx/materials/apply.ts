@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { bevelBox, bevelSegments, boxSizeOf, shouldBevelMesh } from "./bevel";
 import { inferCarPart, inferSurface } from "./infer";
 import { getMaterial } from "./library";
+import { getSurfaceMaps, tileMeters } from "./textures";
 import { createUniforms, patchMaterialShader, uniformsOf } from "./shader";
 import { enableSss } from "./sss";
 import type { Quality } from "./types";
@@ -48,15 +49,45 @@ function upgradeMaterial(
 ): THREE.Material {
   const std = material as THREE.MeshStandardMaterial;
   if (!std || !("roughness" in std)) return material;
-  if (facade || mesh.userData.fxCar) {
+  if (facade) {
     const uniforms = uniformsOf(std) ?? createUniforms();
-    uniforms.uFacadeGrime.value = facade ? 1 : 0;
-    uniforms.uImperfection.value = facade ? 0.35 : 1;
-    if (!uniformsOf(std)) patchMaterialShader(std, uniforms, facade ? "concrete" : surface);
-    if (facade) {
-      std.userData.windows = true;
-      mesh.userData.kind = mesh.userData.kind ?? "building";
+    uniforms.uFacadeGrime.value = 1;
+    uniforms.uImperfection.value = 0.35;
+    if (!uniformsOf(std)) patchMaterialShader(std, uniforms, "concrete");
+    std.userData.windows = true;
+    mesh.userData.kind = mesh.userData.kind ?? "building";
+    if (mesh.name.includes("glass")) {
+      std.roughness = Math.min(std.roughness, 0.16);
+      std.metalness = Math.max(std.metalness, 0.28);
+    } else if (mesh.name.includes("brick")) {
+      std.roughness = Math.max(std.roughness, 0.78);
+      std.metalness = 0.02;
     }
+    return std;
+  }
+
+  if (mesh.userData.fxCar && surface === "carpaint") {
+    const paint = getMaterial("carpaint", {
+      color: std.color?.getHex(),
+      quality,
+      skipMaps: quality === "low",
+    }).clone();
+    const uniforms = createUniforms();
+    const maps = getSurfaceMaps("metal", quality === "high" ? 8 : 4, quality);
+    if (maps.normalMap) {
+      paint.normalMap = maps.normalMap;
+      paint.normalScale = new THREE.Vector2(0.08, 0.08);
+    }
+    patchMaterialShader(paint, uniforms, "carpaint");
+    if (std.color) paint.color.copy(std.color);
+    mesh.userData.fxOriginalMaterial = std;
+    return paint;
+  }
+
+  if (mesh.userData.fxCar) {
+    const uniforms = uniformsOf(std) ?? createUniforms();
+    uniforms.uImperfection.value = 1;
+    if (!uniformsOf(std)) patchMaterialShader(std, uniforms, surface);
     return std;
   }
 
@@ -71,9 +102,22 @@ function upgradeMaterial(
     transparent: std.transparent,
     opacity: std.opacity,
     side: std.side,
-    skipMaps: Boolean(std.map) || std.vertexColors,
+    skipMaps: Boolean(std.map),
   }).clone();
   const uniforms = createUniforms();
+  if (!std.map && quality !== "low") {
+    const maps = getSurfaceMaps(surface, quality === "high" ? 8 : 4, quality);
+    if (maps.map) {
+      uniforms.uHasDetail.value = 1;
+      uniforms.uDetailMap.value = maps.map;
+      uniforms.uTileMeters.value = tileMeters(surface);
+    }
+    if (maps.normalMap && !next.normalMap) {
+      next.normalMap = maps.normalMap;
+      next.normalScale = new THREE.Vector2(surface === "asphalt" ? 0.55 : 0.7, surface === "asphalt" ? 0.55 : 0.7);
+    }
+    if (maps.roughnessMap && !next.roughnessMap) next.roughnessMap = maps.roughnessMap;
+  }
   patchMaterialShader(next, uniforms, surface);
   next.userData.windows = std.userData.windows;
   next.userData.shared = false;
@@ -180,7 +224,11 @@ export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: n
     const original = mesh.userData.fxOriginalMaterial as THREE.MeshStandardMaterial | undefined;
     for (const material of materialsOf(mesh)) {
       const std = material as THREE.MeshStandardMaterial;
-      if (original && std.color && original.color) std.color.copy(original.color);
+      if (mesh.userData.surface === "asphalt" || mesh.name === "roads") {
+        std.color.setRGB(0.62, 0.64, 0.66);
+      } else if (original && std.color && original.color) {
+        std.color.copy(original.color);
+      }
       if (original && "emissiveIntensity" in std && "emissiveIntensity" in original) {
         std.emissiveIntensity = original.emissiveIntensity;
       }

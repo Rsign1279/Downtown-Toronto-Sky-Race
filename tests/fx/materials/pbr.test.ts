@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { getMaterial, materialAlbedoLuma, PBR_RANGES } from "../../../src/fx/materials/library";
-import { getSurfaceMaps, tileMeters } from "../../../src/fx/materials/textures";
+import { getSurfaceMaps, mapStats, tileMeters } from "../../../src/fx/materials/textures";
 
 const SURFACES = [
   "asphalt",
@@ -51,6 +51,15 @@ describe("PBR library", () => {
     expect(maps.map).toBeNull();
     const material = getMaterial("asphalt", { quality: "medium" });
     expect(material.userData.fxUniforms).toBeTruthy();
+  });
+
+  it("keeps asphalt darker than concrete and reports a texture budget", () => {
+    const asphalt = getMaterial("asphalt", { quality: "high", skipMaps: true });
+    const concrete = getMaterial("concrete", { quality: "high", skipMaps: true });
+    expect(materialAlbedoLuma(asphalt)).toBeLessThan(materialAlbedoLuma(concrete) - 0.2);
+    const stats = mapStats();
+    expect(stats.bytes).toBeGreaterThanOrEqual(0);
+    expect(stats.maxSize).toBeLessThanOrEqual(256);
   });
 
   it("builds a material ball chart of distinct surfaces", () => {

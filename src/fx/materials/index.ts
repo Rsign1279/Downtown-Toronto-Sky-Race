@@ -3,7 +3,7 @@ import { bevelBox } from "./bevel";
 import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
 import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
 import { mountPanel, loadToggles, saveToggles, type MaterialsToggles } from "./panel";
-import { disposeMaps } from "./textures";
+import { disposeMaps, mapStats } from "./textures";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
 export { getMaterial } from "./library";
@@ -11,7 +11,14 @@ export { bevelBox } from "./bevel";
 export type { MaterialOpts, Surface } from "./types";
 
 export interface MaterialsModule extends FxModule {
-  stats(): ApplyStats & { dirt: number; library: number; wetness: number; snow: number };
+  stats(): ApplyStats & {
+    dirt: number;
+    library: number;
+    wetness: number;
+    snow: number;
+    textureBytes: number;
+    textureCount: number;
+  };
   resetRaceDirt(): void;
 }
 
@@ -23,6 +30,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
   let wetness = 0;
   let snow = 0;
   let time = 0;
+  let meshCount = 0;
   let panel: HTMLElement | null = null;
   const anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
 
@@ -33,9 +41,19 @@ export function createModule(ctx: FxContext): MaterialsModule {
     bevels: toggles.bevels,
   });
 
+  const countMeshes = () => {
+    let count = 0;
+    ctx.scene.traverse((object) => {
+      const mesh = object as { isMesh?: boolean; isInstancedMesh?: boolean };
+      if (mesh.isMesh || mesh.isInstancedMesh) count += 1;
+    });
+    return count;
+  };
+
   const apply = () => {
     ensureMaps(anisotropy, quality);
     lastStats = applyMaterials(ctx.scene, quality, ctx.camera, features());
+    meshCount = countMeshes();
   };
 
   apply();
@@ -58,6 +76,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
       apply();
     },
     update(dt: number, state: FxState) {
+      if (countMeshes() !== meshCount) apply();
       time += dt;
       wetness = state.wetness;
       snow = state.weather === "snow" ? Math.max(state.wetness * 0.35, 0.45) : 0;
@@ -77,7 +96,16 @@ export function createModule(ctx: FxContext): MaterialsModule {
       panel = null;
     },
     stats() {
-      return { ...lastStats, dirt: dirtAmount(dirt), library: librarySize(), wetness, snow };
+      const maps = mapStats();
+      return {
+        ...lastStats,
+        dirt: dirtAmount(dirt),
+        library: librarySize(),
+        wetness,
+        snow,
+        textureBytes: maps.bytes,
+        textureCount: maps.count,
+      };
     },
     resetRaceDirt() {
       resetDirt(dirt);

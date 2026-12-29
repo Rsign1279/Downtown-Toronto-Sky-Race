@@ -87,32 +87,33 @@ function heightField(kind: string, u: number, v: number): number {
 function albedoRgb(kind: string, u: number, v: number): [number, number, number] {
   const h = heightField(kind, u, v);
   if (kind === "asphalt") {
-    const g = 38 + h * 28;
-    return [g, g + 1, g + 3];
+    const g = 214 + h * 36;
+    return [g, g + 1, g + 2];
   }
   if (kind === "concrete") {
-    const g = 148 + h * 36;
-    return [g, g - 2, g - 8];
+    const g = 220 + h * 28;
+    return [g, g - 1, g - 4];
   }
   if (kind === "brick") {
     const row = Math.floor(v * 10);
     const shift = row % 2 === 0 ? 0 : 0.5;
     const bx = (u * 8 + shift) % 1;
     const by = (v * 10) % 1;
-    if (bx < 0.08 || by < 0.12) return [168, 154, 138];
-    const tone = 118 + h * 40 + hash2(Math.floor(u * 8 + shift), row) * 18;
-    return [tone + 28, tone * 0.62, tone * 0.42];
+    if (bx < 0.08 || by < 0.12) return [198, 190, 180];
+    const tone = 214 + h * 28 + hash2(Math.floor(u * 8 + shift), row) * 16;
+    return [Math.min(255, tone + 8), tone * 0.92, tone * 0.86];
   }
   if (kind === "stone") {
     const g = 168 + h * 30;
     return [g, g - 6, g - 16];
   }
   if (kind === "metal") {
-    const g = 168 + h * 40;
-    return [g, g + 2, g + 6];
+    const g = 226 + h * 24;
+    return [g, g + 1, g + 3];
   }
   if (kind === "bronze") {
-    return [148 + h * 30, 102 + h * 18, 52 + h * 10];
+    const g = 220 + h * 28;
+    return [g, g * 0.96, g * 0.88];
   }
   if (kind === "rubber") {
     const g = 22 + h * 10;
@@ -269,10 +270,20 @@ export function disposeMaps(): void {
   cache.clear();
 }
 
-export function mapStats(): { count: number; anisotropy: number } {
+export function mapStats(): { count: number; anisotropy: number; bytes: number; maxSize: number } {
   let anisotropy = 1;
+  let bytes = 0;
+  let maxSize = 0;
   for (const maps of cache.values()) {
-    if (maps.map) anisotropy = Math.max(anisotropy, maps.map.anisotropy);
+    for (const texture of [maps.map, maps.normalMap, maps.roughnessMap, maps.metalnessMap]) {
+      if (!texture) continue;
+      anisotropy = Math.max(anisotropy, texture.anisotropy);
+      const image = texture.image as { width?: number; height?: number } | undefined;
+      const width = image?.width ?? 0;
+      const height = image?.height ?? 0;
+      maxSize = Math.max(maxSize, width, height);
+      bytes += width * height * 4;
+    }
   }
-  return { count: cache.size, anisotropy };
+  return { count: cache.size, anisotropy, bytes, maxSize };
 }

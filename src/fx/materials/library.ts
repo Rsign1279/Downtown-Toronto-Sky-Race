@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { luminance } from "./noise";
 import { patchMaterialShader, createUniforms } from "./shader";
-import { getSurfaceMaps } from "./textures";
+import { getSurfaceMaps, tileMeters } from "./textures";
 import type { MaterialOpts, PbrRange, Quality, Surface } from "./types";
 
 const materialCache = new Map<string, THREE.MeshStandardMaterial>();
 
 export const PBR_RANGES: Record<string, PbrRange> = {
-  asphalt: { albedoMin: 0.12, albedoMax: 0.34, metalnessMin: 0, metalnessMax: 0.08, roughnessMin: 0.7, roughnessMax: 0.96 },
-  concrete: { albedoMin: 0.45, albedoMax: 0.82, metalnessMin: 0, metalnessMax: 0.06, roughnessMin: 0.55, roughnessMax: 0.94 },
-  brick: { albedoMin: 0.22, albedoMax: 0.58, metalnessMin: 0, metalnessMax: 0.06, roughnessMin: 0.55, roughnessMax: 0.92 },
+  asphalt: { albedoMin: 0.1, albedoMax: 0.28, metalnessMin: 0, metalnessMax: 0.08, roughnessMin: 0.7, roughnessMax: 0.96 },
+  concrete: { albedoMin: 0.4, albedoMax: 0.78, metalnessMin: 0, metalnessMax: 0.06, roughnessMin: 0.55, roughnessMax: 0.94 },
+  brick: { albedoMin: 0.18, albedoMax: 0.52, metalnessMin: 0, metalnessMax: 0.06, roughnessMin: 0.55, roughnessMax: 0.92 },
   stone: { albedoMin: 0.5, albedoMax: 0.88, metalnessMin: 0, metalnessMax: 0.08, roughnessMin: 0.5, roughnessMax: 0.9 },
   metal: { albedoMin: 0.55, albedoMax: 0.95, metalnessMin: 0.7, metalnessMax: 1, roughnessMin: 0.12, roughnessMax: 0.55 },
   bronze: { albedoMin: 0.35, albedoMax: 0.72, metalnessMin: 0.65, metalnessMax: 1, roughnessMin: 0.18, roughnessMax: 0.55 },
@@ -31,9 +31,9 @@ export const PBR_RANGES: Record<string, PbrRange> = {
 };
 
 const BASE_COLOR: Record<string, number> = {
-  asphalt: 0x3a3e44,
-  concrete: 0xb7b1a6,
-  brick: 0x8d4b3a,
+  asphalt: 0x2c3036,
+  concrete: 0xa8a399,
+  brick: 0x7a4034,
   stone: 0xcfc6b6,
   metal: 0xc5ccd3,
   bronze: 0xb08a4a,
@@ -55,9 +55,9 @@ const BASE_COLOR: Record<string, number> = {
 };
 
 const BASE_ROUGHNESS: Record<string, number> = {
-  asphalt: 0.88,
-  concrete: 0.8,
-  brick: 0.76,
+  asphalt: 0.9,
+  concrete: 0.82,
+  brick: 0.78,
   stone: 0.7,
   metal: 0.32,
   bronze: 0.36,
@@ -139,6 +139,7 @@ export function getMaterial(surface: string, opts: MaterialOpts = {}): THREE.Mes
   if (opts.emissiveMap) material.emissiveMap = opts.emissiveMap;
 
   const skipMaps = opts.skipMaps || opts.facade || Boolean(opts.map) || quality === "low";
+  let detailMap: THREE.Texture | null = null;
   if (opts.map) {
     material.map = opts.map;
     material.map.anisotropy = Math.max(material.map.anisotropy, anisotropy);
@@ -146,10 +147,11 @@ export function getMaterial(surface: string, opts: MaterialOpts = {}): THREE.Mes
     const mapKind = surface === "carpaint" || surface === "glass" ? "" : surface;
     if (mapKind) {
       const maps = getSurfaceMaps(mapKind, anisotropy, quality);
+      detailMap = maps.map;
       if (maps.map && !opts.vertexColors) material.map = maps.map;
       if (maps.normalMap) {
         material.normalMap = maps.normalMap;
-        const n = surface === "asphalt" ? 0.45 : 0.65;
+        const n = surface === "asphalt" ? 0.55 : 0.7;
         material.normalScale = new THREE.Vector2(n, n);
       }
       if (maps.roughnessMap) material.roughnessMap = maps.roughnessMap;
@@ -160,7 +162,7 @@ export function getMaterial(surface: string, opts: MaterialOpts = {}): THREE.Mes
       const maps = getSurfaceMaps("metal", anisotropy, quality);
       if (maps.normalMap) {
         material.normalMap = maps.normalMap;
-        material.normalScale = new THREE.Vector2(0.12, 0.12);
+        material.normalScale = new THREE.Vector2(0.08, 0.08);
       }
     }
   }
@@ -168,8 +170,9 @@ export function getMaterial(surface: string, opts: MaterialOpts = {}): THREE.Mes
   if (surface === "carpaint" && material instanceof THREE.MeshPhysicalMaterial) {
     material.clearcoat = quality === "low" ? 0.35 : 1;
     material.clearcoatRoughness = quality === "high" ? 0.08 : 0.16;
-    material.metalness = 0.28;
-    material.roughness = 0.26;
+    material.metalness = 0.18;
+    material.roughness = 0.3;
+    material.clearcoatRoughness = quality === "high" ? 0.06 : 0.14;
   }
   if (surface === "glass") {
     material.roughness = 0.07;
@@ -201,6 +204,11 @@ export function getMaterial(surface: string, opts: MaterialOpts = {}): THREE.Mes
   uniforms.uDirt.value = opts.dirt ?? 0;
   uniforms.uThickness.value = opts.thickness ?? 0.35;
   uniforms.uFacadeGrime.value = opts.facade ? 1 : 0;
+  uniforms.uTileMeters.value = tileMeters(surface === "carpaint" ? "metal" : surface);
+  if (detailMap) {
+    uniforms.uHasDetail.value = 1;
+    uniforms.uDetailMap.value = detailMap;
+  }
   patchMaterialShader(material, uniforms, surface as Surface);
   material.userData.surface = surface;
   material.userData.shared = true;

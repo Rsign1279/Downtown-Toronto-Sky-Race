@@ -98,6 +98,9 @@ export interface ShaderUniforms {
   uDetailFade: { value: number };
   uTime: { value: number };
   uSurfaceKind: { value: number };
+  uHasDetail: { value: number };
+  uTileMeters: { value: number };
+  uDetailMap: { value: THREE.Texture | null };
 }
 
 export const SURFACE_KIND: Record<string, number> = {

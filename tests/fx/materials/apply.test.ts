@@ -66,6 +66,41 @@ describe("materials apply pass", () => {
     expect((building.material as THREE.MeshStandardMaterial).userData.windows).toBe(true);
   });
 
+  it("upgrades a mesh added after the first apply", () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const sun = new THREE.DirectionalLight();
+    const hemi = new THREE.HemisphereLight();
+    const module = createModule({
+      THREE,
+      scene,
+      camera,
+      renderer: fakeRenderer(),
+      sun,
+      hemi,
+      city: null,
+      quality: "medium",
+    });
+    const late = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0x8a7355, roughness: 0.8 }),
+    );
+    late.name = "late-prop";
+    late.userData.surface = "concrete";
+    scene.add(late);
+    module.update(0.016, {
+      timeOfDay: "day",
+      weather: "dry",
+      wetness: 0,
+      cameraMode: "chase",
+      speedKmh: 0,
+      inReplay: false,
+      inMenu: true,
+    });
+    expect((late.material as THREE.MeshStandardMaterial).userData.fxSurface).toBe("concrete");
+    module.dispose();
+  });
+
   it("exposes the FxModule contract and feature toggles", () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
