@@ -10,6 +10,8 @@ import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
+import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
+import type { FxState } from "./fx/postfx/types";
 import { RaceAudio } from "./audio/raceAudio";
 import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
 import { RaceSession, type RaceMode, type RaceSnapshot } from "./game/race";
@@ -77,6 +79,7 @@ let paintedScreen: Screen | null = null;
 let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
+let postfx: PostfxModule | null = null;
 const audio = new RaceAudio();
 
 bindControls();
@@ -115,6 +118,43 @@ function clearCars(): void {
   }
 }
 
+function currentFxState(speedKmh = 0): FxState {
+  const timeOfDay = session?.timeOfDay ?? settings.timeOfDay;
+  const weather = session?.weather ?? settings.weather;
+  const wetness = session?.track.wetness ?? (weather === "rain" ? 0.42 : weather === "snow" ? 0.28 : 0);
+  return {
+    timeOfDay,
+    weather,
+    wetness,
+    cameraMode,
+    speedKmh,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings" || screen === "results" || screen === "pause",
+  };
+}
+
+function attachPostfx(): void {
+  if (!view) return;
+  const ctx = {
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  };
+  if (postfx) postfx.rebind(ctx);
+  else postfx = createPostfx(ctx);
+  postfx.setQuality(settings.graphics);
+}
+
+function presentScene(): void {
+  if (postfx) postfx.render();
+  else view.renderer.render(view.scene, view.camera);
+}
+
 function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
   clearCars();
@@ -145,6 +185,7 @@ function rebuildScene(next: RaceSession): void {
   }
   cameraSnap = true;
   cameraLocked = false;
+  attachPostfx();
 }
 
 function showMenuWorld(): void {
@@ -179,6 +220,7 @@ function showMenuWorld(): void {
   view.camera.position.set(pose.position.x - forwardX * 9, 3.6, pose.position.z - forwardZ * 9);
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
   menuWorldReady = true;
+  attachPostfx();
 }
 
 function startRace(mode: RaceMode = selection.mode): void {
@@ -344,6 +386,7 @@ function applyGraphicsChoice(quality: GraphicsQuality): void {
     menuWorldReady = false;
     showMenuWorld();
   }
+  postfx?.setQuality(quality);
 }
 
 function placeCamera(telemetry: VehicleTelemetry, dt: number): void {
@@ -544,7 +587,8 @@ function drawFrame(now: number): void {
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
-    view.renderer.render(view.scene, view.camera);
+    postfx?.update(dt, currentFxState());
+    presentScene();
     requestAnimationFrame(frame);
     return;
   }
@@ -557,11 +601,12 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
     if (clock) clock.textContent = `${replayTime.toFixed(1)} s · ${cameraMode}`;
   } else if (screen === "race" || paintedScreen !== screen) paint();
-  view.renderer.render(view.scene, view.camera);
+  presentScene();
   requestAnimationFrame(frame);
 }
 
@@ -639,7 +684,8 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
-    view.renderer.render(view.scene, view.camera);
+    postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
+    presentScene();
   },
   drivePlayer: (enabled) => session?.setPlayerDriver(enabled ? "ai" : "human"),
   reset: () => session?.resetToTrack(),
@@ -755,6 +801,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  postfx?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();
