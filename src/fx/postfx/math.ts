@@ -246,14 +246,41 @@ export function sampleLut(data: Float32Array, size: number, r: number, g: number
 
 export function bloomTune(time: TimeOfDay, weather: Weather): { threshold: number; intensity: number; radius: number } {
   if (time === "night") {
-    return { threshold: 1.28, intensity: weather === "rain" ? 0.36 : 0.26, radius: 0.68 };
+    return { threshold: 1.08, intensity: weather === "rain" ? 0.72 : 0.54, radius: 0.92 };
   }
   if (time === "dusk") {
-    return { threshold: 1.4, intensity: weather === "rain" ? 0.4 : 0.28, radius: 0.8 };
+    return { threshold: 1.16, intensity: weather === "rain" ? 0.58 : 0.42, radius: 0.86 };
   }
-  if (weather === "rain") return { threshold: 1.25, intensity: 0.28, radius: 0.78 };
-  if (weather === "snow") return { threshold: 1.3, intensity: 0.22, radius: 0.74 };
-  return { threshold: 1.35, intensity: 0.16, radius: 0.68 };
+  if (weather === "rain") return { threshold: 1.22, intensity: 0.3, radius: 0.8 };
+  if (weather === "snow") return { threshold: 1.28, intensity: 0.24, radius: 0.76 };
+  return { threshold: 1.38, intensity: 0.14, radius: 0.7 };
+}
+
+export function haloFalloff(radius: number, sigma: number): number {
+  const s = Math.max(sigma, 1e-3);
+  return Math.exp(-(radius * radius) / (2 * s * s));
+}
+
+export function preserveHue(r: number, g: number, b: number, scale: number): [number, number, number] {
+  return [r * scale, g * scale, b * scale];
+}
+
+export function hdrEmitterBoost(
+  kind: "window" | "lamp" | "signal" | "head" | "tail" | "sign" | "tower" | "emissive",
+  time: TimeOfDay,
+  weather: Weather,
+): number {
+  const night = time === "night";
+  const dusk = time === "dusk";
+  const rain = weather === "rain";
+  if (kind === "window") return night ? 2.35 : dusk ? 1.7 : rain ? 1.15 : 1.0;
+  if (kind === "lamp") return night ? (rain ? 5.4 : 4.4) : dusk ? 3.1 : rain ? 2.0 : 1.15;
+  if (kind === "signal") return night ? 4.2 : dusk ? 3.0 : 2.1;
+  if (kind === "head") return night ? (rain ? 5.6 : 4.6) : dusk ? 3.2 : rain ? 2.4 : 1.25;
+  if (kind === "tail") return night ? 6.2 : dusk ? 4.2 : 2.8;
+  if (kind === "sign") return night ? 2.6 : dusk ? 1.9 : 1.05;
+  if (kind === "tower") return night ? 5.2 : dusk ? 3.4 : 1.3;
+  return night ? 3.2 : dusk ? 2.2 : 1.3;
 }
 
 export function volumeTune(time: TimeOfDay, weather: Weather, wetness: number): {

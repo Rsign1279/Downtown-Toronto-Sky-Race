@@ -3,6 +3,9 @@ import {
   acesFilmic,
   adaptExposure,
   bloomTune,
+  haloFalloff,
+  hdrEmitterBoost,
+  preserveHue,
   buildLut,
   circleOfConfusion,
   gradeFor,
@@ -75,6 +78,30 @@ describe("postfx math", () => {
     expect(bloomTune("night", "rain").intensity).toBeGreaterThan(bloomTune("day", "dry").intensity);
     expect(bloomTune("night", "dry").threshold).toBeLessThan(bloomTune("day", "dry").threshold);
     expect(bloomTune("night", "dry").intensity).toBeLessThan(0.8);
+    expect(bloomTune("night", "rain").intensity).toBeGreaterThan(bloomTune("night", "dry").intensity);
+    expect(bloomTune("day", "dry").intensity).toBeLessThan(0.2);
+  });
+
+  it("falls off a bloom halo smoothly and keeps source hue", () => {
+    const near = haloFalloff(1, 4);
+    const mid = haloFalloff(4, 4);
+    const far = haloFalloff(10, 4);
+    expect(near).toBeGreaterThan(mid);
+    expect(mid).toBeGreaterThan(far);
+    expect(far).toBeGreaterThan(0);
+    const warm = preserveHue(1.8, 1.1, 0.4, 0.5);
+    expect(warm[0] / warm[1]).toBeCloseTo(1.8 / 1.1, 5);
+    expect(warm[1] / warm[2]).toBeCloseTo(1.1 / 0.4, 5);
+  });
+
+  it("pushes night lamps, signals, signs, and the tower into HDR", () => {
+    expect(hdrEmitterBoost("lamp", "night", "rain")).toBeGreaterThan(hdrEmitterBoost("lamp", "day", "dry"));
+    expect(hdrEmitterBoost("window", "night", "dry")).toBeGreaterThan(2);
+    expect(hdrEmitterBoost("sign", "night", "dry")).toBeGreaterThan(2);
+    expect(hdrEmitterBoost("tower", "night", "dry")).toBeGreaterThan(4);
+    expect(hdrEmitterBoost("head", "night", "dry")).toBeGreaterThan(3);
+    expect(hdrEmitterBoost("tail", "night", "dry")).toBeGreaterThan(3);
+    expect(hdrEmitterBoost("signal", "night", "dry")).toBeGreaterThan(3);
   });
 
   it("builds distinct day, dusk, night, rain, and snow grades", () => {

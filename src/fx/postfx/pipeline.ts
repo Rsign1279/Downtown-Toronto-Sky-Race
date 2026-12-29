@@ -104,7 +104,7 @@ export class PostfxPipeline {
 
   update(dt: number, state: FxState): void {
     this.lastState = state;
-    this.emitters.update(state.timeOfDay, state.weather);
+    this.emitters.update(state.timeOfDay, state.weather, this.ctx.camera.position);
     this.bloom.setConditions(state.timeOfDay, state.weather);
     this.grade.setConditions(state.timeOfDay, state.weather);
     this.volume.setConditions(state.timeOfDay, state.weather, state.wetness);

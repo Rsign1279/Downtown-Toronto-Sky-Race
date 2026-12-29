@@ -18,6 +18,8 @@ vec3 fireflyClamp(vec3 c) {
 
 void main() {
   vec3 color = fireflyClamp(texture2D(tColor, vUv).rgb);
+  if (color.r != color.r || color.g != color.g || color.b != color.b) color = vec3(0.0);
+  color = min(color, vec3(32.0));
   float brightness = max(color.r, max(color.g, color.b));
   float knee = max(uKnee, 1e-4);
   float soft = brightness - uThreshold + knee;
@@ -25,7 +27,8 @@ void main() {
   soft = soft * soft / (4.0 * knee);
   float contrib = max(soft, brightness - uThreshold);
   contrib /= max(brightness, 1e-4);
-  gl_FragColor = vec4(color * contrib, 1.0);
+  vec3 halo = color * contrib;
+  gl_FragColor = vec4(halo, 1.0);
 }
 `;
 
@@ -139,8 +142,8 @@ export class BloomPass {
     this.brightMat = makeShader(BRIGHT_FRAG, {
       tColor: { value: null },
       uThreshold: { value: this.threshold },
-      uKnee: { value: 0.45 },
-      uClamp: { value: 12 },
+      uKnee: { value: 0.55 },
+      uClamp: { value: 16 },
     });
     this.downMat = makeShader(DOWN_FRAG, {
       tColor: { value: null },
