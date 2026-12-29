@@ -1,7 +1,8 @@
 import { CARS, DEFAULT_CAR_ID, getCar } from "./cars";
 import { cloneInput, emptyInput, type AssistSettings, type DriveInput, type GearboxMode, type VehicleTelemetry } from "./types";
 import { Vehicle } from "./vehicle";
-import { SIM_DT, createProvingGround, type ProvingGroundWorld } from "./world";
+import { SIM_DT, createProvingGround, type World } from "./world";
+import { createTorontoWorld } from "../world/cityWorld";
 import { Rng } from "./rng";
 
 export interface SimulationOptions {
@@ -9,10 +10,12 @@ export interface SimulationOptions {
   seed?: number;
   gearboxMode?: GearboxMode;
   assists?: Partial<AssistSettings>;
+  world?: "proving-ground" | "toronto";
+  circuitId?: string | null;
 }
 
 export class Simulation {
-  readonly world: ProvingGroundWorld;
+  world: World;
   vehicle: Vehicle;
   time = 0;
   stepCount = 0;
@@ -23,7 +26,7 @@ export class Simulation {
   paused = false;
 
   constructor(options: SimulationOptions = {}) {
-    this.world = createProvingGround();
+    this.world = options.world === "toronto" ? createTorontoWorld(options.circuitId ?? null) : createProvingGround();
     this.seed = options.seed ?? 1;
     this.rng = new Rng(this.seed);
     const car = getCar(options.carId ?? DEFAULT_CAR_ID);
@@ -41,6 +44,11 @@ export class Simulation {
     this.input.shiftDown = false;
     this.input.requestReverse = false;
     this.input.requestNeutral = false;
+  }
+
+  setCourse(circuitId: string | null): void {
+    this.world = createTorontoWorld(circuitId);
+    this.reset(this.vehicle.def.id);
   }
 
   setCar(carId: string): void {

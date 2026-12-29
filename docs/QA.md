@@ -1,15 +1,15 @@
 # QA log
 
-Stage 1 covers the proving ground, vehicle physics, input, and the automated harness. Downtown streets, racing, and later realism systems are not in this build.
+Stage 2 adds the downtown Toronto world. Stage 1 physics checks still run on the proving ground.
 
 ## How this was tested
 
-- `npm test`: 16 Vitest checks
+- `npm test`: 27 Vitest checks, 16 from Stage 1 and 11 for the city
 - `npm run build`: TypeScript and production bundle
-- `npm run test:e2e`: 1 Playwright check that loads the page and drives with real key presses
-- `npm run measure`: 0-100 km/h, 100-0 km/h braking distance, top speed, and skidpad lateral g
+- `npm run test:e2e`: 1 Playwright check that loads downtown Toronto and drives with real key presses
+- Browser pass: free roam on Front Street West, circuit barriers, landmark views, and an overhead view
 
-## Measured car performance
+## Stage 1 physics, still measured on the proving ground
 
 | Car | 0-100 km/h (s) | 100-0 km/h (m) | Top speed (km/h) | Skidpad (g) |
 | --- | ---: | ---: | ---: | ---: |
@@ -18,62 +18,86 @@ Stage 1 covers the proving ground, vehicle physics, input, and the automated har
 | Queen Compact | 7.375 | 42.36 | 254.76 | 0.832 |
 | Don Valley V8 | 5.650 | 35.03 | 277.57 | 1.019 |
 
-Class ranges used by the tests:
+Those Stage 1 numbers were not remeasured in this stage. The Stage 1 tests still pass.
 
-| Car | 0-100 km/h | Braking | Top speed | Skidpad |
-| --- | --- | --- | --- | --- |
-| Harbor GT | 3.6-5.4 s | 32-46 m | 250-310 km/h | 0.9-1.2 g |
-| Lakeshore RS | 2.8-4.2 s | 28-40 m | 270-330 km/h | 1.1-1.45 g |
-| Queen Compact | 5.4-7.8 s | 34-50 m | 210-255 km/h | 0.82-1.12 g |
-| Don Valley V8 | 3.8-5.8 s | 34-50 m | 240-300 km/h | 0.82-1.15 g |
+## Map bake
 
-Queen Compact top speed and skidpad sit close to the edge of those ranges.
+- Source: OpenStreetMap, baked into `data/toronto/city.json`
+- File size: 859941 bytes
+- Roads: 1377
+- Buildings: 3046
+- Street signs: 180
+- Shoreline points: 119
+- Origin: 43.6453, -79.3806
+- Free roam spawn: Front Street West
 
-## Assists, grip, and load transfer
+## Landmark checks
 
-Harbor GT stop from a long full-throttle run, stability control off:
+Independent published coordinates are projected with the same local frame and compared with the baked landmark positions. Position tolerance is 40 m. Pairwise distance tolerance is 25 m.
 
-- ABS on: 95.61 m, 15 locked-wheel samples
-- ABS off: 132.27 m, 658 locked-wheel samples
+Measured position deltas against those published coordinates:
 
-Harbor GT mean driven-wheel slip over the first second of a hard launch:
+| Landmark | Delta (m) |
+| --- | ---: |
+| CN Tower | 5.3 |
+| Rogers Centre | 29.0 |
+| Union Station | 31.7 |
+| Toronto City Hall | 27.1 |
+| Nathan Phillips Square | 25.1 |
+| Gooderham Building | 2.2 |
 
-- Traction control on: 0.148
-- Traction control off: 0.724
+Measured distance deltas:
 
-Don Valley V8 peak yaw rate after a sudden steer near 90 km/h:
+| Pair | Real (m) | Baked (m) | Delta (m) |
+| --- | ---: | ---: | ---: |
+| CN Tower to Rogers Centre | 215.0 | 198.7 | 16.3 |
+| CN Tower to Union Station | 584.2 | 593.8 | 9.6 |
+| Union Station to City Hall | 1031.5 | 1026.6 | 4.8 |
+| City Hall to Nathan Phillips Square | 95.1 | 103.6 | 8.5 |
+| Union Station to Gooderham | 651.4 | 635.7 | 15.7 |
+| CN Tower to Gooderham | 1214.5 | 1217.5 | 3.1 |
+| Rogers Centre to City Hall | 1395.6 | 1394.1 | 1.4 |
 
-- Stability control on: 0.243 rad/s
-- Stability control off: 0.512 rad/s
+## Circuits
 
-Queen Compact mean braking force with assists off:
+| Circuit | Streets | Length (m) | Checkpoints | Driver time (s) | Checkpoints hit |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Financial District Loop | Bay, Front West, York, King West | 1182.2 | 25 | 64.48 | 25 |
+| Waterfront Loop | Queens Quay West, York, Bremner, Lower Simcoe | 1088.5 | 23 | 60.32 | 23 |
+| Old Town Loop | Front East, Jarvis, King East, Church | 725.5 | 16 | 41.99 | 16 |
 
-- Dry asphalt: 8754 N
-- Ice: 1611 N
+Each racing line is closed, with corner gaps of 0.0 m. A car-sized box sampled along every line hits no wall. The automated driver stayed finite, held a nearly constant ride height of about 0.356 m, and returned to the start.
 
-The weight-transfer test checks that acceleration unloads the front axle and braking loads the front axle more than the rear.
+## Collision abuse
 
-A Harbor GT coast test accelerates past 60 km/h, lifts off for 6 seconds, and requires the speed to fall by more than 12 km/h. The measured drop was 14.15 km/h, from 76.41 to 62.26 km/h.
+A fast car driven into a waterfront barrier, the shoreline, the west map edge, and the CN Tower stayed finite and did not fall through the world. The shoreline test kept the car north of the sampled shore point. The tower test kept the car more than 6 m from the tower centre.
 
-## Stability
+## Render budget
 
-- Same inputs and seed repeat the same position, speed, yaw rate, and rpm.
-- A 2 s drive advanced at 30 Hz and 60 Hz stays within 1.5 km/h and 1.2 m.
-- Random inputs at uneven frame times stay finite and under 420 km/h.
-- A high-speed hit into the crash barrier does not pass z = 112.
-- A forced flip stays finite, under 40 m of height, and under 420 km/h.
+Measured from the merged city scene in Node:
+
+- Free roam: 306 draw calls, 152735 triangles
+- Financial District Loop: 307 draw calls, 153919 triangles
+
+Measured in Chrome on the free-roam spawn view:
+
+- 247 draw calls, 121026 triangles
+
+Building shadows are off in the city. The production JavaScript chunk is about 1.43 MB because Three.js and the baked city data are bundled together.
 
 ## Browser
 
-The Playwright test loads the proving ground, confirms Harbor GT, holds W until speed rises, holds A until the car steers, and fails on console or page errors.
+The Playwright test loads downtown Toronto, confirms Harbor GT, Front Street, free roam, and the OpenStreetMap attribution, then drives with W and A.
 
-A separate browser pass held W, steered with A, switched to the hood camera, changed cars, and reset. After 2 seconds of throttle the Harbor GT reached about 39 km/h. Backspace returned the car to the spawn point. If the throttle is still held, the car starts moving again, which is expected. Chase and hood cameras were checked on all four cars. No console errors or warnings were recorded in that pass.
+A separate browser pass drove Front Street West, switched to the Waterfront Loop, and captured the CN Tower and Rogers Centre, Union Station, City Hall and Nathan Phillips Square, the Gooderham Building, the Gardiner Expressway, Lake Ontario, King Street streetcar tracks, a Spadina Avenue and Front Street West sign, and an overhead view. No page errors were recorded.
 
 ## Known gaps
 
-- Cars are stylized procedural bodies, not detailed production models.
-- The world is a flat proving ground. Downtown Toronto streets are stage 2.
-- There is no race loop, AI, damage, weather, or audio yet.
-- Gamepad support is implemented from the standard mapping and was not exercised on a physical controller in this run.
-- Queen Compact is close to its top-speed and skidpad limits.
-- The production JavaScript chunk is about 580 kB because Three.js is bundled with the game.
+- Building shapes follow simplified OSM footprints. Facades are procedural, not surveyed elevations.
+- Landmark hero meshes are simplified stand-ins placed at the baked coordinates.
+- The ground is flat. The Gardiner is an elevated visual deck, and the circuits stay on surface streets.
+- Curbs, markings, and tracks are visual. They do not change ride height.
+- There are no pedestrians or spectators yet.
+- Circuit driving is closed to traffic, including on streets that are one-way in the source data.
+- The race loop, AI, damage, weather, and audio are later stages.
+- Raw OSM tiles are not in the repository. Rebaking needs those tiles locally.

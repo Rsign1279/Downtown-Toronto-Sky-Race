@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import type { ProvingGroundWorld } from "../sim/world";
+import type { World } from "../sim/world";
+import { buildCityGroup } from "./cityScene";
 
 const PATCH_COLORS: Record<string, number> = {
   wet: 0x2c4d66,
@@ -9,37 +10,14 @@ const PATCH_COLORS: Record<string, number> = {
   paint: 0xd9d3c5,
 };
 
-export function createScene(world: ProvingGroundWorld): {
+export interface SceneView {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
-} {
-  const canvas = document.querySelector<HTMLCanvasElement>("#view");
-  if (!canvas) throw new Error("Missing canvas");
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  sun: THREE.DirectionalLight;
+}
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x8fb7d4);
-  scene.fog = new THREE.Fog(0x8fb7d4, 180, 720);
-
-  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 2000);
-
-  const hemi = new THREE.HemisphereLight(0xe7f2ff, 0x3d4a3a, 1.05);
-  scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
-  sun.position.set(80, 120, 40);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -80;
-  sun.shadow.camera.right = 80;
-  sun.shadow.camera.top = 80;
-  sun.shadow.camera.bottom = -80;
-  scene.add(sun);
-
+function createProvingGroundScene(scene: THREE.Scene, world: World): void {
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(world.halfExtent * 2, world.halfExtent * 2),
     new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.92 }),
@@ -83,6 +61,38 @@ export function createScene(world: ProvingGroundWorld): {
     mark.position.set(0, 0.03, z);
     scene.add(mark);
   }
+}
+
+export function createScene(world: World): SceneView {
+  const canvas = document.querySelector<HTMLCanvasElement>("#view");
+  if (!canvas) throw new Error("Missing canvas");
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = world.kind !== "toronto";
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+
+  const scene = new THREE.Scene();
+  const city = world.kind === "toronto";
+  scene.background = new THREE.Color(city ? 0x9ec4de : 0x8fb7d4);
+  scene.fog = new THREE.Fog(city ? 0x9ec4de : 0x8fb7d4, city ? 380 : 180, city ? 2600 : 720);
+
+  const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, city ? 4200 : 2000);
+
+  const hemi = new THREE.HemisphereLight(0xe7f2ff, 0x3d4a3a, 1.05);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
+  sun.position.set(80, 120, 40);
+  sun.castShadow = !city;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -80;
+  sun.shadow.camera.right = 80;
+  sun.shadow.camera.top = 80;
+  sun.shadow.camera.bottom = -80;
+  scene.add(sun);
+
+  if (city) scene.add(buildCityGroup(world));
+  else createProvingGroundScene(scene, world);
 
   window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -90,5 +100,5 @@ export function createScene(world: ProvingGroundWorld): {
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  return { scene, camera, renderer };
+  return { scene, camera, renderer, sun };
 }

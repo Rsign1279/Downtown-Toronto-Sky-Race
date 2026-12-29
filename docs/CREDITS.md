@@ -1,6 +1,6 @@
 # Credits
 
-This stage uses original work and permissively licensed libraries only.
+This stage uses original work, permissively licensed libraries, and OpenStreetMap data.
 
 ## Libraries
 
@@ -11,10 +11,21 @@ This stage uses original work and permissively licensed libraries only.
 - TypeScript, Apache License 2.0. Language and typecheck.
 - tsx, MIT License. Local measurement script.
 
+## Map data
+
+Downtown streets, buildings, the harbour shoreline, and street names come from OpenStreetMap.
+
+Map data (c) OpenStreetMap contributors. The data is available under the Open Database License (ODbL): https://www.openstreetmap.org/copyright
+
+The repository stores a baked local extract in `data/toronto/city.json`. The game does not call a live map service. Raw OSM tiles are not committed.
+
+Landmark checks use independent published coordinates for the CN Tower, Rogers Centre, Union Station, Toronto City Hall, Nathan Phillips Square, and the Gooderham Building. Those checks do not reuse the baked landmark table as the reference.
+
 ## Original assets
 
 - Four fictional cars: Harbor GT, Lakeshore RS, Queen Compact, and Don Valley V8. Meshes are built in code from each car's dimensions and paint colors.
 - Proving ground surfaces, lane marks, and barriers are generated in code.
+- Toronto roads, sidewalks, curbs, lane markings, streetcar tracks, facades, signs, signals, barriers, and landmark meshes are generated in code from the baked extract.
 - HUD layout and the favicon are original.
 
-No real car-brand, sponsor, or map artwork is included. Downtown Toronto map data is reserved for a later stage.
+No real car-brand or sponsor marks are included.

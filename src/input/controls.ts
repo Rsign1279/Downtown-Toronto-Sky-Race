@@ -5,6 +5,8 @@ export interface ControlState {
   reset: boolean;
   cycleCar: number;
   toggleCamera: boolean;
+  toggleOverhead: boolean;
+  course: "free" | "financial-loop" | "waterfront-loop" | "old-town-loop" | null;
   assistToggle: { abs: boolean; tractionControl: boolean; stabilityControl: boolean };
 }
 
@@ -64,6 +66,16 @@ export function sampleControls(mode: GearboxMode): ControlState {
     reset: consumeEdge("Backspace"),
     cycleCar: consumeEdge("BracketRight") ? 1 : consumeEdge("BracketLeft") ? -1 : 0,
     toggleCamera: consumeEdge("KeyC"),
+    toggleOverhead: consumeEdge("KeyO"),
+    course: consumeEdge("Digit0")
+      ? "free"
+      : consumeEdge("Digit4")
+        ? "financial-loop"
+        : consumeEdge("Digit5")
+          ? "waterfront-loop"
+          : consumeEdge("Digit6")
+            ? "old-town-loop"
+            : null,
     assistToggle: {
       abs: consumeEdge("Digit1"),
       tractionControl: consumeEdge("Digit2"),

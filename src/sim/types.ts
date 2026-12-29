@@ -1,6 +1,6 @@
 import type { Quat, Vec3 } from "./math";
 
-export type SurfaceId = "asphalt" | "wet" | "gravel" | "ice" | "grass" | "paint";
+export type SurfaceId = "asphalt" | "wet" | "gravel" | "ice" | "grass" | "paint" | "concrete";
 
 export type DriveLayout = "fwd" | "rwd" | "awd";
 

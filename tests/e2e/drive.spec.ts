@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("loads the proving ground and drives with real key presses", async ({ page }) => {
+test("loads downtown Toronto and drives with real key presses", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (msg) => {
@@ -10,6 +10,9 @@ test("loads the proving ground and drives with real key presses", async ({ page 
   await page.goto("/");
   await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
   await expect(page.locator("h1")).toHaveText("Harbor GT");
+  await expect(page.locator("body")).toContainText("OpenStreetMap");
+  await expect(page.locator("body")).toContainText("Free roam");
+  await expect(page.locator(".street")).toContainText("Front Street");
 
   const before = await page.evaluate(() => window.__RACE_TEST__!.getState().speedKmh);
   await page.keyboard.down("KeyW");

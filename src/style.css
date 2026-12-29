@@ -93,3 +93,14 @@ h1 {
   margin: 0 0 4px;
   font-size: 18px;
 }
+
+.street {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.attribution {
+  text-align: right;
+  max-width: 280px;
+}

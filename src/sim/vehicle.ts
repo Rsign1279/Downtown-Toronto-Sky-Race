@@ -40,7 +40,7 @@ import {
   surfaceAt,
   sweepObbWalls,
   type Obb,
-  type ProvingGroundWorld,
+  type World,
 } from "./world";
 import {
   emptyInput,
@@ -335,7 +335,7 @@ export class Vehicle {
   lastDriveTorque = 0;
   private prevForwardSpeed = 0;
 
-  step(world: ProvingGroundWorld, input: DriveInput, dt: number): void {
+  step(world: World, input: DriveInput, dt: number): void {
     this.lastInput = { ...input };
     if (input.gearboxMode) this.gearboxMode = input.gearboxMode;
     this.applyGearRequests(input);
@@ -493,7 +493,7 @@ export class Vehicle {
   }
 
   private suspensionAndTires(
-    world: ProvingGroundWorld,
+    world: World,
     input: DriveInput,
     dt: number,
     force: Vec3,
@@ -664,7 +664,7 @@ export class Vehicle {
   }
 
   private integrateWheel(
-    world: ProvingGroundWorld,
+    world: World,
     w: WheelSim,
     index: number,
     input: DriveInput,
@@ -891,7 +891,7 @@ export class Vehicle {
     if (wlen > maxW) scale3(this.angularVelocity, this.angularVelocity, maxW / wlen);
   }
 
-  private resolveGroundAndChassis(world: ProvingGroundWorld): void {
+  private resolveGroundAndChassis(world: World): void {
     const axes = this.bodyAxes();
     const hx = this.halfExtents.x;
     const hy = this.halfExtents.y;
@@ -953,7 +953,7 @@ export class Vehicle {
     }
   }
 
-  private resolveWalls(world: ProvingGroundWorld, dt: number): void {
+  private resolveWalls(world: World, dt: number): void {
     this.colliding = false;
     const displacement = scale3(vec3(), this.velocity, dt);
     const startObb = this.obb();
