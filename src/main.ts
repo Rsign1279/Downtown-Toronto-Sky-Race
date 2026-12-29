@@ -10,6 +10,7 @@ import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
+import { createModule as createDressing, type DressingModule } from "./fx/dressing";
 import { RaceAudio } from "./audio/raceAudio";
 import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
 import { RaceSession, type RaceMode, type RaceSnapshot } from "./game/race";
@@ -77,6 +78,7 @@ let paintedScreen: Screen | null = null;
 let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
+let dressing: DressingModule | null = null;
 const audio = new RaceAudio();
 
 bindControls();
@@ -115,11 +117,49 @@ function clearCars(): void {
   }
 }
 
+function dressingCircuit(world: RaceSession["world"]): string | null {
+  if (world.kind !== "toronto" || !("circuitId" in world)) return null;
+  const circuitId = (world as { circuitId?: string | null }).circuitId;
+  return circuitId ?? null;
+}
+
+function attachDressing(world: RaceSession["world"]): void {
+  dressing?.dispose();
+  dressing = null;
+  if (!view.city) return;
+  dressing = createDressing({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+  dressing.setCircuit(dressingCircuit(world));
+}
+
+function dressingState() {
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: session?.track.wetness ?? 0,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+  };
+}
+
 function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
+  dressing?.dispose();
+  dressing = null;
   clearCars();
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+  attachDressing(world);
 }
 
 function rebuildScene(next: RaceSession): void {
@@ -544,6 +584,7 @@ function drawFrame(now: number): void {
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
+    dressing?.update(dt, dressingState());
     view.renderer.render(view.scene, view.camera);
     requestAnimationFrame(frame);
     return;
@@ -557,6 +598,7 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  dressing?.update(dt, dressingState());
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
     if (clock) clock.textContent = `${replayTime.toFixed(1)} s · ${cameraMode}`;
@@ -755,6 +797,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  dressing?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();
