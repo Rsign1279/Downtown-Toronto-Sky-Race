@@ -8,6 +8,7 @@ export interface ControlState {
   pause: boolean;
   cycleCar: number;
   toggleCamera: boolean;
+  cycleCamera: boolean;
   toggleOverhead: boolean;
   course: "free" | "financial-loop" | "waterfront-loop" | "old-town-loop" | null;
   assistToggle: { abs: boolean; tractionControl: boolean; stabilityControl: boolean };
@@ -15,6 +16,7 @@ export interface ControlState {
 
 const keys = new Set<string>();
 const pressed = new Set<string>();
+const latched = new Set<string>();
 let padShiftUp = false;
 let padShiftDown = false;
 let settings: ControlSettings = { ...DEFAULT_SETTINGS.controls };
@@ -22,6 +24,7 @@ let settings: ControlSettings = { ...DEFAULT_SETTINGS.controls };
 export function bindControls(): void {
   window.addEventListener("keydown", (event) => {
     keys.add(event.code);
+    latched.add(event.code);
     if (!event.repeat) pressed.add(event.code);
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault();
   });
@@ -35,20 +38,21 @@ export function setControlSettings(next: ControlSettings): void {
 }
 
 function axis(negative: string[], positive: string[]): number {
-  const neg = negative.some((code) => keys.has(code)) ? 1 : 0;
-  const pos = positive.some((code) => keys.has(code)) ? 1 : 0;
+  const neg = negative.some((code) => keys.has(code) || latched.has(code)) ? 1 : 0;
+  const pos = positive.some((code) => keys.has(code) || latched.has(code)) ? 1 : 0;
   return pos - neg;
 }
 
 export function sampleControls(mode: GearboxMode): ControlState {
   const pad = navigator.getGamepads?.()[0] ?? null;
   const steerKeys = axis(["ArrowLeft", settings.leftKey], ["ArrowRight", settings.rightKey]);
-  const throttleKeys = keys.has("ArrowUp") || keys.has(settings.throttleKey) ? 1 : 0;
-  const brakeKeys = keys.has("ArrowDown") || keys.has(settings.brakeKey) ? 1 : 0;
+  const throttleKeys = keys.has("ArrowUp") || keys.has(settings.throttleKey) || latched.has("ArrowUp") || latched.has(settings.throttleKey) ? 1 : 0;
+  const brakeKeys = keys.has("ArrowDown") || keys.has(settings.brakeKey) || latched.has("ArrowDown") || latched.has(settings.brakeKey) ? 1 : 0;
   const padSteer = pad ? pad.axes[0] ?? 0 : 0;
   const padThrottle = pad ? pad.buttons[7]?.value ?? 0 : 0;
   const padBrake = pad ? pad.buttons[6]?.value ?? 0 : 0;
-  const handbrake = keys.has("Space") || Boolean(pad?.buttons[0]?.pressed) ? 1 : 0;
+  const cameraEdge = consumeEdge("KeyC");
+  const handbrake = keys.has("Space") || latched.has("Space") || Boolean(pad?.buttons[0]?.pressed) ? 1 : 0;
   const padUp = Boolean(pad?.buttons[5]?.pressed);
   const padDown = Boolean(pad?.buttons[4]?.pressed);
   const shiftUp = consumeEdge("KeyE") || (padUp && !padShiftUp);
@@ -70,12 +74,13 @@ export function sampleControls(mode: GearboxMode): ControlState {
     gearboxMode: consumeEdge("KeyG") ? (mode === "automatic" ? "manual" : "automatic") : null,
   };
 
-  return {
+  const state: ControlState = {
     input,
     reset: consumeEdge("Backspace"),
     pause: consumeEdge("Escape"),
     cycleCar: consumeEdge("BracketRight") ? 1 : consumeEdge("BracketLeft") ? -1 : 0,
-    toggleCamera: consumeEdge("KeyC"),
+    toggleCamera: cameraEdge,
+    cycleCamera: cameraEdge,
     toggleOverhead: consumeEdge("KeyO"),
     course: null,
     assistToggle: {
@@ -84,6 +89,8 @@ export function sampleControls(mode: GearboxMode): ControlState {
       stabilityControl: false,
     },
   };
+  latched.clear();
+  return state;
 }
 
 export function consumeEdge(code: string): boolean {

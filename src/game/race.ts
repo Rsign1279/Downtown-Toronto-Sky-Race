@@ -6,6 +6,17 @@ import { Vehicle } from "../sim/vehicle";
 import { SIM_DT, nearestRoad, type World } from "../sim/world";
 import { CITY, circuitById, type CityCircuit } from "../world/cityData";
 import { createTorontoWorld } from "../world/cityWorld";
+import {
+  FEATURES_ON,
+  aiSpeedScale,
+  defaultTrack,
+  draftStrength,
+  stepTrack,
+  type SimFeatures,
+  type TimeOfDay,
+  type TrackState,
+  type Weather,
+} from "../sim/conditions";
 import { driveAi } from "./ai";
 import {
   bestLapKey,
@@ -31,6 +42,9 @@ export interface RaceOptions {
   seed?: number;
   playerDriver?: "human" | "ai";
   save?: SaveData;
+  weather?: Weather;
+  timeOfDay?: TimeOfDay;
+  features?: Partial<SimFeatures>;
 }
 
 export interface RacerState {
@@ -78,6 +92,12 @@ export interface RaceSnapshot {
   bestLap: BestLap | null;
   street: string;
   warning: string;
+  weather: Weather;
+  timeOfDay: TimeOfDay;
+  wetness: number;
+  snowCover: number;
+  features: SimFeatures;
+  replayFrames: number;
 }
 
 const AI_NAMES = ["Northline", "Harbour Fox", "King Street", "Lakeshore", "Union Bell"];
@@ -85,6 +105,12 @@ const CHECKPOINT_RADIUS = 16;
 const COUNTDOWN_SECONDS = 3;
 const RESET_PENALTY = 3;
 const CUT_PENALTY = 2;
+const REPLAY_DT = 0.1;
+
+export interface ReplayFrame {
+  t: number;
+  cars: Array<{ id: string; x: number; y: number; z: number; yaw: number; speedKmh: number }>;
+}
 
 interface Racer {
   id: string;
@@ -145,6 +171,12 @@ export class RaceSession {
   private bestLap: BestLap | null;
   private ghostLap: GhostSample[] = [];
   private warning = "";
+  weather: Weather;
+  timeOfDay: TimeOfDay;
+  features: SimFeatures;
+  track: TrackState;
+  private replay: ReplayFrame[] = [];
+  private replayClock = 0;
 
   constructor(options: RaceOptions) {
     this.mode = options.mode;
@@ -159,9 +191,61 @@ export class RaceSession {
     this.points = this.circuit ? linePoints(this.circuit) : [];
     this.bestLap = this.save?.bestLaps[bestLapKey(options.circuitId, options.carId)] ?? null;
     this.ghostLap = this.bestLap?.ghost.slice() ?? [];
+    this.weather = options.weather ?? "dry";
+    this.timeOfDay = options.timeOfDay ?? "day";
+    this.features = { ...FEATURES_ON, ...options.features };
+    this.track = defaultTrack(this.weather);
     this.phase = circuitMode ? "countdown" : "racing";
     this.racers = this.spawnRacers(options);
     this.placeOnGrid();
+  }
+
+  setConditions(weather: Weather, timeOfDay: TimeOfDay, features?: Partial<SimFeatures>): void {
+    this.weather = weather;
+    this.timeOfDay = timeOfDay;
+    if (features) this.features = { ...this.features, ...features };
+    this.track = defaultTrack(weather);
+    for (const racer of this.racers) {
+      racer.vehicle.setFeatures(this.features);
+      racer.vehicle.setTrack(this.track);
+      racer.vehicle.headlightsOn = timeOfDay !== "day" || weather !== "dry";
+    }
+  }
+
+  replayFrames(): ReplayFrame[] {
+    return this.replay;
+  }
+
+  racersGrip(): number {
+    const grips = this.racers.map((racer) => racer.vehicle.gripFactor());
+    return grips.reduce((sum, grip) => sum + grip, 0) / Math.max(1, grips.length);
+  }
+
+  replayPose(time: number): ReplayFrame | null {
+    if (this.replay.length === 0) return null;
+    let previous = this.replay[0]!;
+    for (const frame of this.replay) {
+      if (frame.t >= time) {
+        const span = frame.t - previous.t || 1;
+        const u = Math.max(0, Math.min(1, (time - previous.t) / span));
+        return {
+          t: time,
+          cars: frame.cars.map((car, index) => {
+            const before = previous.cars[index] ?? car;
+            return {
+              id: car.id,
+              x: before.x + (car.x - before.x) * u,
+              y: before.y + (car.y - before.y) * u,
+              z: before.z + (car.z - before.z) * u,
+              yaw: before.yaw + (car.yaw - before.yaw) * u,
+              speedKmh: before.speedKmh + (car.speedKmh - before.speedKmh) * u,
+            };
+          }),
+        };
+      }
+      previous = frame;
+    }
+    return previous;
   }
 
   private spawnRacers(options: RaceOptions): Racer[] {
@@ -174,6 +258,9 @@ export class RaceSession {
       const car = isPlayer ? playerCar : CARS[i % CARS.length]!;
       const vehicle = new Vehicle(car, this.world.spawn);
       vehicle.setAssists(assists);
+      vehicle.setFeatures(this.features);
+      vehicle.setTrack(this.track);
+      vehicle.headlightsOn = this.timeOfDay !== "day" || this.weather !== "dry";
       racers.push({
         id: isPlayer ? "player" : `ai-${i}`,
         name: isPlayer ? "You" : AI_NAMES[i - 1] ?? `Rival ${i}`,
@@ -280,7 +367,14 @@ export class RaceSession {
     this.warning = "";
     this.playerInput = emptyInput();
     this.phase = this.mode === "free-roam" ? "racing" : "countdown";
+    this.track = defaultTrack(this.weather);
+    this.replay = [];
+    this.replayClock = 0;
     this.placeOnGrid();
+    for (const racer of this.racers) {
+      racer.vehicle.setFeatures(this.features);
+      racer.vehicle.setTrack(this.track);
+    }
   }
 
   resetToTrack(racerId = "player"): void {
@@ -299,6 +393,13 @@ export class RaceSession {
   step(dt = SIM_DT): void {
     if (this.phase === "paused") return;
     if (this.phase === "finished" && this.allFinished()) return;
+    if (this.features.weather) this.track = stepTrack(this.track, dt);
+    for (const racer of this.racers) {
+      racer.vehicle.setTrack(this.track);
+      racer.vehicle.headlightsOn = this.timeOfDay !== "day" || this.weather !== "dry";
+    }
+    this.applyDraft();
+
     if (this.phase === "countdown") {
       this.countdown -= dt;
       this.holdGrid();
@@ -326,6 +427,7 @@ export class RaceSession {
     }
     this.separateCars();
     this.raceTime += dt;
+    this.recordReplay(dt);
     for (const racer of this.racers) this.updateRacer(racer, dt);
     this.playerInput.shiftUp = false;
     this.playerInput.shiftDown = false;
@@ -386,6 +488,12 @@ export class RaceSession {
       bestLap: this.bestLap,
       street: road?.road.name || "Downtown Toronto",
       warning: this.warning,
+      weather: this.weather,
+      timeOfDay: this.timeOfDay,
+      wetness: this.track.wetness,
+      snowCover: this.track.snowCover,
+      features: { ...this.features },
+      replayFrames: this.replay.length,
     };
   }
 
@@ -403,6 +511,50 @@ export class RaceSession {
 
   recordedBest(): BestLap | null {
     return this.bestLap;
+  }
+
+  private applyDraft(): void {
+    for (const racer of this.racers) {
+      if (!this.features.drafting) {
+        racer.vehicle.setDraft(0);
+        continue;
+      }
+      const yaw = yawFromQuat(racer.vehicle.orientation);
+      let best = 0;
+      for (const other of this.racers) {
+        if (other === racer) continue;
+        best = Math.max(
+          best,
+          draftStrength(
+            racer.vehicle.position.x,
+            racer.vehicle.position.z,
+            yaw,
+            other.vehicle.position.x,
+            other.vehicle.position.z,
+          ),
+        );
+      }
+      racer.vehicle.setDraft(best);
+    }
+  }
+
+  private recordReplay(dt: number): void {
+    if (this.phase !== "racing" && this.phase !== "finished") return;
+    this.replayClock += dt;
+    if (this.replay.length > 0 && this.replayClock < REPLAY_DT) return;
+    this.replayClock = 0;
+    this.replay.push({
+      t: this.raceTime,
+      cars: this.racers.map((racer) => ({
+        id: racer.id,
+        x: racer.vehicle.position.x,
+        y: racer.vehicle.position.y,
+        z: racer.vehicle.position.z,
+        yaw: yawFromQuat(racer.vehicle.orientation),
+        speedKmh: racer.vehicle.speedKmh,
+      })),
+    });
+    if (this.replay.length > 2400) this.replay.shift();
   }
 
   private holdGrid(): void {
@@ -439,7 +591,8 @@ export class RaceSession {
     const skill = racer.isPlayer ? "hard" : this.difficulty;
     const slot = this.racers.indexOf(racer);
     const laneBias = slot % 2 === 0 ? -1.15 : 1.15;
-    return driveAi(this.circuit, this.viewOf(racer), others, skill, racer.rng.next(), laneBias);
+    const grip = this.features.weather ? aiSpeedScale(this.track) : 1;
+    return driveAi(this.circuit, this.viewOf(racer), others, skill, racer.rng.next(), laneBias, grip);
   }
 
   private separateCars(): void {
@@ -476,6 +629,8 @@ export class RaceSession {
         b.position.z += nz * push;
         const closing = (b.velocity.x - a.velocity.x) * nx + (b.velocity.z - a.velocity.z) * nz;
         if (closing < 0) {
+          a.applyImpact(-closing);
+          b.applyImpact(-closing);
           a.velocity.x += nx * closing * 0.45;
           a.velocity.z += nz * closing * 0.45;
           b.velocity.x -= nx * closing * 0.45;
@@ -542,7 +697,8 @@ export class RaceSession {
     }
     if (racer.reverseTimer > 0) racer.reverseTimer -= dt;
     if (racingAi && racer.stuckTimer > 2.2 && racer.reverseTimer <= 0 && racer.stuckTimer < 4.2) racer.reverseTimer = 1;
-    if (racingAi && racer.stuckTimer > 4.4) {
+    const stuckLimit = this.features.weather && this.track.snowCover > 0.4 ? 3.2 : 4.4;
+    if (racingAi && racer.stuckTimer > stuckLimit) {
       this.placeRacerOnTrack(racer, false);
       racer.stuckTimer = 0;
     }
@@ -662,7 +818,7 @@ export class RaceSession {
 
   private placeRacerOnTrack(racer: Racer, applyPenalty: boolean): void {
     if (this.mode === "free-roam" || !this.circuit) {
-      racer.vehicle.reset(this.world.spawn);
+      racer.vehicle.relocate(this.world.spawn);
       racer.resets += 1;
       return;
     }
@@ -677,7 +833,7 @@ export class RaceSession {
         if (!blocked) break;
       }
     }
-    racer.vehicle.reset({ x: pose.x, y: 0.55, z: pose.z, yaw: pose.yaw });
+    racer.vehicle.relocate({ x: pose.x, y: 0.55, z: pose.z, yaw: pose.yaw });
     racer.hint = next.index;
     racer.anchorX = pose.x;
     racer.anchorZ = pose.z;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { World } from "../sim/world";
 import { buildCityGroup } from "./cityScene";
+import { qualityBudget } from "./quality";
 
 const PATCH_COLORS: Record<string, number> = {
   wet: 0x2c4d66,
@@ -15,6 +16,8 @@ export interface SceneView {
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;
   sun: THREE.DirectionalLight;
+  hemi: THREE.HemisphereLight;
+  city: THREE.Group | null;
 }
 
 function createProvingGroundScene(scene: THREE.Scene, world: World): void {
@@ -66,15 +69,14 @@ function createProvingGroundScene(scene: THREE.Scene, world: World): void {
 export type GraphicsQuality = "low" | "medium" | "high";
 
 export function pixelRatioFor(quality: GraphicsQuality): number {
-  if (quality === "low") return 1;
-  if (quality === "medium") return Math.min(window.devicePixelRatio, 1.25);
-  return Math.min(window.devicePixelRatio, 1.75);
+  return Math.min(window.devicePixelRatio, qualityBudget(quality).pixelRatioCap);
 }
 
 export function applyGraphicsQuality(view: SceneView, quality: GraphicsQuality, city: boolean): void {
+  const budget = qualityBudget(quality);
   view.renderer.setPixelRatio(pixelRatioFor(quality));
   view.renderer.setSize(window.innerWidth, window.innerHeight);
-  view.renderer.shadowMap.enabled = quality !== "low" && !city ? true : quality === "high";
+  view.renderer.shadowMap.enabled = budget.shadows || (!city && quality !== "low");
   view.sun.castShadow = view.renderer.shadowMap.enabled;
   const fog = view.scene.fog;
   if (fog && "near" in fog) {
@@ -94,7 +96,7 @@ export function applyGraphicsQuality(view: SceneView, quality: GraphicsQuality, 
 export function createScene(world: World, quality: GraphicsQuality = "high"): SceneView {
   const canvas = document.querySelector<HTMLCanvasElement>("#view");
   if (!canvas) throw new Error("Missing canvas");
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: quality !== "low" });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: qualityBudget(quality).antialias });
   renderer.setPixelRatio(pixelRatioFor(quality));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = quality === "high" || world.kind !== "toronto";
@@ -112,14 +114,16 @@ export function createScene(world: World, quality: GraphicsQuality = "high"): Sc
   const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
   sun.position.set(80, 120, 40);
   sun.castShadow = !city;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -80;
   sun.shadow.camera.right = 80;
   sun.shadow.camera.top = 80;
   sun.shadow.camera.bottom = -80;
   scene.add(sun);
+  scene.add(sun.target);
 
-  if (city) scene.add(buildCityGroup(world));
+  const cityGroup = city ? buildCityGroup(world) : null;
+  if (cityGroup) scene.add(cityGroup);
   else createProvingGroundScene(scene, world);
 
   window.addEventListener("resize", () => {
@@ -128,7 +132,7 @@ export function createScene(world: World, quality: GraphicsQuality = "high"): Sc
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  const view = { scene, camera, renderer, sun };
+  const view = { scene, camera, renderer, sun, hemi, city: cityGroup };
   applyGraphicsQuality(view, quality, city);
   return view;
 }

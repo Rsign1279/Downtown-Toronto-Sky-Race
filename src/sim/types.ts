@@ -145,6 +145,18 @@ export interface VehicleTelemetry {
   flipped: boolean;
   colliding: boolean;
   finite: boolean;
+  tireTempC: number;
+  tireWear: number;
+  fuelKg: number;
+  fuelCapacityKg: number;
+  massKg: number;
+  damage: number;
+  draft: number;
+  wetness: number;
+  snowCover: number;
+  gripFactor: number;
+  headlights: boolean;
+  brakeLights: boolean;
 }
 
 export function emptyInput(): DriveInput {

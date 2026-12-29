@@ -4,7 +4,7 @@ import type { GameSettings } from "../game/storage";
 import { CARS } from "../sim/cars";
 import { CITY } from "../world/cityData";
 
-export type Screen = "menu" | "settings" | "race" | "pause" | "results";
+export type Screen = "menu" | "settings" | "race" | "pause" | "results" | "replay";
 
 export interface MenuSelection {
   mode: "quick" | "time-trial" | "free-roam";
@@ -51,12 +51,18 @@ export function renderMenu(root: HTMLElement, selection: MenuSelection, settings
       <label>Difficulty <select data-field="difficulty" ${selection.mode !== "quick" ? "disabled" : ""}>
         ${["easy", "medium", "hard"].map((level) => `<option value="${level}" ${level === selection.difficulty ? "selected" : ""}>${level}</option>`).join("")}
       </select></label>
+      <label>Weather <select data-setting="weather">
+        ${["dry", "rain", "snow"].map((level) => `<option value="${level}" ${settings.weather === level ? "selected" : ""}>${level}</option>`).join("")}
+      </select></label>
+      <label>Time of day <select data-setting="timeOfDay">
+        ${["day", "dusk", "night"].map((level) => `<option value="${level}" ${settings.timeOfDay === level ? "selected" : ""}>${level}</option>`).join("")}
+      </select></label>
       <div class="menu-actions">
         <button class="primary" data-action="start">Start</button>
         <button data-action="settings">Settings</button>
       </div>
       <p class="muted attribution">${CITY.source.attribution}</p>
-      <p class="muted">Assists ${settings.abs ? "ABS" : "ABS off"}, graphics ${settings.graphics}.</p>
+      <p class="muted">Assists ${settings.abs ? "ABS" : "ABS off"}, graphics ${settings.graphics}, ${settings.weather}, ${settings.timeOfDay}.</p>
     </section>
   `;
 }
@@ -86,6 +92,30 @@ export function renderSettings(root: HTMLElement, settings: GameSettings): void 
         <select data-setting="graphics">
           ${["low", "medium", "high"].map((level) => `<option value="${level}" ${settings.graphics === level ? "selected" : ""}>${level}</option>`).join("")}
         </select>
+      </label>
+      <label>Weather
+        <select data-setting="weather">
+          ${["dry", "rain", "snow"].map((level) => `<option value="${level}" ${settings.weather === level ? "selected" : ""}>${level}</option>`).join("")}
+        </select>
+      </label>
+      <label>Time of day
+        <select data-setting="timeOfDay">
+          ${["day", "dusk", "night"].map((level) => `<option value="${level}" ${settings.timeOfDay === level ? "selected" : ""}>${level}</option>`).join("")}
+        </select>
+      </label>
+      <label><input type="checkbox" data-setting="weatherEffects" ${settings.weatherEffects ? "checked" : ""}/> Weather effects</label>
+      <label><input type="checkbox" data-setting="tires" ${settings.tires ? "checked" : ""}/> Tire temperature and wear</label>
+      <label><input type="checkbox" data-setting="fuel" ${settings.fuel ? "checked" : ""}/> Fuel burn</label>
+      <label><input type="checkbox" data-setting="drafting" ${settings.drafting ? "checked" : ""}/> Drafting</label>
+      <label><input type="checkbox" data-setting="damage" ${settings.damage ? "checked" : ""}/> Damage</label>
+      <label>Master volume
+        <input type="range" min="0" max="1" step="0.05" data-setting="masterVolume" value="${settings.masterVolume}"/>
+      </label>
+      <label>Engine volume
+        <input type="range" min="0" max="1" step="0.05" data-setting="engineVolume" value="${settings.engineVolume}"/>
+      </label>
+      <label>Effects volume
+        <input type="range" min="0" max="1" step="0.05" data-setting="effectsVolume" value="${settings.effectsVolume}"/>
       </label>
       <div class="menu-actions">
         <button class="primary" data-action="back">Back</button>
@@ -125,12 +155,14 @@ export function renderRaceHud(
       <div class="muted">${Math.round(telemetry.rpm)} rpm · gear ${gearLabel(telemetry.gear)}</div>
       <div class="muted">${formatTime(snapshot.player.lapTime)} · best ${formatTime(snapshot.player.bestLap)}</div>
       <div class="muted">S${snapshot.player.sector + 1} · ${cameraMode}</div>
+      <div class="muted">${snapshot.weather} · ${snapshot.timeOfDay} · wet ${snapshot.wetness.toFixed(2)}</div>
     </section>
+    ${cameraMode === "cockpit" ? dashboard(telemetry) : ""}
     <canvas id="minimap" width="180" height="180" aria-label="Minimap"></canvas>
     ${countdown !== "" ? `<div class="countdown" data-testid="countdown">${countdown}</div>` : ""}
     ${snapshot.warning ? `<div class="warning" data-testid="warning">${snapshot.warning}</div>` : ""}
     <section class="panel bottom">
-      <div class="muted">W throttle, S brake, A D steer, Space handbrake, Backspace reset to track, Esc pause, C camera</div>
+      <div class="muted">W throttle, S brake, A D steer, Space handbrake, Backspace reset, Esc pause, C camera</div>
       <div class="muted attribution">${CITY.source.attribution}</div>
     </section>
   `;
@@ -168,8 +200,37 @@ export function renderResults(root: HTMLElement, snapshot: RaceSnapshot): void {
       <p class="muted">Best lap ${formatTime(snapshot.player.bestLap)}${snapshot.bestLap ? ` · saved ${formatTime(snapshot.bestLap.time)}` : ""}</p>
       <div class="menu-actions">
         <button class="primary" data-action="again">Race again</button>
+        <button data-action="replay">Watch replay</button>
         <button data-action="quit">Back to menu</button>
       </div>
+    </section>
+  `;
+}
+
+export function renderReplay(root: HTMLElement, snapshot: RaceSnapshot, time: number, cameraMode: string): void {
+  root.innerHTML = `
+    <section class="panel top-left" data-testid="replay-screen">
+      <h1>Replay</h1>
+      <div class="muted">${snapshot.circuitName}</div>
+      <div class="muted">${time.toFixed(1)} s · ${cameraMode}</div>
+    </section>
+    <section class="panel bottom">
+      <div class="muted">C cycles the camera. Esc returns to the results.</div>
+      <button data-action="results">Back to results</button>
+    </section>
+  `;
+}
+
+function dashboard(telemetry: VehicleTelemetry): string {
+  return `
+    <section class="dashboard" data-testid="dashboard">
+      <div>${telemetry.speedKmh.toFixed(0)} km/h</div>
+      <div>${Math.round(telemetry.rpm)} rpm</div>
+      <div>Gear ${gearLabel(telemetry.gear)}</div>
+      <div>Fuel ${telemetry.fuelKg.toFixed(1)} kg</div>
+      <div>Tires ${telemetry.tireTempC.toFixed(0)} C</div>
+      <div>Wear ${(telemetry.tireWear * 100).toFixed(0)}%</div>
+      <div>Damage ${(telemetry.damage * 100).toFixed(0)}%</div>
     </section>
   `;
 }

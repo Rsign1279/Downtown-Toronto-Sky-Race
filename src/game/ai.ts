@@ -75,6 +75,7 @@ export function driveAi(
   difficulty: Difficulty,
   mistakeRoll: number,
   laneBias = 0,
+  gripScale = 1,
 ): DriveInput {
   const skill = AI_SKILL[difficulty];
   const points = cachedLine(circuit);
@@ -112,7 +113,7 @@ export function driveAi(
   if (turnSoon > 1.0) targetSpeedBase = Math.min(targetSpeedBase, 26);
   else if (turnSoon > 0.55) targetSpeedBase = Math.min(targetSpeedBase, 36);
   if (others.length > 0 && turnSoon > 0.7) targetSpeedBase = Math.min(targetSpeedBase, 24);
-  let targetSpeed = targetSpeedBase * skill.speedScale;
+  let targetSpeed = targetSpeedBase * skill.speedScale * Math.max(0.55, Math.min(1, gripScale));
 
   if (blocker) {
     const slower = blocker.speedKmh + 3 < self.speedKmh;

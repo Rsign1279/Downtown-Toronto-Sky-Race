@@ -4,6 +4,7 @@ import { Vehicle } from "./vehicle";
 import { SIM_DT, createProvingGround, type World } from "./world";
 import { createTorontoWorld } from "../world/cityWorld";
 import { Rng } from "./rng";
+import { defaultTrack, stepTrack, type SimFeatures, type TrackState, type Weather } from "./conditions";
 
 export interface SimulationOptions {
   carId?: string;
@@ -12,6 +13,8 @@ export interface SimulationOptions {
   assists?: Partial<AssistSettings>;
   world?: "proving-ground" | "toronto";
   circuitId?: string | null;
+  features?: Partial<SimFeatures>;
+  weather?: Weather;
 }
 
 export class Simulation {
@@ -24,6 +27,7 @@ export class Simulation {
   readonly seed: number;
   readonly rng: Rng;
   paused = false;
+  track: TrackState;
 
   constructor(options: SimulationOptions = {}) {
     this.world = options.world === "toronto" ? createTorontoWorld(options.circuitId ?? null) : createProvingGround();
@@ -33,6 +37,14 @@ export class Simulation {
     this.vehicle = new Vehicle(car, this.world.spawn);
     if (options.gearboxMode) this.vehicle.gearboxMode = options.gearboxMode;
     if (options.assists) this.vehicle.setAssists(options.assists);
+    this.track = defaultTrack(options.weather ?? "dry");
+    if (options.features) this.vehicle.setFeatures(options.features);
+    this.vehicle.setTrack(this.track);
+  }
+
+  setWeather(weather: Weather): void {
+    this.track = defaultTrack(weather);
+    this.vehicle.setTrack(this.track);
   }
 
   setInput(partial: Partial<DriveInput>): void {
@@ -54,9 +66,12 @@ export class Simulation {
   setCar(carId: string): void {
     const assists = { ...this.vehicle.assists };
     const mode = this.vehicle.gearboxMode;
+    const features = { ...this.vehicle.features };
     this.vehicle = new Vehicle(getCar(carId), this.world.spawn);
     this.vehicle.setAssists(assists);
     this.vehicle.gearboxMode = mode;
+    this.vehicle.setFeatures(features);
+    this.vehicle.setTrack(this.track);
     this.time = 0;
     this.stepCount = 0;
     this.accumulator = 0;
@@ -65,6 +80,7 @@ export class Simulation {
   reset(carId?: string): void {
     if (carId) this.setCar(carId);
     else this.vehicle.reset(this.world.spawn);
+    this.vehicle.setTrack(this.track);
     this.time = 0;
     this.stepCount = 0;
     this.accumulator = 0;
@@ -77,6 +93,10 @@ export class Simulation {
 
   step(dt = SIM_DT): void {
     if (this.paused) return;
+    if (this.vehicle.features.weather) {
+      this.track = stepTrack(this.track, dt);
+      this.vehicle.setTrack(this.track);
+    }
     this.vehicle.step(this.world, this.input, dt);
     this.clearPulses();
     this.time += dt;

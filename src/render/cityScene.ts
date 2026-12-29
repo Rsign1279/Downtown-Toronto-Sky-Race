@@ -302,7 +302,7 @@ function meshFrom(accum: MeshAccum, material: THREE.Material, name: string): THR
   const mesh = new THREE.Mesh(accum.geometry(), material);
   mesh.name = name;
   mesh.receiveShadow = true;
-  mesh.castShadow = false;
+  mesh.castShadow = name.startsWith("buildings-") || name === "circuit-barriers" || name === "gardiner-deck" || name === "gardiner-columns";
   return mesh;
 }
 
@@ -676,7 +676,57 @@ function addTrafficLights(group: THREE.Group): void {
     lamps.setMatrixAt(index, dummy.matrix);
   });
   poles.name = "traffic-poles";
+  lamps.name = "traffic-lamps";
+  poles.instanceMatrix.needsUpdate = true;
+  heads.instanceMatrix.needsUpdate = true;
+  lamps.instanceMatrix.needsUpdate = true;
   group.add(poles, heads, lamps);
+}
+
+function addStreetLights(group: THREE.Group): void {
+  const spots: Array<{ x: number; z: number }> = [];
+  const seen = new Set<string>();
+  for (const road of CITY.roads) {
+    if (road.kind === "motorway" || road.kind === "motorway_link") continue;
+    for (let i = 0; i < road.pts.length - 2; i += 2) {
+      const ax = road.pts[i]!;
+      const az = road.pts[i + 1]!;
+      const bx = road.pts[i + 2]!;
+      const bz = road.pts[i + 3]!;
+      const length = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.round(length / 28));
+      for (let step = 0; step <= steps; step++) {
+        const t = step / steps;
+        const x = ax + (bx - ax) * t;
+        const z = az + (bz - az) * t;
+        const id = `${Math.round(x / 18)},${Math.round(z / 18)}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        spots.push({ x, z });
+      }
+    }
+  }
+  if (spots.length === 0) return;
+  const poleGeom = new THREE.CylinderGeometry(0.08, 0.1, 5.4, 6);
+  const lampGeom = new THREE.SphereGeometry(0.16, 8, 8);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3036, roughness: 0.55 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xffe6b0, emissive: 0xffd27a, emissiveIntensity: 0.08, roughness: 0.35 });
+  const poles = new THREE.InstancedMesh(poleGeom, poleMat, spots.length);
+  const lamps = new THREE.InstancedMesh(lampGeom, lampMat, spots.length);
+  const dummy = new THREE.Object3D();
+  spots.forEach((spot, index) => {
+    dummy.position.set(spot.x + 6.2, 2.7, spot.z + 6.2);
+    dummy.updateMatrix();
+    poles.setMatrixAt(index, dummy.matrix);
+    dummy.position.set(spot.x + 6.2, 5.35, spot.z + 6.2);
+    dummy.updateMatrix();
+    lamps.setMatrixAt(index, dummy.matrix);
+  });
+  poles.name = "streetlight-poles";
+  lamps.name = "street-lamps";
+  poles.instanceMatrix.needsUpdate = true;
+  lamps.instanceMatrix.needsUpdate = true;
+  group.add(poles, lamps);
 }
 
 function addBarriers(group: THREE.Group, circuit: CityCircuit): void {
@@ -777,9 +827,13 @@ export function buildCityGroup(world: World): THREE.Group {
       color: 0xffffff,
       vertexColors: true,
       map: maps[kind] ?? maps.concrete,
+      emissive: 0xffe2a8,
+      emissiveMap: maps[kind] ?? maps.concrete,
+      emissiveIntensity: 0.04,
       roughness: kind === "glass" ? 0.38 : 0.74,
       metalness: kind === "glass" ? 0.22 : 0.04,
     });
+    material.userData.windows = true;
     const mesh = meshFrom(accum, material, `buildings-${key}`);
     if (mesh) group.add(mesh);
   }
@@ -788,6 +842,7 @@ export function buildCityGroup(world: World): THREE.Group {
   addLandmarks(group);
   addSigns(group);
   addTrafficLights(group);
+  addStreetLights(group);
 
   if (world.kind === "toronto" && "circuitId" in world && world.circuitId) {
     const circuit = CITY.circuits.find((item) => item.id === world.circuitId);

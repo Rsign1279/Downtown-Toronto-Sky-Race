@@ -1,3 +1,5 @@
+import { isTimeOfDay, isWeather, type TimeOfDay, type Weather } from "../sim/conditions";
+
 export type Difficulty = "easy" | "medium" | "hard";
 export type GraphicsQuality = "low" | "medium" | "high";
 
@@ -19,6 +21,16 @@ export interface GameSettings {
   carId: string;
   circuitId: string;
   controls: ControlSettings;
+  weather: Weather;
+  timeOfDay: TimeOfDay;
+  weatherEffects: boolean;
+  tires: boolean;
+  fuel: boolean;
+  drafting: boolean;
+  damage: boolean;
+  masterVolume: number;
+  engineVolume: number;
+  effectsVolume: number;
 }
 
 export interface GhostSample {
@@ -56,6 +68,16 @@ export const DEFAULT_SETTINGS: GameSettings = {
     leftKey: "KeyA",
     rightKey: "KeyD",
   },
+  weather: "dry",
+  timeOfDay: "day",
+  weatherEffects: true,
+  tires: true,
+  fuel: true,
+  drafting: true,
+  damage: true,
+  masterVolume: 0.8,
+  engineVolume: 0.7,
+  effectsVolume: 0.65,
 };
 
 export function defaultSave(): SaveData {
@@ -93,6 +115,8 @@ function readSettings(value: unknown): GameSettings {
   const laps = typeof value.laps === "number" && Number.isFinite(value.laps)
     ? Math.min(5, Math.max(1, Math.round(value.laps)))
     : fallback.laps;
+  const volume = (raw: unknown, fallbackVolume: number) =>
+    typeof raw === "number" && Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : fallbackVolume;
   return {
     abs: typeof value.abs === "boolean" ? value.abs : fallback.abs,
     tractionControl: typeof value.tractionControl === "boolean" ? value.tractionControl : fallback.tractionControl,
@@ -103,6 +127,16 @@ function readSettings(value: unknown): GameSettings {
     carId: typeof value.carId === "string" ? value.carId : fallback.carId,
     circuitId: typeof value.circuitId === "string" ? value.circuitId : fallback.circuitId,
     controls: readControls(value.controls),
+    weather: isWeather(value.weather) ? value.weather : fallback.weather,
+    timeOfDay: isTimeOfDay(value.timeOfDay) ? value.timeOfDay : fallback.timeOfDay,
+    weatherEffects: typeof value.weatherEffects === "boolean" ? value.weatherEffects : fallback.weatherEffects,
+    tires: typeof value.tires === "boolean" ? value.tires : fallback.tires,
+    fuel: typeof value.fuel === "boolean" ? value.fuel : fallback.fuel,
+    drafting: typeof value.drafting === "boolean" ? value.drafting : fallback.drafting,
+    damage: typeof value.damage === "boolean" ? value.damage : fallback.damage,
+    masterVolume: volume(value.masterVolume, fallback.masterVolume),
+    engineVolume: volume(value.engineVolume, fallback.engineVolume),
+    effectsVolume: volume(value.effectsVolume, fallback.effectsVolume),
   };
 }
 

@@ -34,6 +34,24 @@ import {
 } from "./math";
 import { surfaceMu, SURFACES } from "./surfaces";
 import {
+  COLD_TIRE_C,
+  FEATURES_OFF,
+  OPTIMAL_TIRE_C,
+  damageGrip,
+  damagePower,
+  damageSteer,
+  defaultTrack,
+  draftDragScale,
+  fuelCapacityKg,
+  fuelPower,
+  impactDamage,
+  tireGripFactor,
+  weatherGrip,
+  weatherRolling,
+  type SimFeatures,
+  type TrackState,
+} from "./conditions";
+import {
   collideObbWalls,
   groundHeight,
   raycastGround,
@@ -108,6 +126,17 @@ export class Vehicle {
   inertia: Vec3;
   invInertia: Vec3;
   halfExtents: Vec3;
+  features: SimFeatures;
+  track: TrackState;
+  tireTempC: number;
+  tireWear: number;
+  fuelKg: number;
+  fuelCapacity: number;
+  damage: number;
+  draft: number;
+  massKg: number;
+  lastImpact: number;
+  headlightsOn: boolean;
 
   constructor(def: CarDefinition, spawn: { x: number; y: number; z: number; yaw: number }) {
     this.def = def;
@@ -142,7 +171,97 @@ export class Vehicle {
     this.invInertia = vec3(1 / this.inertia.x, 1 / this.inertia.y, 1 / this.inertia.z);
     this.halfExtents = vec3(hx * 0.9, Math.max(0.22, def.cgHeight - def.rideHeight - 0.06), hz * 0.92);
     this.wheels = this.buildWheels();
+    this.features = { ...FEATURES_OFF };
+    this.track = defaultTrack("dry");
+    this.fuelCapacity = fuelCapacityKg(def.mass);
+    this.tireTempC = OPTIMAL_TIRE_C;
+    this.tireWear = 0;
+    this.fuelKg = this.fuelCapacity;
+    this.damage = 0;
+    this.draft = 0;
+    this.massKg = def.mass;
+    this.lastImpact = 0;
+    this.headlightsOn = false;
     this.reset(spawn);
+  }
+
+  setFeatures(partial: Partial<SimFeatures>): void {
+    this.features = { ...this.features, ...partial };
+    if (!this.features.tires) {
+      this.tireTempC = OPTIMAL_TIRE_C;
+      this.tireWear = 0;
+    } else if (this.tireTempC === OPTIMAL_TIRE_C && this.tireWear === 0) {
+      this.tireTempC = COLD_TIRE_C;
+    }
+    if (!this.features.fuel) this.fuelKg = this.fuelCapacity;
+    if (!this.features.damage) this.damage = 0;
+    if (!this.features.drafting) this.draft = 0;
+    this.refreshMass();
+  }
+
+  setTrack(track: TrackState): void {
+    this.track = { ...track };
+  }
+
+  setDraft(draft: number): void {
+    this.draft = this.features.drafting ? Math.min(1, Math.max(0, draft)) : 0;
+  }
+
+  applyImpact(closingSpeed: number): void {
+    this.lastImpact = Math.max(this.lastImpact, closingSpeed);
+    if (!this.features.damage) return;
+    this.damage = Math.min(1, this.damage + impactDamage(closingSpeed));
+  }
+
+  gripFactor(): number {
+    let grip = 1;
+    if (this.features.weather) grip *= weatherGrip(this.track);
+    if (this.features.tires) grip *= tireGripFactor(this.tireTempC, this.tireWear);
+    if (this.features.damage) grip *= damageGrip(this.damage);
+    return grip;
+  }
+
+  private powerFactor(): number {
+    let power = 1;
+    if (this.features.fuel) power *= fuelPower(this.fuelKg);
+    if (this.features.damage) power *= damagePower(this.damage);
+    return power;
+  }
+
+  private refreshMass(): void {
+    const fuel = this.features.fuel ? this.fuelKg : 0;
+    this.massKg = this.def.mass + fuel;
+    this.invMass = 1 / this.massKg;
+    const d = this.def;
+    this.inertia = {
+      x: (this.massKg / 12) * (d.height * d.height + d.length * d.length) * 0.9,
+      y: (this.massKg / 12) * (d.width * d.width + d.length * d.length) * 0.82,
+      z: (this.massKg / 12) * (d.width * d.width + d.height * d.height) * 0.95,
+    };
+    this.invInertia = { x: 1 / this.inertia.x, y: 1 / this.inertia.y, z: 1 / this.inertia.z };
+  }
+
+  private updateRealism(dt: number): void {
+    if (this.features.tires) {
+      let slip = 0;
+      let load = 0;
+      for (const wheel of this.wheels) {
+        if (!wheel.contact) continue;
+        slip += Math.hypot(wheel.slipRatio, Math.tan(wheel.slipAngle));
+        load += wheel.load;
+      }
+      const work = slip * Math.min(1.4, load / Math.max(1, this.def.mass * 9.81)) * Math.min(1.6, this.speedMs / 18);
+      const rollingHeat = Math.min(1, this.speedMs / 30) * 0.28;
+      this.tireTempC += ((work * 18 + rollingHeat * 11) - (this.tireTempC - 26) * 0.042) * dt;
+      this.tireTempC = Math.min(140, Math.max(8, this.tireTempC));
+      this.tireWear = Math.min(1, this.tireWear + work * 0.00028 * dt * 60);
+    }
+    if (this.features.fuel && this.fuelKg > 0) {
+      const burn = (0.00055 + this.throttle * 0.0034) * (0.45 + this.rpm / Math.max(1, this.def.redlineRpm)) * dt * 18;
+      this.fuelKg = Math.max(0, this.fuelKg - burn);
+      this.refreshMass();
+    }
+    this.lastImpact *= Math.max(0, 1 - dt * 4);
   }
 
   private buildWheels(): WheelSim[] {
@@ -180,6 +299,21 @@ export class Vehicle {
     ];
   }
 
+  relocate(spawn: { x: number; y: number; z: number; yaw: number }): void {
+    const tireTempC = this.tireTempC;
+    const tireWear = this.tireWear;
+    const fuelKg = this.fuelKg;
+    const damage = this.damage;
+    const track = { ...this.track };
+    this.reset(spawn);
+    this.tireTempC = tireTempC;
+    this.tireWear = tireWear;
+    this.fuelKg = fuelKg;
+    this.damage = damage;
+    this.track = track;
+    this.refreshMass();
+  }
+
   reset(spawn: { x: number; y: number; z: number; yaw: number }): void {
     const frontShare = (this.def.wheelbase - this.def.cgToFront) / this.def.wheelbase;
     const rearShare = this.def.cgToFront / this.def.wheelbase;
@@ -203,6 +337,13 @@ export class Vehicle {
     this.tcActive = false;
     this.escActive = false;
     this.colliding = false;
+    this.tireTempC = this.features.tires ? COLD_TIRE_C : OPTIMAL_TIRE_C;
+    this.tireWear = 0;
+    this.fuelKg = this.fuelCapacity;
+    this.damage = 0;
+    this.draft = 0;
+    this.lastImpact = 0;
+    this.refreshMass();
     for (const w of this.wheels) {
       w.omega = 0;
       const sag = w.steered ? sagF : sagR;
@@ -328,6 +469,18 @@ export class Vehicle {
       flipped: upY < 0.15,
       colliding: this.colliding,
       finite: this.finite(),
+      tireTempC: this.tireTempC,
+      tireWear: this.tireWear,
+      fuelKg: this.fuelKg,
+      fuelCapacityKg: this.fuelCapacity,
+      massKg: this.massKg,
+      damage: this.damage,
+      draft: this.draft,
+      wetness: this.track.wetness,
+      snowCover: this.track.snowCover,
+      gripFactor: this.gripFactor(),
+      headlights: this.headlightsOn,
+      brakeLights: this.brake > 0.08,
     };
   }
 
@@ -337,12 +490,13 @@ export class Vehicle {
 
   step(world: World, input: DriveInput, dt: number): void {
     this.lastInput = { ...input };
+    this.updateRealism(dt);
     if (input.gearboxMode) this.gearboxMode = input.gearboxMode;
     this.applyGearRequests(input);
     this.updateSteering(input, dt);
     this.updateGearbox(input, dt);
 
-    const force = vec3(0, -this.def.mass * G, 0);
+    const force = vec3(0, -this.massKg * G, 0);
     const torque = vec3();
     this.suspensionAndTires(world, input, dt, force, torque);
     this.applyAero(force, torque);
@@ -385,7 +539,8 @@ export class Vehicle {
 
   private updateSteering(input: DriveInput, dt: number): void {
     const speed = this.speedKmh;
-    const maxSteer = (this.def.maxSteerDeg * Math.PI) / 180 / (1 + this.def.steerSpeedFalloff * speed);
+    const steerScale = this.features.damage ? damageSteer(this.damage) : 1;
+    const maxSteer = ((this.def.maxSteerDeg * Math.PI) / 180 / (1 + this.def.steerSpeedFalloff * speed)) * steerScale;
     const target = clamp(input.steer, -1, 1) * maxSteer;
     const rate = lerp(3.8, 1.6, saturate(speed / 180));
     this.steerAngle = moveTowards(this.steerAngle, target, rate * dt);
@@ -427,7 +582,7 @@ export class Vehicle {
     this.throttle = throttle;
     this.brake = saturate(input.brake);
 
-    let engineTorque = this.engineTorque(this.rpm, throttle);
+    let engineTorque = this.engineTorque(this.rpm, throttle) * this.powerFactor();
     if (this.rpm >= this.def.limiterRpm) engineTorque = 0;
     if (throttle < 0.08) {
       const coast = 1 - throttle / 0.08;
@@ -605,7 +760,7 @@ export class Vehicle {
   private computeDriveTorque(input: DriveInput): number {
     if (this.gear === 0 || this.shiftTimer > 0 || this.clutch < 0.05) return 0;
     const throttle = saturate(input.throttle);
-    let t = this.engineTorque(this.rpm, Math.max(throttle, 0));
+    let t = this.engineTorque(this.rpm, Math.max(throttle, 0)) * this.powerFactor();
     if (throttle < 0.08 && this.speedMs > 1.2) {
       const coast = 1 - throttle / 0.08;
       t -= this.def.engineBrake * coast * sign(this.drivenWheelOmega() || 1);
@@ -704,10 +859,11 @@ export class Vehicle {
     const vLat = dot3(pointVel, wheelRight);
 
     const surf = SURFACES[w.surface];
-    const muPeak = surfaceMu(w.surface, d.peakMu);
-    const loadRatio = w.load / Math.max(1, (d.mass * G) / 4);
+    const muPeak = surfaceMu(w.surface, d.peakMu) * this.gripFactor();
+    const loadRatio = w.load / Math.max(1, (this.massKg * G) / 4);
     const mu = Math.max(0.05, muPeak * (1 - d.loadSensitivity * (loadRatio - 1)));
     const D = mu * w.load;
+    const rollingScale = this.features.weather ? weatherRolling(this.track) : 1;
 
     if (this.assists.abs && this.brake > 0.15 && this.speedMs > 2.5) {
       if (w.slipRatio < -0.16) {
@@ -753,7 +909,7 @@ export class Vehicle {
         fx = mag * (sx / slipMag);
         fy = -mag * (sy / slipMag);
       }
-      const rolling = d.rollingResistance * surf.rolling * w.load * (vLong === 0 ? 0 : sign(vLong));
+      const rolling = d.rollingResistance * surf.rolling * rollingScale * w.load * (vLong === 0 ? 0 : sign(vLong));
       fx -= rolling;
 
       const low = 1 - saturate((Math.abs(vLong) - 0.4) / 4.2);
@@ -835,7 +991,7 @@ export class Vehicle {
     if (speed < 0.4) return;
     const d = this.def;
     const q = 0.5 * AIR_DENSITY * speed * speed;
-    const dragMag = q * d.cd * d.frontalArea;
+    const dragMag = q * d.cd * d.frontalArea * (this.features.drafting ? draftDragScale(this.draft) : 1);
     const drag = scale3(vec3(), this.velocity, -dragMag / speed);
     add3(force, force, drag);
 
@@ -975,6 +1131,7 @@ export class Vehicle {
         this.position.z += c.normal.z * (c.depth + 0.01);
         const vn = dot3(this.velocity, c.normal);
         if (vn < 0) {
+          this.applyImpact(-vn);
           const restitution = 0.08;
           const impulse = -(1 + restitution) * vn;
           addScaled3(this.velocity, this.velocity, c.normal, impulse);
