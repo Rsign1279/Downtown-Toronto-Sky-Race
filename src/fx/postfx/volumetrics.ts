@@ -35,19 +35,33 @@ float sampleShadow(vec3 world) {
   vec4 coord = uShadowMatrix * vec4(world, 1.0);
   vec3 uv = coord.xyz / max(coord.w, 1e-5);
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || uv.z < 0.0 || uv.z > 1.0) return 1.0;
-  float depth = texture2D(tShadow, uv.xy).r;
-  float bias = 0.0025;
-  return step(uv.z - bias, depth);
+  float bias = 0.0018;
+  float lit = 0.0;
+  vec2 texel = vec2(1.0 / 1024.0);
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      float depth = texture2D(tShadow, uv.xy + vec2(float(x), float(y)) * texel).r;
+      lit += step(uv.z - bias, depth);
+    }
+  }
+  return lit / 9.0;
+}
+
+float phaseHG(float cosTheta, float g) {
+  float g2 = g * g;
+  float denom = pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-3), 1.5);
+  return (1.0 - g2) / (12.5663706 * denom);
 }
 
 float coneLight(vec3 p, int i) {
   vec3 toP = p - uConePos[i];
   float dist = length(toP);
-  if (dist > uConeRange[i] || dist < 0.05) return 0.0;
+  if (dist > uConeRange[i] || dist < 0.35) return 0.0;
   vec3 dir = toP / dist;
-  float spot = smoothstep(cos(uConeAngle[i]), cos(uConeAngle[i] * 0.45), dot(dir, uConeDir[i]));
-  float atten = 1.0 / (1.0 + dist * dist * 0.035);
-  return spot * atten;
+  float spot = smoothstep(cos(uConeAngle[i]), cos(uConeAngle[i] * 0.38), dot(dir, uConeDir[i]));
+  float atten = 1.0 / (1.0 + dist * dist * 0.028);
+  float nearFade = smoothstep(0.6, 3.2, dist);
+  return spot * atten * nearFade;
 }
 
 void main() {
@@ -60,17 +74,19 @@ void main() {
   float stepLen = maxDist / float(steps);
   vec3 accum = vec3(0.0);
   float transmit = 1.0;
-  float dither = fract(sin(dot(vUv, vec2(12.9898, 78.233))) * 43758.5453);
+  float dither = fract(52.9829189 * fract(dot(vUv * vec2(1280.0, 720.0), vec2(0.06711056, 0.00583715))));
+  float cosSun = dot(rayWorld, uSunDir);
+  float phase = phaseHG(cosSun, 0.62);
   for (int i = 0; i < 32; i++) {
     if (i >= steps) break;
     float t = (float(i) + dither) * stepLen;
     vec3 p = uCameraPos + rayWorld * t;
     float height = max(p.y, 0.0);
-    float density = uFog * exp(-height * 0.035);
-    density += uAerial * 0.004 * (1.0 - exp(-t * 0.004));
+    float density = uFog * exp(-height * 0.028);
+    density += uAerial * 0.0065 * (1.0 - exp(-t * 0.0032));
     float shadow = sampleShadow(p);
-    float sun = pow(max(dot(rayWorld, uSunDir), 0.0), 6.0);
-    vec3 light = uFogColor * 0.35 + uSunColor * (uShafts * shadow * (0.25 + sun));
+    float shaft = uShafts * mix(0.18, 1.0, shadow) * (0.35 + phase * 2.4);
+    vec3 light = uFogColor * 0.42 + uSunColor * shaft;
     for (int c = 0; c < 8; c++) {
       if (c >= uConeCount) break;
       light += uConeColor[c] * coneLight(p, c) * uCones;
@@ -78,9 +94,10 @@ void main() {
     float absorb = density * stepLen;
     accum += transmit * light * absorb;
     transmit *= exp(-absorb);
-    if (transmit < 0.04) break;
+    if (transmit < 0.05) break;
   }
-  float fogAmt = clamp(1.0 - transmit, 0.0, 0.46);
+  float fogAmt = clamp(1.0 - transmit, 0.0, 0.38);
+  if (fogAmt != fogAmt) fogAmt = 0.0;
   gl_FragColor = vec4(accum, fogAmt);
 }
 `;
@@ -91,10 +108,16 @@ uniform sampler2D tVolume;
 uniform sampler2D tDepth;
 uniform sampler2D tLowDepth;
 uniform vec2 uLowTexel;
+uniform vec2 uSunUv;
+uniform float uScreenShafts;
 uniform float uNear;
 uniform float uFar;
 varying vec2 vUv;
 ${DEPTH_HELPERS}
+
+vec3 shaftTint() {
+  return vec3(1.0, 0.92, 0.78);
+}
 
 void main() {
   vec3 scene = texture2D(tColor, vUv).rgb;
@@ -104,15 +127,29 @@ void main() {
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
       vec2 uv = vUv + vec2(float(x), float(y)) * uLowTexel;
-      float lowDepth = linearDepth(texture2D(tLowDepth, uv).r, uNear, uFar);
-      float w = exp(-abs(lowDepth - depth) * 0.12);
+      float lowDepth = linearDepth(texture2D(tDepth, uv).r, uNear, uFar);
+      float w = exp(-abs(lowDepth - depth) * 0.18);
       w *= (x == 0 && y == 0) ? 2.0 : 1.0;
       accum += texture2D(tVolume, uv) * w;
       wSum += w;
     }
   }
   vec4 volume = accum / max(wSum, 1e-4);
-  vec3 color = scene * (1.0 - volume.a * 0.72) + volume.rgb;
+  vec3 color = scene * (1.0 - volume.a * 0.46) + volume.rgb * 0.7;
+  if (uScreenShafts > 0.01 && uSunUv.x > -0.2 && uSunUv.x < 1.2) {
+    vec2 delta = (uSunUv - vUv) * 0.085;
+    float shaft = 0.0;
+    vec2 uv = vUv;
+    float decay = 1.0;
+    for (int i = 0; i < 8; i++) {
+      uv += delta;
+      float d = linearDepth(texture2D(tDepth, clamp(uv, vec2(0.001), vec2(0.999))).r, uNear, uFar);
+      float open = smoothstep(40.0, 180.0, d);
+      shaft += open * decay;
+      decay *= 0.86;
+    }
+    color += shaftTint() * shaft * uScreenShafts * 0.035;
+  }
   gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -194,6 +231,8 @@ export class VolumePass {
       tDepth: { value: null },
       tLowDepth: { value: null },
       uLowTexel: { value: new THREE.Vector2() },
+      uSunUv: { value: new THREE.Vector2(-1, -1) },
+      uScreenShafts: { value: 0 },
       uNear: { value: 0.1 },
       uFar: { value: 4200 },
     });
@@ -284,6 +323,12 @@ export class VolumePass {
     this.upsampleMat.uniforms.uLowTexel!.value.set(1 / this.volume.width, 1 / this.volume.height);
     this.upsampleMat.uniforms.uNear!.value = camera.near;
     this.upsampleMat.uniforms.uFar!.value = camera.far;
+    const sunWorld = new THREE.Vector3();
+    sun.getWorldPosition(sunWorld);
+    const sunNdc = sunWorld.project(camera);
+    this.upsampleMat.uniforms.uSunUv!.value.set(sunNdc.x * 0.5 + 0.5, sunNdc.y * 0.5 + 0.5);
+    const screen = this.time === "night" ? 0 : this.time === "dusk" ? 0.45 : 0.22;
+    this.upsampleMat.uniforms.uScreenShafts!.value = sunNdc.z < 1 ? screen : 0;
     this.blit.draw(renderer, this.upsampleMat, output);
     this.lastMs = performance.now() - t0;
   }

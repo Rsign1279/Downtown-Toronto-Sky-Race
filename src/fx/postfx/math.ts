@@ -318,15 +318,15 @@ export function volumeTune(time: TimeOfDay, weather: Weather, wetness: number): 
   const rainBoost = weather === "rain" ? 1.45 + wetness * 0.4 : 1;
   const snowBoost = weather === "snow" ? 1.25 : 1;
   if (time === "night") {
-    return { fog: 0.007 * rainBoost * snowBoost, shafts: 0.05, cones: 0.42 * rainBoost, aerial: 0.28 };
+    return { fog: 0.006 * rainBoost * snowBoost, shafts: 0.04, cones: 0.28 * rainBoost, aerial: 0.34 };
   }
   if (time === "dusk") {
-    return { fog: 0.004 * rainBoost, shafts: 0.16, cones: 0.18 * rainBoost, aerial: 0.26 };
+    return { fog: 0.005 * rainBoost, shafts: 0.42, cones: 0.14 * rainBoost, aerial: 0.38 };
   }
   if (weather !== "dry") {
-    return { fog: 0.008 * rainBoost * snowBoost, shafts: 0.12, cones: 0.1, aerial: 0.42 };
+    return { fog: 0.009 * rainBoost * snowBoost, shafts: 0.16, cones: 0.08, aerial: 0.5 };
   }
-  return { fog: 0.0016, shafts: 0.18, cones: 0.02, aerial: 0.16 };
+  return { fog: 0.0016, shafts: 0.28, cones: 0.02, aerial: 0.16 };
 }
 
 export function dofTune(quality: Quality, driving: boolean, cinematic: boolean): { fStop: number; focal: number } {

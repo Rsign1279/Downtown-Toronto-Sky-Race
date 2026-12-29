@@ -10,6 +10,7 @@ import {
   circleOfConfusion,
   gradeFor,
   heightFogDensity,
+  volumeTune,
   identityLutIndex,
   luminance,
   sampleLut,
@@ -75,6 +76,9 @@ describe("postfx math", () => {
 
   it("drops height fog with altitude and retunes bloom by time of day", () => {
     expect(heightFogDensity(0, 0.03, 0.04)).toBeGreaterThan(heightFogDensity(40, 0.03, 0.04));
+    expect(volumeTune("dusk", "dry", 0).shafts).toBeGreaterThan(volumeTune("night", "dry", 0).shafts);
+    expect(volumeTune("night", "rain", 0.4).cones).toBeGreaterThan(volumeTune("night", "dry", 0).cones);
+    expect(volumeTune("day", "dry", 0).aerial).toBeGreaterThan(0.12);
     expect(bloomTune("night", "rain").intensity).toBeGreaterThan(bloomTune("day", "dry").intensity);
     expect(bloomTune("night", "dry").threshold).toBeLessThan(bloomTune("day", "dry").threshold);
     expect(bloomTune("night", "dry").intensity).toBeLessThan(0.8);
