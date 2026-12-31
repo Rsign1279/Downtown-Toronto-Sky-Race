@@ -1,5 +1,5 @@
 import { applyMaterials, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
-import { bevelBox } from "./bevel";
+import { bevelBox, CAMERA_BEVEL_STEP } from "./bevel";
 import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
 import { sssGate } from "./sss";
 import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
@@ -35,6 +35,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
   let time = 0;
   let meshCount = 0;
   let panel: HTMLElement | null = null;
+  const lastBevelCamera = new ctx.THREE.Vector3(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+  const cameraWorld = new ctx.THREE.Vector3();
   const anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
 
   const features = () => ({
@@ -64,6 +66,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
     }
     lastStats = applyMaterials(ctx.scene, quality, ctx.camera, features());
     meshCount = countMeshes();
+    ctx.camera.getWorldPosition(lastBevelCamera);
   };
 
   apply();
@@ -90,7 +93,9 @@ export function createModule(ctx: FxContext): MaterialsModule {
       const foliage = ctx.scene.getObjectByName("fx-foliage") as { instanceMatrix?: { array: ArrayLike<number> } } | undefined;
       const matrix = foliage?.instanceMatrix?.array;
       const foliageFar = Boolean(matrix) && Math.hypot((matrix?.[12] ?? 0) - ctx.camera.position.x, (matrix?.[14] ?? 0) - ctx.camera.position.z) > 180;
-      if (countMeshes() !== meshCount || foliageFar) apply();
+      ctx.camera.getWorldPosition(cameraWorld);
+      const cameraMoved = cameraWorld.distanceTo(lastBevelCamera) > CAMERA_BEVEL_STEP;
+      if (countMeshes() !== meshCount || foliageFar || (toggles.bevels && quality !== "low" && cameraMoved)) apply();
       time += dt;
       wetness = state.wetness;
       snow = state.weather === "snow" ? Math.max(state.wetness * 0.35, 0.45) : 0;

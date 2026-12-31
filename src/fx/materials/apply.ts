@@ -1,5 +1,16 @@
 import * as THREE from "three";
-import { bevelBox, bevelSegments, boxSizeOf, shouldBevelMesh } from "./bevel";
+import {
+  bevelBox,
+  bevelSegments,
+  boxSizeOf,
+  canBevelDimensions,
+  disposeOwnedBevelGeometries,
+  isRibbonMesh,
+  meshDistanceToCamera,
+  ownBevelGeometry,
+  rebuildNearbyRibbon,
+  shouldBevelMesh,
+} from "./bevel";
 import { inferCarPart, inferSurface } from "./infer";
 import { getMaterial } from "./library";
 import { getSurfaceMaps, tileMeters } from "./textures";
@@ -149,6 +160,16 @@ export function applyMaterials(
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
+    const backup = backups.get(mesh);
+    if (!backup) return;
+    mesh.material = backup.material;
+    mesh.geometry = backup.geometry;
+  });
+  disposeOwnedBevelGeometries();
+
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
     if (!mesh.geometry) return;
     if (!backups.has(mesh)) backups.set(mesh, { material: mesh.material, geometry: mesh.geometry });
     const backup = backups.get(mesh);
@@ -214,18 +235,26 @@ export function applyMaterials(
       }
     }
 
-    if (features.bevels && shouldBevelMesh(mesh, cameraPos, quality) && mesh.geometry.type === "BoxGeometry") {
+    const ribbon = isRibbonMesh(mesh);
+    if (features.bevels && ribbon && quality !== "low") {
+      const source = backups.get(mesh)?.geometry ?? mesh.geometry;
+      mesh.updateWorldMatrix(true, false);
+      const cameraLocal = cameraPos.clone();
+      mesh.worldToLocal(cameraLocal);
+      const rebuilt = rebuildNearbyRibbon(source, cameraLocal, quality, ribbon);
+      if (rebuilt) {
+        mesh.geometry = ownBevelGeometry(rebuilt.geometry);
+        stats.beveled += rebuilt.rebuilt;
+      }
+    } else if (features.bevels && shouldBevelMesh(mesh, cameraPos, quality)) {
       const size = boxSizeOf(mesh.geometry);
-      if (size) {
-        const radius = Math.min(size.w, size.h, size.d) * 0.08;
-        const segments = bevelSegments(quality, mesh.getWorldPosition(new THREE.Vector3()).distanceTo(cameraPos));
-        mesh.userData.bevelSource = mesh.geometry;
-        mesh.geometry = bevelBox(size.w, size.h, size.d, Math.max(0.012, radius), segments);
+      if (size && canBevelDimensions(size.w, size.h, size.d)) {
+        const minDim = Math.min(size.w, size.h, size.d);
+        const radius = Math.max(0.008, minDim * 0.08);
+        const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
+        mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
         stats.beveled += 1;
       }
-    } else if (!features.bevels) {
-      const backup = backups.get(mesh);
-      if (backup) mesh.geometry = backup.geometry;
     }
   });
 
@@ -275,4 +304,5 @@ export function restoreScene(root: THREE.Object3D): void {
     mesh.material = backup.material;
     mesh.geometry = backup.geometry;
   });
+  disposeOwnedBevelGeometries();
 }

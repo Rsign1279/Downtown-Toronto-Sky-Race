@@ -21,7 +21,7 @@ Wetness and snow are shader layers on the upgraded materials. They darken and sm
 1. PBR materials. Procedural canvas maps, sRGB albedo, linear normal and roughness maps, anisotropic filtering, world-scale detail sampling, distance fade, and calibrated ranges for asphalt, concrete, brick, stone, metal, rubber, road paint, grass, snow, clear-coat car paint, carbon fiber, glass, and interior trim. The apply pass rescans the scene so meshes added later are upgraded.
 2. Surface imperfections. World-space cracks, patches, oil, worn paint, racing-line rubber, facade streaks, and edge wear. No extra coplanar decals, so there is no z-fighting. Car dirt builds during a race and resets in the menu.
 3. Subsurface scattering. Backlit transmission for foliage, snow, skin, fabric, and plastic cones. Transmission falls with thickness and is multiplied by the sun shadow term.
-4. Beveled geometry. `bevelBox` keeps the original outer size. Nearby cars and box props get weighted-normal bevels. Segment count drops with distance and quality. Collision stays in the simulation.
+4. Beveled geometry. `bevelBox` keeps the original outer size and clamps radius on thin parts. Nearby cars, small props, and traffic signal heads get weighted-normal bevels. Nearby curb and barrier ribbons are rebuilt as beveled solids with real thickness, while far quads stay as the original faces. The camera rechecks nearby bevels after moving about 6 m. Collision stays in the simulation.
 
 ## Toggles
 
@@ -42,7 +42,7 @@ Settings live in a self-contained panel and persist under `toronto-fx-materials`
 
 - Facade window patterns stay with the skyline stream.
 - Water shading stays with the lighting stream.
-- Merged curb and barrier ribbons are not rebuilt as beveled solids; nearby box props and car panels are.
+- Nearby curb and circuit barrier ribbons are rebuilt as beveled solids. Far ribbons stay as the original vertical faces.
 - Live car paint now uses the clear-coat library material while copying the original paint color each frame.
 - Node unit tests cannot rasterize canvas maps, so map generation is covered in the browser.
 - Reflections, sky, and water shading belong to the lighting and postfx streams, so wet streets darken without full mirror reflections.
