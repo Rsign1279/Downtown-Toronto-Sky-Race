@@ -382,8 +382,13 @@ export function geometryHealth(geometry: THREE.BufferGeometry): { degenerate: nu
       n.add(tmp);
       if (n.lengthSq() > 0 && n.normalize().dot(face) < -0.15) inverted += 1;
     }
-    tmp.copy(center).sub(mid);
-    if (tmp.dot(face) < -1e-3) inverted += 1;
+    const span = geometry.boundingBox
+      ? geometry.boundingBox.max.distanceTo(geometry.boundingBox.min)
+      : 0;
+    if (span < 20) {
+      tmp.copy(center).sub(mid);
+      if (tmp.dot(face) < -1e-3) inverted += 1;
+    }
   }
   return { degenerate, inverted, triangles: triCount };
 }

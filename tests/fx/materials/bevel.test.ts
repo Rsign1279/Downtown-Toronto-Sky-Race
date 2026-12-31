@@ -155,6 +155,9 @@ describe("beveled geometry", () => {
     const curbHealth = geometryHealth(bevelCurbSegment(4, 0.12, 2));
     expect(curbHealth.degenerate).toBe(0);
     expect(curbHealth.inverted).toBe(0);
+    const rebuiltHealth = geometryHealth(curb!.geometry);
+    expect(rebuiltHealth.degenerate).toBe(0);
+    expect(rebuiltHealth.inverted).toBe(0);
 
     const barrier = rebuildNearbyRibbon(barrierQuadGeometry(), camera, "high", "barrier");
     expect(barrier).not.toBeNull();

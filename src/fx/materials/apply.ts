@@ -250,7 +250,7 @@ export function applyMaterials(
       const size = boxSizeOf(mesh.geometry);
       if (size && canBevelDimensions(size.w, size.h, size.d)) {
         const minDim = Math.min(size.w, size.h, size.d);
-        const radius = Math.max(0.008, minDim * 0.08);
+        const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.14 : 0.08));
         const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
         mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
         stats.beveled += 1;
