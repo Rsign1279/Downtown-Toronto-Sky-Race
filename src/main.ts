@@ -759,8 +759,8 @@ function drawFrame(now: number): void {
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
-    lighting?.update(dt, lightingState());
     skyline?.update(dt, skylineState(true));
+    lighting?.update(dt, lightingState());
     postfx?.update(dt, currentFxState());
     presentScene();
     requestAnimationFrame(frame);
@@ -776,8 +776,9 @@ function drawFrame(now: number): void {
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
   dressing?.update(dt, dressingState());
-  lighting?.update(dt, lightingState());
+  // Viewpoints and flyover move the camera, so shadows and sky are fitted afterwards.
   skyline?.update(dt, skylineState(false));
+  lighting?.update(dt, lightingState());
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
@@ -865,8 +866,8 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
-    lighting?.update(1 / 60, lightingState());
     skyline?.update(1 / 60, skylineState(!session));
+    lighting?.update(1 / 60, lightingState());
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
     presentScene();
   },

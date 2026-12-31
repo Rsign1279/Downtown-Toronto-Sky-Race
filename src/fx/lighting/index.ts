@@ -111,14 +111,15 @@ export function createModule(ctx: LightingContext): LightingModule {
       }
     },
     preRender() {
-      for (const feature of LIGHTING_FEATURES) {
-        if (!toggles[feature.id]) continue;
-        for (const runtime of runtimes[feature.id]) runtime.preRender?.(lastState);
-      }
       // Ambient balance belongs to the scene, not to the shadow toggle.
+      // It is set before the mirror pass so reflections match the main view.
       if (!lastState.inMenu && lastState.timeOfDay === "day" && lastState.weather === "dry") {
         ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.26);
         ctx.scene.environmentIntensity = Math.min(ctx.scene.environmentIntensity, 0.16);
+      }
+      for (const feature of LIGHTING_FEATURES) {
+        if (!toggles[feature.id]) continue;
+        for (const runtime of runtimes[feature.id]) runtime.preRender?.(lastState);
       }
     },
     resize(w, h) {

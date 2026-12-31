@@ -236,14 +236,18 @@ function patchMaterial(material: THREE.Material, uniforms: Record<string, THREE.
   material.needsUpdate = true;
 }
 
+// Shared by every runtime, because cached landmark materials outlive a scene rebuild.
+const giUniforms = {
+  giSkyVis: { value: 1 },
+  giBounce: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
+  giEnabled: { value: 1 },
+};
+
 export function createGi(ctx: LightingContext): FeatureRuntime {
   let enabled = true;
   let quality: LightingQuality = ctx.quality;
-  const uniforms = {
-    giSkyVis: { value: 1 },
-    giBounce: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
-    giEnabled: { value: 1 },
-  };
+  const uniforms = giUniforms;
+  uniforms.giEnabled.value = 1;
   let lastKey = "";
   getHeightfield();
 
@@ -268,6 +272,7 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
     },
     update(_dt, state) {
       if (!enabled) return;
+      uniforms.giEnabled.value = 1;
       apply();
       const p = ctx.camera.position;
       const vis = skyVisibilityAt(p.x, Math.max(1.2, p.y * 0.15), p.z);

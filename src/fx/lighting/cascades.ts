@@ -12,6 +12,24 @@ interface CascadeMaterialState {
 
 const materialState = new WeakMap<THREE.Material, CascadeMaterialState>();
 
+// Three reuses a cached program without compiling again, so every material reads these shared
+// objects instead of values captured by whichever cascade set compiled it last.
+const cascadeUniforms = {
+  CSM_cascades: { value: [] as THREE.Vector2[] },
+  cameraNear: { value: 0.1 },
+  shadowFar: { value: 1 },
+};
+
+export function syncCascadeUniforms(csm: CSM): void {
+  const breaks = cascadeUniforms.CSM_cascades.value;
+  while (breaks.length < csm.breaks.length) breaks.push(new THREE.Vector2());
+  breaks.length = csm.breaks.length;
+  breaks.forEach((entry, i) => entry.set(csm.breaks[i - 1] ?? 0, csm.breaks[i]!));
+  const camera = csm.camera as THREE.PerspectiveCamera;
+  cascadeUniforms.cameraNear.value = camera.near;
+  cascadeUniforms.shadowFar.value = Math.min(camera.far, csm.maxFar);
+}
+
 let injectedLightsFragment = "";
 let injectedLightsPars = "";
 
@@ -90,6 +108,7 @@ export function setupCascadeMaterial(csm: CSM, material: THREE.Material): void {
     material.onBeforeCompile = (shader, renderer) => {
       previousCompile?.call(material, shader, renderer);
       created.csmCompile?.call(material, shader, renderer);
+      Object.assign(shader.uniforms, cascadeUniforms);
     };
     material.customProgramCacheKey = () => (created.csmCompile ? `${previousKey()}|toronto-csm|fade` : previousKey());
     materialState.set(material, created);
@@ -112,6 +131,7 @@ export function releaseCascadeMaterial(material: THREE.Material): void {
 }
 
 export function setupSceneCascadeMaterials(csm: CSM, root: THREE.Object3D): void {
+  syncCascadeUniforms(csm);
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
