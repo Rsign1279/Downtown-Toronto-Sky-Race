@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { buildFixture, triangleCount, type Lod } from "./fixtures";
 import { haloGeometry, haloMaterial, poolGeometry, poolMaterial } from "./glow";
 import { LAMP_TYPES, lampPlan, type LampSpot, type LampType, type PointObstacle } from "./placement";
+import { pinMaterial, Veils } from "./handover";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
 export type { FxContext, FxModule, FxState, Quality } from "./types";
@@ -84,21 +85,23 @@ const CHUNK = 110;
 /** Fixtures this close stay loaded in every direction, so shadows and pools behind the camera hold. */
 const KEEP_NEAR = 48;
 const ANCHOR_RANGE = 150;
+/** A light with no fixture of its own may move this far to find one. */
+const LIGHT_REACH = 22;
 const REFILL_DISTANCE = 6;
 const REFILL_COS = Math.cos((10 * Math.PI) / 180);
 const VIEW_MARGIN = (17 * Math.PI) / 180;
 
 const LIGHT_COLOR: Record<LampType, number> = { led: 0xffeedb, cobra: 0xffbd72, heritage: 0xffd096 };
 const LENS_COLOR: Record<LampType, number> = { led: 0xe3e7e8, cobra: 0xcfd0c9, heritage: 0xe9e1cd };
-const LENS_GAIN: Record<LampType, number> = { led: 1.15, cobra: 1.1, heritage: 0.95 };
+const LENS_GAIN: Record<LampType, number> = { led: 0.85, cobra: 1.1, heritage: 0.95 };
 /** Pool half length along the street, half width across it, and strength. */
 const POOL: Record<LampType, { along: number; across: number; strength: number }> = {
-  led: { along: 17, across: 10.5, strength: 0.105 },
-  cobra: { along: 15.5, across: 10, strength: 0.15 },
-  heritage: { along: 9.5, across: 9.5, strength: 0.15 },
+  led: { along: 17, across: 10.5, strength: 0.2 },
+  cobra: { along: 15.5, across: 10, strength: 0.26 },
+  heritage: { along: 9.5, across: 9.5, strength: 0.27 },
 };
 const HALO: Record<LampType, { radius: number; strength: number; cutoff: number }> = {
-  led: { radius: 1.5, strength: 0.85, cutoff: 1 },
+  led: { radius: 1.3, strength: 0.6, cutoff: 1 },
   cobra: { radius: 1.6, strength: 0.85, cutoff: 0.9 },
   heritage: { radius: 1.25, strength: 0.6, cutoff: 0 },
 };
@@ -109,6 +112,7 @@ const POINT_LIGHT: Record<LampType, { gain: number; range: number; drop: number 
   heritage: { gain: 0.19, range: 30, drop: 0 },
 };
 const POOL_Y = 0.06;
+const DRESSING_ROOT = "fx-dressing";
 const DRESSING_GROUPS = ["dressing-streetlights", "dressing-lamps"];
 
 function loadToggles(): StreetlampToggles {
@@ -148,6 +152,22 @@ interface Chunk {
   items: number[];
 }
 
+/** The point light hangs right under its own head, so it would burn the lens, the arm and the top of the post out to white. */
+const OWN_LAMP_KNEE = /* glsl */ `#include <aomap_fragment>
+  {
+    vec3 hot = reflectedLight.directDiffuse + reflectedLight.directSpecular;
+    float knee = 1.0 / (1.0 + 2.4 * max(0.0, max(hot.r, max(hot.g, hot.b)) - 0.4));
+    reflectedLight.directDiffuse *= knee;
+    reflectedLight.directSpecular *= knee;
+  }`;
+
+function shieldFromOwnLamp(material: THREE.MeshStandardMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace("#include <aomap_fragment>", OWN_LAMP_KNEE);
+  };
+  material.customProgramCacheKey = () => "fx-streetlamps-metal";
+}
+
 /** Adds the vertex colour as a brightness map for the glow, so globes and panels do not read as flat stickers. */
 function lensMaterial(type: LampType): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
@@ -158,14 +178,31 @@ function lensMaterial(type: LampType): THREE.MeshStandardMaterial {
     vertexColors: true,
   });
   material.name = `fx-streetlamps-lens-${type}`;
+  // Tells the post-processing pass to treat the lens as a street lamp, so it blooms like one.
+  material.userData.surface = "emissive";
+  material.userData.postfxKind = "lamp";
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <emissivemap_fragment>",
       "#include <emissivemap_fragment>\n  totalEmissiveRadiance *= vColor.rgb;",
-    );
+    ).replace("#include <aomap_fragment>", OWN_LAMP_KNEE);
   };
   material.customProgramCacheKey = () => "fx-streetlamps-lens";
   return material;
+}
+
+/**
+ * Street glow the atmosphere asked for. The materials module draws a copy of the lamp material and post-processing
+ * multiplies whatever is drawn, so this reads the original and undoes that boost. In the menu the atmosphere writes
+ * only once, which leaves the boosted value in place for every later frame.
+ */
+export function streetGlow(lamps: THREE.Mesh): number {
+  const material = (lamps.userData.fxOriginalMaterial ?? lamps.material) as THREE.MeshStandardMaterial;
+  const { postfxApplied, postfxBase } = material.userData as { postfxApplied?: number; postfxBase?: number };
+  const shown = material.emissiveIntensity;
+  const boosted = typeof postfxApplied === "number" && typeof postfxBase === "number" && Math.abs(postfxApplied - shown) < 1e-4;
+  const value = boosted ? postfxBase : shown;
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
 
 function trafficPoles(city: THREE.Object3D): PointObstacle[] {
@@ -259,10 +296,12 @@ export function createModule(ctx: FxContext): StreetlampsModule {
   }
   const chunks = [...chunkMap.values()];
 
-  const steel = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.5, metalness: 0.3 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.78, metalness: 0 });
   steel.name = "fx-streetlamps-steel";
   const iron = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.36, metalness: 0.25 });
   iron.name = "fx-streetlamps-iron";
+  shieldFromOwnLamp(steel);
+  shieldFromOwnLamp(iron);
   const lenses = { led: lensMaterial("led"), cobra: lensMaterial("cobra"), heritage: lensMaterial("heritage") };
   const poolLook = poolMaterial();
   const haloLook = haloMaterial();
@@ -282,6 +321,9 @@ export function createModule(ctx: FxContext): StreetlampsModule {
     mesh.matrixAutoUpdate = false;
     mesh.userData.surface = surface;
     mesh.userData.kind = "prop";
+    // The lighting pass turns shadows on for every prop unless it is marked distant. Glow cards must never cast.
+    mesh.userData.distant = true;
+    pinMaterial(mesh);
     root.add(mesh);
     return mesh;
   };
@@ -326,40 +368,49 @@ export function createModule(ctx: FxContext): StreetlampsModule {
   const swapBase = (on: boolean): void => {
     if (!baseLamps || !baseMatrix || spots.length === 0 || on === swapped) return;
     swapped = on;
-    baseLamps.visible = !on;
-    if (basePoles) basePoles.visible = !on;
+    if (on) baseLamps.userData.lampCores = false;
+    else delete baseLamps.userData.lampCores;
     baseLamps.instanceMatrix = on ? anchors : baseMatrix;
     baseLamps.count = on ? anchorCount : baseCount;
     baseLamps.boundingSphere = null;
     baseLamps.boundingBox = null;
   };
 
-  // The dressing stream draws its own simple street lights. Ours replace them while they are on.
-  const doubled: Array<{ name: string; object: THREE.Object3D | null; hidden: boolean }> = DRESSING_GROUPS.map((name) => ({ name, object: null, hidden: false }));
-  let searchIn = 0;
+  // The base globes and the dressing stream's lights both stand where ours do. Veiled objects are skipped by every
+  // camera, and whatever the dressing toggles write meanwhile takes effect when the veil lifts.
+  const veils = new Veils();
+  let dressingRoot: THREE.Object3D | null = null;
   const hideDoubles = (): void => {
-    const search = searchIn-- <= 0;
-    if (search) searchIn = 90;
-    for (const entry of doubled) {
-      if (search && !entry.object?.parent) entry.object = ctx.scene.getObjectByName(entry.name) ?? null;
-      if (entry.object?.visible) {
-        entry.object.visible = false;
-        entry.hidden = true;
-      }
-    }
-  };
-  const showDoubles = (): void => {
-    for (const entry of doubled) {
-      if (entry.object && entry.hidden) entry.object.visible = true;
-      entry.hidden = false;
-      entry.object = null;
-    }
-    searchIn = 0;
+    veils.hide(baseLamps);
+    veils.hide(basePoles);
+    if (dressingRoot?.parent !== ctx.scene) dressingRoot = ctx.scene.children.find((child) => child.name === DRESSING_ROOT) ?? null;
+    // Dressing swaps these groups for new ones when its scanned props arrive, so look at the current children each frame.
+    for (const child of (dressingRoot ?? ctx.scene).children) if (DRESSING_GROUPS.includes(child.name)) veils.hide(child);
+    veils.prune();
   };
 
-  const lightState = new WeakMap<THREE.PointLight, { color: number; range: number; written: number }>();
+  const lightState = new WeakMap<THREE.PointLight, { color: number; range: number; written: number; raw: number; home: THREE.Vector3 }>();
   let lightGroup: THREE.Object3D | null = null;
+  const takenAnchors = new Set<number>();
+  /**
+   * The fixture a light belongs to. The atmosphere parks lights it has no lamp for in a ring around the car, and the
+   * menu places them before our heads exist, so a light with no fixture moves to the nearest free one.
+   */
+  const spotFor = (light: THREE.PointLight): LampSpot | null => {
+    let best = -1;
+    let bestD = LIGHT_REACH;
+    for (let i = 0; i < anchorCount; i++) {
+      if (takenAnchors.has(i)) continue;
+      const spot = spots[anchorSpots[i]!]!;
+      const d = Math.hypot(spot.headX - light.position.x, spot.headZ - light.position.z);
+      if (d < bestD) [best, bestD] = [i, d];
+    }
+    if (best < 0) return null;
+    takenAnchors.add(best);
+    return spots[anchorSpots[best]!]!;
+  };
   const liftLights = (): void => {
+    takenAnchors.clear();
     if (!lightGroup?.parent) lightGroup = ctx.scene.getObjectByName("local-streetlights") ?? null;
     if (!lightGroup) return;
     for (const child of lightGroup.children) {
@@ -367,28 +418,28 @@ export function createModule(ctx: FxContext): StreetlampsModule {
       if (!light.isPointLight) continue;
       let state = lightState.get(light);
       if (!state) {
-        state = { color: light.color.getHex(), range: light.distance, written: NaN };
+        state = { color: light.color.getHex(), range: light.distance, written: NaN, raw: 0, home: new THREE.Vector3() };
         lightState.set(light, state);
       }
-      let spot: LampSpot | null = null;
-      for (let i = 0; i < anchorCount; i++) {
-        const candidate = spots[anchorSpots[i]!]!;
-        if (Math.abs(candidate.headX - light.position.x) < 0.05 && Math.abs(candidate.headZ - light.position.z) < 0.05) {
-          spot = candidate;
-          break;
-        }
+      const fresh = light.intensity !== state.written;
+      if (fresh) {
+        state.home.copy(light.position);
+        state.raw = light.intensity;
       }
+      const spot = spotFor(light);
       if (!spot) {
         light.color.setHex(state.color);
         light.distance = state.range;
         continue;
       }
+      light.position.x = spot.headX;
+      light.position.z = spot.headZ;
       const tune = POINT_LIGHT[spot.type];
       light.position.y = spot.headY - tune.drop;
       light.color.setHex(LIGHT_COLOR[spot.type]);
       light.distance = tune.range;
       // The atmosphere writes a fresh value each frame. Skip lights still holding ours so gains never stack.
-      if (light.intensity !== state.written) {
+      if (fresh) {
         light.intensity *= tune.gain * spot.scale * spot.scale;
         state.written = light.intensity;
       }
@@ -399,6 +450,10 @@ export function createModule(ctx: FxContext): StreetlampsModule {
       const light = child as THREE.PointLight;
       const state = lightState.get(light);
       if (!state) continue;
+      if (light.intensity === state.written) {
+        light.position.copy(state.home);
+        light.intensity = state.raw;
+      }
       light.color.setHex(state.color);
       light.distance = state.range;
       lightState.delete(light);
@@ -543,6 +598,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
         if (mesh.instanceColor) upload(mesh.instanceColor, mesh.count);
       }
       set.metal.castShadow = set.lod === 0 && preset.shadows;
+      set.metal.userData.distant = !set.metal.castShadow;
     }
     for (const mesh of [pools, halos]) {
       fitSphere(mesh, mesh === pools ? 18 : 14);
@@ -570,7 +626,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
       hideDoubles();
       refill(aim());
     } else {
-      showDoubles();
+      veils.lift();
       restoreLights();
     }
   };
@@ -600,8 +656,9 @@ export function createModule(ctx: FxContext): StreetlampsModule {
       const moved = eye.distanceToSquared(lastEye);
       if (!(moved < REFILL_DISTANCE * REFILL_DISTANCE) || look.dot(lastLook) < REFILL_COS || Math.abs(spread - lastSpread) > 0.06) refill(spread);
 
-      const base = (baseLamps.material as THREE.MeshStandardMaterial).emissiveIntensity;
-      const street = Number.isFinite(base) ? Math.min(1, Math.max(0, base)) : 0;
+      // After a circuit change the atmosphere can end up writing to a copy of the lamp material that the materials
+      // module then resets, so the level it asked for is a better source than the mesh.
+      const street = Number.isFinite(state.streetGlow) ? state.streetGlow! : streetGlow(baseLamps);
       // The base keeps a faint 0.08 by day. Real fixtures are off then.
       glow = Math.max(0, Math.min(1, (street - 0.12) / 0.7));
       const wet = state.weather === "dry" ? 0 : 1;
@@ -618,7 +675,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
     dispose() {
       if (disposed) return;
       swapBase(false);
-      showDoubles();
+      veils.lift();
       restoreLights();
       disposed = true;
       root.removeFromParent();

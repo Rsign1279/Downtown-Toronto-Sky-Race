@@ -10,6 +10,8 @@ export interface FxState {
   speedKmh: number;
   inReplay: boolean;
   inMenu: boolean;
+  /** Street lighting level the atmosphere asked for this frame, 0 to 1. Read from the base lamps when missing. */
+  streetGlow?: number | undefined;
 }
 
 export interface FxContext {

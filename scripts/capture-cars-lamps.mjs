@@ -37,6 +37,22 @@ for (const time of ["day", "dusk", "night"]) {
     SHOTS.push({ name: `lamps-${tag}-street-${time}`, car: "harbor-gt", time, mode: "time-trial", circuit, orbit: orbit(180, 12, 1.7, 3.2) });
   }
 }
+// Lamp views stand near one fixture. "head", "under" and "base" are close-ups; "walk" looks along the street at eye height.
+const LAMPS = {
+  led: { type: "led", circuit: "financial-loop" },
+  cobra: { type: "cobra", circuit: "financial-loop" },
+  heritage: { type: "heritage", circuit: "old-town-loop" },
+  "front-e": { type: "heritage", circuit: "old-town-loop", street: "Front Street East", x: 600, z: 390 },
+  "king-e": { type: "heritage", circuit: "old-town-loop", street: "King Street East", x: 600, z: 550 },
+  church: { type: "heritage", circuit: "old-town-loop", street: "Church Street", x: 510, z: 480 },
+};
+for (const time of ["day", "dusk", "night"]) {
+  for (const [tag, lamp] of Object.entries(LAMPS)) {
+    for (const view of lamp.street ? ["walk"] : ["head", "under", "base", "pool", "walk"]) {
+      SHOTS.push({ name: `lampview-${tag}-${view}-${time}`, car: "harbor-gt", time, mode: "time-trial", circuit: lamp.circuit, lamp, view });
+    }
+  }
+}
 
 const browser = await chromium.launch({
   channel: "chrome",
@@ -100,6 +116,23 @@ for (const shot of SHOTS) {
     const hook = window.__RACE_TEST__;
     if (shot.camera) return hook.setCamera(shot.camera);
     const { position: p, orientation: q } = hook.getState();
+    if (shot.lamp) {
+      const { type, street, x = p.x, z = p.z } = shot.lamp;
+      const f = window.__fx.streetlamps.nearest(5000, x, z).find((l) => l.type === type && (!street || l.street === street));
+      const [fx, fz] = [Math.sin(f.yaw), Math.cos(f.yaw)];
+      // Offsets are metres along the street, then towards the road, from the foot of the pole.
+      const at = (along, out, y) => [f.x + fz * along + fx * out, y, f.z - fx * along + fz * out];
+      const tall = type !== "heritage";
+      const views = {
+        head: tall ? [at(3.2, 1.2, f.headY - 0.2), at(0, 2, f.headY)] : [at(1.5, 1, 4.1), at(0, 0, 4.05)],
+        under: tall ? [at(2.2, 4.5, f.headY - 2.4), at(0, 2.2, f.headY)] : [at(0.9, 1.2, 2.3), at(0, 0, 3.9)],
+        base: [at(1.9, -0.8, 1.25), at(0, 0, 0.55)],
+        pool: [at(-16, 5, 7), at(5, 3.5, 0)],
+        walk: [at(-15, 1.6, 1.7), at(6, 1.2, 3.4)],
+      };
+      const [eye, target] = views[shot.view];
+      return hook.lookAt(...eye, ...target);
+    }
     const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
     const o = shot.orbit;
     const a = yaw + (o.angle * Math.PI) / 180;

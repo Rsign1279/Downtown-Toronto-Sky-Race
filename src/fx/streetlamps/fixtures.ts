@@ -10,14 +10,14 @@ export interface FixtureParts {
   lens: THREE.BufferGeometry | null;
 }
 
-const STEEL = 0xa3a9ac;
-const STEEL_DARK = 0x767c80;
-const CONCRETE = 0xa9a59b;
-const HOUSING = 0x8d9498;
-const LED_HOUSING = 0x5c6266;
+const STEEL = 0xbfb6a8;
+const STEEL_DARK = 0x857d72;
+const CONCRETE = 0xb3a994;
+const HOUSING = 0xa09890;
+const LED_HOUSING = 0x6c6760;
 const BLACK = 0x15191b;
 const RUBBER = 0x22282f;
-const BOLT = 0x62676a;
+const BOLT = 0x6b665f;
 const PALE_LENS = 0xd8d6cc;
 const TAG = 0xd9b43a;
 
