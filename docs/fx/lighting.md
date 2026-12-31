@@ -43,7 +43,7 @@ Daytime sun is stronger than ambient so cars, lamps, and buildings cast readable
 
 ## Sky, atmosphere, and water pass
 
-The sky dome keeps the three.js physical sky and grades it per time and weather. Day dry sky is deeper blue, dusk warms the horizon, overcast keeps a gray cloud deck, and night stays dark without a pure black void. Lake water uses fragment ripples, a deep blue body, and fog so the far water meets the horizon. Fog near planes sit farther out so the skyline stays readable.
+The sky dome keeps the three.js physical sky and grades it per time and weather. Day dry sky is deeper blue, dusk warms the horizon, overcast keeps a gray cloud deck, and night stays dark without a pure black void. Lake water uses fragment ripples and a deep blue body. Fog near planes sit farther out so the skyline stays readable.
 
 Measured sky samples on the HUD-hidden aerial poses:
 
