@@ -1,5 +1,5 @@
 // Fixed camera captures for the visual gaps pass, with the HUD hidden.
-// node scripts/capture-visual-gaps.mjs --url http://127.0.0.1:4173 --out DIR [--only id,id] [--quality high] [--width 1280]
+// node scripts/capture-visual-gaps.mjs --url http://127.0.0.1:4173 --out DIR [--only id,id] [--quality high] [--width 1280] [--frames 5]
 // The page is told it runs on a real GPU, so stills use the full size and the same code path players get.
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -74,11 +74,21 @@ await page.addInitScript(() => {
 await page.goto(url);
 await page.waitForFunction(() => Boolean(window.__RACE_TEST__));
 let clock = 1000;
+// Returns the time of each frame. Reading a pixel back waits for the drawing to finish.
 const pump = async (count) => {
+  const times = [];
   for (let i = 0; i < count; i++) {
     clock += 400;
-    await page.evaluate((now) => window.__pump(now), clock);
+    times.push(await page.evaluate((now) => {
+      const started = performance.now();
+      window.__pump(now);
+      const gl = document.querySelector("#view").getContext("webgl2");
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      return performance.now() - started;
+    }, clock));
   }
+  return times;
 };
 await pump(1);
 await page.evaluate((value) => {
@@ -116,7 +126,7 @@ for (const shot of shots) {
       race.lookAt(x, y, z, x + fx * ahead, drop, z + fz * ahead);
     } else race.setCamera(item.camera ?? "chase");
   }, shot);
-  await pump(5);
+  const frames = (await pump(Number(args.frames ?? 5))).slice(2).sort((a, b) => a - b);
   const data = await page.evaluate(({ kind }) => {
     const canvas = document.querySelector("#view");
     const small = document.createElement("canvas");
@@ -149,12 +159,15 @@ for (const shot of shots) {
         black: +(black / count).toFixed(4),
         blown: +(blown / count).toFixed(4),
         ...window.__RACE_TEST__.renderStats(),
+        ...(({ memoryTextures, memoryGeometries, programs }) => ({ textures: memoryTextures, geometries: memoryGeometries, programs }))(
+          window.__fx.lighting.stats().shadows,
+        ),
       },
     };
   }, { kind: format });
   const file = path.join(out, `${shot.id}.${format === "png" ? "png" : "jpg"}`);
   await writeFile(file, Buffer.from(data.image.split(",")[1], "base64"));
-  report.push({ id: shot.id, time, ...data.stats, seconds: (Date.now() - started) / 1000 });
+  report.push({ id: shot.id, time, ...data.stats, frameMs: Math.round(frames[Math.floor(frames.length / 2)] ?? 0), seconds: (Date.now() - started) / 1000 });
   console.log(JSON.stringify(report.at(-1)));
 }
 await browser.close();
