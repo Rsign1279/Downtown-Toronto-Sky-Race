@@ -13,6 +13,7 @@ import {
   restoreLightingChunks,
   setupSceneCascadeMaterials,
 } from "./cascades";
+import { createContactShadows } from "./contact";
 import { applyShadowFlags } from "./scan";
 import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
 
@@ -144,6 +145,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     return moved;
   };
   const originalType = ctx.renderer.shadowMap.type;
+  const contact = createContactShadows(ctx.scene);
   const travel = new THREE.Vector3();
   const playerPoint = new THREE.Vector3(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
   const localGroup = new THREE.Group();
@@ -326,6 +328,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
       enabled = on;
       applyPcss(on);
       if (!on) {
+        contact.update(false);
         destroyCsm();
         restoreSun();
         ctx.sun.castShadow = false;
@@ -345,6 +348,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     update(_dt, state, sunDirection) {
       softness = overcastSoftness(state.weather);
       const shadowsOn = enabled && !state.inMenu && quality !== "low";
+      contact.update(enabled && !state.inMenu);
       applyPcss(shadowsOn);
       ctx.renderer.shadowMap.enabled = shadowsOn;
       const intensity = tuneSunIntensity(state);
@@ -443,6 +447,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
       if (csm) csm.updateFrustums();
     },
     dispose() {
+      contact.dispose();
       applyPcss(false);
       destroyCsm();
       restoreSun();

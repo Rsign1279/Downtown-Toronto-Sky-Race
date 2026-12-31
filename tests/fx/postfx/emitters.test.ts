@@ -82,4 +82,18 @@ describe("postfx emitters", () => {
     expect(lampMat.emissiveIntensity).toBe(1);
     expect(scene.getObjectByName("postfx-emitters")).toBeUndefined();
   });
+
+  it("writes depth for glowing lamps, so surfaces drawn later cannot cover them", () => {
+    const scene = new THREE.Scene();
+    const lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 1);
+    lamps.name = "street-lamps";
+    scene.add(lamps);
+    const boost = new EmitterBoost();
+    boost.attach(scene, null);
+    boost.update("night", "dry", new THREE.Vector3());
+    const core = scene.getObjectByName("postfx-lamp-core") as THREE.Mesh;
+    expect(core.visible).toBe(true);
+    expect((core.material as THREE.Material).depthWrite).toBe(true);
+    boost.dispose();
+  });
 });

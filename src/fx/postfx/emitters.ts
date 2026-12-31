@@ -132,7 +132,6 @@ export class EmitterBoost {
       this.lampMaterial = new THREE.MeshBasicMaterial({
         color: new THREE.Color(4.8, 3.6, 1.8),
         toneMapped: false,
-        depthWrite: false,
       });
     }
     const glow = time === "night" ? (weather === "rain" ? 6.2 : 4.8) : time === "dusk" ? 3.2 : weather === "dry" ? 0.4 : 1.4;
@@ -178,7 +177,6 @@ export class EmitterBoost {
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(5.2, 4.4, 3.1),
       toneMapped: false,
-      depthWrite: false,
     });
     const bands = [168, 338, 352, 430, 520];
     for (const y of bands) {

@@ -31,7 +31,7 @@ export function meshSurface(mesh: THREE.Object3D): string {
 export function shouldCastShadow(mesh: THREE.Mesh): boolean {
   const kind = meshKind(mesh);
   const surface = meshSurface(mesh);
-  if (kind === "water" || surface === "water" || kind === "vegetation" || kind === "emitter") return false;
+  if (kind === "water" || surface === "water" || kind === "vegetation" || kind === "emitter" || kind === "contact") return false;
   if (CAST_KINDS.has(kind)) return true;
   if (surface === "carpaint" || surface === "glass" || surface === "brick" || surface === "concrete" || surface === "metal") {
     return kind !== "road";
@@ -44,7 +44,7 @@ export function shouldCastShadow(mesh: THREE.Mesh): boolean {
 export function shouldReceiveShadow(mesh: THREE.Mesh): boolean {
   const kind = meshKind(mesh);
   const surface = meshSurface(mesh);
-  if (kind === "water" || surface === "water" || kind === "emitter") return false;
+  if (kind === "water" || surface === "water" || kind === "emitter" || kind === "contact") return false;
   if (RECEIVE_KINDS.has(kind)) return true;
   if (surface === "asphalt" || surface === "concrete" || surface === "brick" || surface === "stone" || surface === "grass") return true;
   const name = mesh.name;

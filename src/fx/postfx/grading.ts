@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FullscreenPass, makeColorTarget, makeShader, resizeTarget } from "./gpu";
-import { buildLut, gradeFor } from "./math";
+import { buildLut, exposureTune, gradeFor } from "./math";
 import { qualityBudget, type GradeLook, type Quality, type TimeOfDay, type Weather } from "./types";
 
 const LUMA_FRAG = /* glsl */ `
@@ -111,11 +111,12 @@ const ADAPT_FRAG = /* glsl */ `
 uniform sampler2D tLuma;
 uniform sampler2D tPrev;
 uniform float uKey;
+uniform vec2 uRange;
 uniform float uDt;
 varying vec2 vUv;
 void main() {
   float avg = max(texture2D(tLuma, vec2(0.5)).r * 8.0, 0.02);
-  float target = clamp(uKey / avg, 0.7, 1.72);
+  float target = clamp(uKey / avg, uRange.x, uRange.y);
   float prev = texture2D(tPrev, vec2(0.5)).r;
   if (prev < 0.05) prev = 1.0;
   float tau = target > prev ? 0.85 : 0.45;
@@ -169,6 +170,7 @@ export class GradePass {
       tLuma: { value: null },
       tPrev: { value: null },
       uKey: { value: 0.18 },
+      uRange: { value: new THREE.Vector2(0.7, 1.72) },
       uDt: { value: 1 / 60 },
     });
     this.identityLut = makeLutTexture(null);
@@ -270,7 +272,9 @@ export class GradePass {
     const next = this.exposeFlip ? this.exposureA : this.exposureB;
     this.adaptMat.uniforms.tLuma!.value = this.reduceB.texture;
     this.adaptMat.uniforms.tPrev!.value = prev.texture;
-    this.adaptMat.uniforms.uKey!.value = this.time === "night" ? 0.16 : this.time === "dusk" ? 0.17 : 0.18;
+    const tune = exposureTune(this.time);
+    this.adaptMat.uniforms.uKey!.value = tune.key;
+    this.adaptMat.uniforms.uRange!.value.set(tune.min, tune.max);
     this.adaptMat.uniforms.uDt!.value = Math.max(dt, 1 / 60);
     this.blit.draw(renderer, this.adaptMat, next);
     this.exposeFlip = !this.exposeFlip;

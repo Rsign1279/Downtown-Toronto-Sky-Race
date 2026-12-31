@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  exposureTune,
   acesFilmic,
   adaptExposure,
   bloomTune,
@@ -184,5 +185,11 @@ describe("postfx math", () => {
     expect(mid.volumeSteps).toBeLessThan(high.volumeSteps);
     expect(high.samples).toBeGreaterThan(low.samples);
     expect(high.lightCones).toBeGreaterThan(low.lightCones);
+  });
+
+  it("never lifts night exposure as far as day or dusk", () => {
+    expect(exposureTune("night").max).toBeLessThan(exposureTune("dusk").max);
+    expect(exposureTune("dusk").max).toBeLessThan(exposureTune("day").max);
+    for (const time of ["day", "dusk", "night"] as const) expect(exposureTune(time).min).toBeLessThan(exposureTune(time).max);
   });
 });
