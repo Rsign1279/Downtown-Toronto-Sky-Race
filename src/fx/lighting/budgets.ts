@@ -56,7 +56,7 @@ export function lightingBudget(quality: LightingQuality): LightingBudget {
     probeX: 8,
     probeY: 3,
     probeZ: 8,
-    reflectionScale: 0.55,
+    reflectionScale: 1,
     envSize: 256,
     waterSegments: 72,
     fogFar: 9800,

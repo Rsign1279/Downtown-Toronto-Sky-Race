@@ -83,7 +83,7 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
-        vUv = textureMatrix * vec4(position, 1.0);
+        vUv = textureMatrix * world;
         vec4 mv = viewMatrix * world;
         vView = -mv.xyz;
         gl_Position = projectionMatrix * mv;
@@ -98,22 +98,28 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       varying vec4 vUv;
       varying vec3 vWorld;
       varying vec3 vView;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
       void main() {
         vec2 uv = vUv.xy / max(vUv.w, 1e-4);
-        float ripple = water > 0.5 ? 0.006 : 0.003 * wetness;
+        float ripple = water > 0.5 ? 0.0055 : 0.0018 * wetness;
         uv += ripple * vec2(
-          sin(vWorld.x * 0.55 + time * 1.2) + 0.45 * sin(vWorld.z * 0.9 + time),
-          cos(vWorld.z * 0.5 + time * 0.9) + 0.45 * cos(vWorld.x * 0.8 - time)
+          sin(vWorld.x * 0.85 + time * 1.1) + 0.4 * sin(vWorld.z * 1.35 + time * 0.7),
+          cos(vWorld.z * 0.78 + time * 0.85) + 0.4 * cos(vWorld.x * 1.15 - time * 0.6)
         );
-        float blur = roughness * (1.0 - wetness * 0.65) * 0.012;
+        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+        uv = clamp(uv, 0.001, 0.999);
+        float blur = roughness * (1.0 - wetness * 0.75) * (water > 0.5 ? 0.014 : 0.007);
         vec3 refl = texture2D(tDiffuse, uv).rgb;
         refl += texture2D(tDiffuse, uv + vec2(blur, 0.0)).rgb;
         refl += texture2D(tDiffuse, uv - vec2(blur, 0.0)).rgb;
         refl += texture2D(tDiffuse, uv + vec2(0.0, blur)).rgb;
         refl *= 0.25;
-        vec3 viewDir = normalize(vView);
-        float fres = 0.02 + 0.98 * pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 5.0);
-        float alpha = water > 0.5 ? mix(0.35, 0.82, fres) : wetness * mix(0.32, 0.88, fres);
+        vec3 viewDir = normalize(cameraPosition - vWorld);
+        float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
+        float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
+        float alpha = (water > 0.5 ? mix(0.55, 0.94, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
         if (alpha < 0.03) discard;
         gl_FragColor = vec4(refl, alpha);
       }
@@ -146,8 +152,11 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
 
   const rebuildSize = (): void => {
     const size = ctx.renderer.getSize(new THREE.Vector2());
-    width = Math.max(64, Math.floor(size.x * budget.reflectionScale));
-    height = Math.max(64, Math.floor(size.y * budget.reflectionScale));
+    const nextWidth = Math.max(64, Math.floor(size.x * budget.reflectionScale));
+    const nextHeight = Math.max(64, Math.floor(size.y * budget.reflectionScale));
+    if (nextWidth === width && nextHeight === height && target.width === width) return;
+    width = nextWidth;
+    height = nextHeight;
     target.setSize(width, height);
   };
 
@@ -163,7 +172,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
     if (lake) {
       const mesh = new THREE.Mesh(lake.geometry, lakeMat);
       mesh.position.copy(lake.position);
-      mesh.position.y = 0.03;
+      mesh.position.y = 0.04;
       mesh.rotation.copy(lake.rotation);
       mesh.name = "lighting-lake-reflector";
       mesh.userData.kind = "water";
@@ -191,8 +200,9 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
 
   const visible = (state: LightingFrameState): boolean => {
     if (!enabled) return false;
-    if (ctx.camera.position.y < -0.2) return false;
-    if (state.wetness < 0.12 && ctx.camera.position.z > -700) return false;
+    if (ctx.camera.position.y < 0.05) return false;
+    const lakeRelevant = ctx.camera.position.z < -900 || ctx.camera.position.y > 40;
+    if (state.wetness < 0.12 && !lakeRelevant) return false;
     return true;
   };
 
@@ -200,6 +210,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
     setEnabled(on) {
       enabled = on;
       overlays.visible = on;
+      if (!on) skipped = true;
     },
     setQuality(q) {
       quality = q;
@@ -209,6 +220,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
     update(dt, state) {
       time += dt;
       wetness = state.wetness;
+      skipped = !visible(state);
       ensureOverlays();
       const lakeMesh = overlays.getObjectByName("lighting-lake-reflector");
       overlays.visible = enabled;
@@ -228,10 +240,11 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
         return;
       }
       frame += 1;
-      if (frame % (quality === "high" ? 2 : 3) !== 0 && lakeMat.uniforms.tDiffuse!.value) return;
+      if (quality !== "high" && frame % 2 !== 0 && lakeMat.uniforms.tDiffuse!.value) return;
       ensureOverlays();
       rebuildSize();
-      const planeY = 0.03;
+      const planeY = 0.04;
+      ctx.camera.updateMatrixWorld(true);
       const camPos = new THREE.Vector3();
       ctx.camera.getWorldPosition(camPos);
       reflectCam.position.set(camPos.x, 2 * planeY - camPos.y, camPos.z);
@@ -284,6 +297,9 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
         resolution: width,
         skipped,
         wetness,
+        targetCount: 1,
+        lakeVisible: Boolean(overlays.getObjectByName("lighting-lake-reflector")?.visible),
+        roadVisible: Boolean(overlays.getObjectByName("lighting-road-reflector")?.visible),
       };
     },
   };
