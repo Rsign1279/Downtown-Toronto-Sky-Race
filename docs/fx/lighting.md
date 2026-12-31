@@ -41,6 +41,17 @@ Tone mapping and post-processing stay in the postfx stream. Light intensities st
 
 Daytime sun is stronger than ambient so cars, lamps, and buildings cast readable shadows. Night ambient and window emission are reduced so the street is lit by lamps and headlights. The black aerial horizon came from a lake reflection overlay drawn without a valid reflection target. Water is deeper blue with finer ripples, clouds are tighter on clear days, and dusk rain fog is cooler. The lighting panel starts collapsed. Comparison captures hide the HUD. Shadow, GI, and reflection scans honor `userData.kind` and `userData.surface`.
 
+## Sky, atmosphere, and water pass
+
+The sky dome keeps the three.js physical sky and grades it per time and weather. Day dry sky is deeper blue, dusk warms the horizon, overcast keeps a gray cloud deck, and night stays dark without a pure black void. Lake water uses fragment ripples, a deep blue body, and fog so the far water meets the horizon. Fog near planes sit farther out so the skyline stays readable.
+
+Measured sky samples on the HUD-hidden aerial poses:
+
+- 07:00 game sky mean RGB (136.3, 181.0, 241.0), saturation 0.422, blown 0
+- 07:31 game sky mean RGB (139.8, 140.2, 132.6), luma 139.6
+- 03:18 game sky mean RGB (173.6, 184.4, 195.8), luma 182.9, blown 0
+- 09:30 game water mean RGB (7.6, 23.1, 43.2), luma 21.3
+
 ## Known gaps
 
 - Planar wet-road reflections are visible but weaker than the blue-hour street reference.

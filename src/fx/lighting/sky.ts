@@ -11,9 +11,9 @@ const SKY_GRADE = [
   "vec3 viewDir = normalize(vWorldPosition - cameraPosition);",
   "float horizon = 1.0 - smoothstep(0.0, 0.28, viewDir.y);",
   "if (skyGrade < 0.5) {",
-  "  mapped.r *= 0.55;",
-  "  mapped.g *= 0.78;",
-  "  mapped.b = min(1.15, mapped.b * 1.28 + 0.02);",
+  "  mapped.r *= 0.62;",
+  "  mapped.g *= 0.82;",
+  "  mapped.b = min(1.08, mapped.b * 1.16 + 0.01);",
   "  mapped = mix(mapped, vec3(0.62, 0.74, 0.86), horizon * 0.28);",
   "} else if (skyGrade < 1.5) {",
   "  float grey = dot(mapped, vec3(0.30, 0.50, 0.20));",
@@ -148,7 +148,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
         });
       } else if (state.timeOfDay === "day" && state.weather === "dry") {
         ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.32);
-        ctx.scene.environmentIntensity = 0.22;
+        ctx.scene.environmentIntensity = 0.16;
       } else {
         ctx.hemi.intensity = THREE.MathUtils.clamp(ctx.hemi.intensity * (0.7 + 0.2 * scale), 0.18, 0.7);
       }
