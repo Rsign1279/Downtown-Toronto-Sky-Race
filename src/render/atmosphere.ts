@@ -122,7 +122,8 @@ function syncStreetLights(
       light.position.set(player.x + Math.cos(angle) * 14, 5.2, player.z + Math.sin(angle) * 14);
     }
     light.intensity = glow * 55;
-    light.visible = glow > 0.2;
+    if (glow <= 0.2) light.intensity = 0;
+    light.visible = true;
   });
 }
 

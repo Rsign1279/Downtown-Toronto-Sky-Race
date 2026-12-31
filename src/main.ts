@@ -1,3 +1,6 @@
+import { createModule as createSkylineModule, type FxModule as SkylineModule } from "./fx/skyline";
+import { createModule as createLighting, type LightingModule } from "./fx/lighting";
+import type { LightingFrameState } from "./fx/lighting/types";
 import * as THREE from "three";
 import { getCar } from "./sim/cars";
 import { yawFromQuat } from "./sim/math";
@@ -6,11 +9,15 @@ import { bindControls, sampleControls, setControlSettings } from "./input/contro
 import { createCarView, type CarView } from "./render/carMesh";
 import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
+import { finishDrawing, softwareRenderer } from "./render/software";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { createModule as createMaterialsModule, type MaterialsModule } from "./fx/materials";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
+import { createModule as createDressing, type DressingModule } from "./fx/dressing";
+import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
+import type { FxState } from "./fx/postfx/types";
 import { createModule as createCarsFx, type CarsModule } from "./fx/cars";
 import { createModule as createStreetlampsFx } from "./fx/streetlamps";
 import type { FxModule } from "./fx/streetlamps/types";
@@ -74,6 +81,7 @@ let cameraLocked = false;
 let last = performance.now();
 let lastSim = performance.now();
 let simCarry = 0;
+const MAX_CATCHUP_STEPS = Math.round(2 / SIM_DT);
 let menuWorldReady = false;
 let previewCarId = selection.carId;
 let previewCircuitId = selection.circuitId;
@@ -81,10 +89,44 @@ let paintedScreen: Screen | null = null;
 let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
+let dressing: DressingModule | null = null;
+let postfx: PostfxModule | null = null;
 let carsFx: CarsModule | null = null;
 let streetlampsFx: FxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
+let lighting: LightingModule | null = null;
+let skyline: SkylineModule | null = null;
+let cityQuality: GraphicsQuality | undefined;
+let activeCircuit: string | null = null;
 const audio = new RaceAudio();
+
+function skylineState(inMenu: boolean) {
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: 0,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu,
+  };
+}
+
+function attachSkyline(): void {
+  skyline?.dispose();
+  skyline = null;
+  if (!view) return;
+  skyline = createSkylineModule({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
 
 bindControls();
 
@@ -105,6 +147,8 @@ function featureFlags() {
 
 function clearCars(): void {
   if (!view) return;
+  carsFx?.dispose();
+  carsFx = null;
   for (const car of carViews) {
     view.scene.remove(car.group);
     disposeObject(car.group);
@@ -122,9 +166,11 @@ function clearCars(): void {
   }
 }
 
+// Lamps belong to the city, which the menu and the race share. Cars belong to the car views.
 function bindCarsAndLamps(): void {
   const ctx = { THREE, ...view, quality: settings.graphics };
-  streetlampsFx = createStreetlampsFx(ctx);
+  streetlampsFx ??= createStreetlampsFx(ctx);
+  carsFx?.dispose();
   carsFx = createCarsFx(ctx);
   carsFx.attach(carViews, ghostView);
 }
@@ -143,19 +189,157 @@ function updateCarsAndLamps(dt: number): void {
   streetlampsFx?.update(dt, state);
 }
 
+function dressingCircuit(world: RaceSession["world"]): string | null {
+  if (world.kind !== "toronto" || !("circuitId" in world)) return null;
+  const circuitId = (world as { circuitId?: string | null }).circuitId;
+  return circuitId ?? null;
+}
+
+function attachDressing(world: RaceSession["world"]): void {
+  dressing?.dispose();
+  dressing = null;
+  if (!view.city) return;
+  dressing = createDressing({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  }, dressingCircuit(world));
+}
+
+function dressingState() {
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: session?.track.wetness ?? 0,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+  };
+}
+
+function currentFxState(speedKmh = 0): FxState {
+  const timeOfDay = session?.timeOfDay ?? settings.timeOfDay;
+  const weather = session?.weather ?? settings.weather;
+  const wetness = session?.track.wetness ?? (weather === "rain" ? 0.42 : weather === "snow" ? 0.28 : 0);
+  return {
+    timeOfDay,
+    weather,
+    wetness,
+    cameraMode,
+    speedKmh,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings" || screen === "results" || screen === "pause",
+  };
+}
+
+function attachPostfx(): void {
+  if (!view) return;
+  const ctx = {
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  };
+  if (postfx) postfx.rebind(ctx);
+  else postfx = createPostfx(ctx);
+  postfx.setQuality(settings.graphics);
+}
+
+// Viewpoints and flyover move the camera, so shadows and sky are fitted afterwards. Fitting them
+// resets the projection, so the skyline mirrors it again before anything is drawn.
+function updateView(dt: number, inMenu: boolean): void {
+  skyline?.update(dt, skylineState(inMenu));
+  lighting?.update(dt, lightingState());
+  skyline?.alignCamera();
+}
+
+let frameStats = { calls: 0, triangles: 0 };
+
+function presentScene(): void {
+  const info = view.renderer.info;
+  const autoReset = info.autoReset;
+  info.autoReset = false;
+  info.reset();
+  try {
+    lighting?.preRender();
+    if (postfx) postfx.render();
+    else view.renderer.render(view.scene, view.camera);
+    frameStats = { calls: info.render.calls, triangles: info.render.triangles };
+  } finally {
+    info.autoReset = autoReset;
+  }
+}
+
+function lightingState(): LightingFrameState {
+  const race = session?.snapshot();
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: race?.wetness ?? defaultTrack(settings.weather).wetness,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+  };
+}
+
+function bindLighting(): void {
+  if (lighting) return;
+  lighting = createLighting({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
+
 function replaceView(world: RaceSession["world"]): void {
+  const circuit = dressingCircuit(world);
+  clearCars();
+  if (view?.city && world.kind === "toronto" && cityQuality === settings.graphics && circuit === activeCircuit) {
+    // The menu preview and the race share static geometry, textures and GPU programs.
+    view.camera.fov = 62;
+    view.camera.updateProjectionMatrix();
+    return;
+  }
+  activeCircuit = circuit;
+  cityQuality = settings.graphics;
   const renderer = view?.renderer;
   materialsFx?.dispose();
   materialsFx = null;
-  carsFx?.dispose();
   streetlampsFx?.dispose();
-  clearCars();
+  streetlampsFx = null;
+  dressing?.dispose();
+  lighting?.dispose();
+  lighting = null;
+  skyline?.dispose();
+  skyline = null;
+  dressing = null;
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+  attachDressing(world);
+  attachSkyline();
 }
 
 function bindMaterials(): void {
-  materialsFx?.dispose();
+  if (materialsFx) {
+    materialsFx.refresh();
+    return;
+  }
   materialsFx = createMaterialsModule({
     THREE,
     scene: view.scene,
@@ -186,6 +370,7 @@ function rebuildScene(next: RaceSession): void {
   view.scene.add(effects.group);
   for (const racer of next.allTelemetry()) {
     const carView = createCarView(getCar(racer.carId), carViews.length === 0);
+    carView.group.userData.player = carViews.length === 0;
     view.scene.add(carView.group);
     carViews.push(carView);
   }
@@ -204,7 +389,9 @@ function rebuildScene(next: RaceSession): void {
   bindCarsAndLamps();
   cameraSnap = true;
   cameraLocked = false;
+  attachPostfx();
   bindMaterials();
+  bindLighting();
 }
 
 function showMenuWorld(): void {
@@ -226,6 +413,7 @@ function showMenuWorld(): void {
   view.scene.add(effects.group);
   const carView = createCarView(getCar(selection.carId), true);
   view.scene.add(carView.group);
+  carView.group.userData.player = true;
   carViews = [carView];
   const light = lightingFor(settings.timeOfDay, settings.weather);
   const pose = preview.telemetry();
@@ -240,7 +428,9 @@ function showMenuWorld(): void {
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
   bindCarsAndLamps();
   bindMaterials();
+  bindLighting();
   menuWorldReady = true;
+  attachPostfx();
 }
 
 function startRace(mode: RaceMode = selection.mode): void {
@@ -268,6 +458,8 @@ function startRace(mode: RaceMode = selection.mode): void {
     features: featureFlags(),
   });
   rebuildScene(session);
+  lastSim = performance.now();
+  simCarry = 0;
   screen = "race";
   menuWorldReady = false;
   replayTime = 0;
@@ -309,8 +501,8 @@ hud.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const mode = target.closest("button")?.getAttribute("data-mode");
   if (mode === "quick" || mode === "time-trial" || mode === "free-roam") {
+    if ((selection.mode === "free-roam") !== (mode === "free-roam")) menuWorldReady = false;
     selection.mode = mode;
-    menuWorldReady = false;
     paint();
     return;
   }
@@ -550,6 +742,7 @@ function simulate(dt: number): void {
     if (screen === "race") {
       session.pause();
       screen = "pause";
+      paint();
     } else if (screen === "pause") {
       session.resume();
       screen = "race";
@@ -570,12 +763,12 @@ function simulate(dt: number): void {
     session.setPlayerInput(controls.input);
     simCarry += dt;
     let steps = 0;
-    while (simCarry >= SIM_DT && steps < 120) {
+    while (simCarry >= SIM_DT && steps < MAX_CATCHUP_STEPS) {
       session.step();
       simCarry -= SIM_DT;
       steps += 1;
     }
-    if (steps === 120) simCarry = 0;
+    if (steps === MAX_CATCHUP_STEPS) simCarry = 0;
     if (session.snapshot().player.finished && session.mode !== "free-roam" && session.allFinished()) {
       screen = "results";
       persist();
@@ -587,10 +780,26 @@ function simulate(dt: number): void {
   }
 }
 
+// A CPU rasterizer can take half a second per draw. Leaving the next animation frame free costs the
+// view 16 ms and lets input, menus, and the browser's own compositing through in between.
+let resting = false;
+
 function frame(now: number): void {
   if (webglFailed) return;
+  if (resting) {
+    resting = false;
+    requestAnimationFrame(frame);
+    return;
+  }
   try {
     drawFrame(now);
+    resting = softwareRenderer(view.renderer);
+    if (resting) {
+      // The browser would otherwise wait for a CPU rasterizer after this callback, with the simulation
+      // timer held up. Wait here instead, then make up the time before anything reads the race.
+      finishDrawing(view.renderer);
+      catchUp(performance.now());
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/webgl|context/i.test(message)) {
@@ -607,9 +816,12 @@ function drawFrame(now: number): void {
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
+    dressing?.update(dt, dressingState());
     updateCarsAndLamps(dt);
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
-    view.renderer.render(view.scene, view.camera);
+    updateView(dt, true);
+    postfx?.update(dt, currentFxState());
+    presentScene();
     requestAnimationFrame(frame);
     return;
   }
@@ -622,22 +834,33 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  dressing?.update(dt, dressingState());
   updateCarsAndLamps(dt);
+  updateView(dt, false);
+  postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
     if (clock) clock.textContent = `${replayTime.toFixed(1)} s · ${cameraMode}`;
   } else if (screen === "race" || paintedScreen !== screen) paint();
-  view.renderer.render(view.scene, view.camera);
+  presentScene();
   requestAnimationFrame(frame);
+}
+
+// Moves the race up to the present, and the camera with it.
+function catchUp(now: number): void {
+  const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
+  lastSim = now;
+  simulate(elapsed);
+  // Keep the chase camera following the car between slow GPU frames.
+  if (session && screen === "race" && !cameraLocked && cameraMode === "chase" && now - last > 100) {
+    placeCamera(session.telemetry(), elapsed);
+  }
 }
 
 function simLoop(): void {
   if (webglFailed) return;
   try {
-    const now = performance.now();
-    const elapsed = Math.min(1, Math.max(0, (now - lastSim) / 1000));
-    lastSim = now;
-    simulate(elapsed);
+    catchUp(performance.now());
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/webgl|context/i.test(message)) {
@@ -706,7 +929,9 @@ const hook: RaceTestHook = {
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
     updateCarsAndLamps(1 / 60);
-    view.renderer.render(view.scene, view.camera);
+    updateView(1 / 60, !session);
+    postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
+    presentScene();
   },
   drivePlayer: (enabled) => session?.setPlayerDriver(enabled ? "ai" : "human"),
   reset: () => session?.resetToTrack(),
@@ -733,10 +958,7 @@ const hook: RaceTestHook = {
     view.camera.position.set(x, y, z);
     view.camera.lookAt(tx, ty, tz);
   },
-  renderStats: () => ({
-    calls: view.renderer.info.render.calls,
-    triangles: view.renderer.info.render.triangles,
-  }),
+  renderStats: () => frameStats,
   graphics: () => ({
     quality: settings.graphics,
     pixelRatio: view.renderer.getPixelRatio(),
@@ -822,6 +1044,10 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  skyline?.resize(window.innerWidth, window.innerHeight);
+  lighting?.resize(window.innerWidth, window.innerHeight);
+  dressing?.resize(window.innerWidth, window.innerHeight);
+  postfx?.resize(window.innerWidth, window.innerHeight);
   carsFx?.resize(window.innerWidth, window.innerHeight);
   streetlampsFx?.resize(window.innerWidth, window.innerHeight);
   materialsFx?.resize(window.innerWidth, window.innerHeight);

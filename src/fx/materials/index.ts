@@ -1,3 +1,4 @@
+import { softwareRenderer } from "../../render/software";
 import { applyMaterials, refreshBevels, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
 import { bevelBox, CAMERA_BEVEL_STEP } from "./bevel";
 import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
@@ -22,6 +23,7 @@ export interface MaterialsModule extends FxModule {
     textureBytes: number;
     textureCount: number;
   };
+  refresh(): void;
   resetRaceDirt(): void;
 }
 
@@ -40,6 +42,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
   const anisotropy = Math.min(8, ctx.renderer.capabilities.getMaxAnisotropy());
 
   const features = () => ({
+    software: softwareRenderer(ctx.renderer),
     pbr: toggles.pbr,
     imperfections: toggles.imperfections,
     sss: toggles.sss,
@@ -55,8 +58,10 @@ export function createModule(ctx: FxContext): MaterialsModule {
     return count;
   };
 
+  let disposed = false;
   const apply = () => {
-    ensureMaps(anisotropy, quality);
+    if (disposed) return;
+    if (!softwareRenderer(ctx.renderer)) ensureMaps(anisotropy, quality);
     if (ctx.city) {
       const existing = ctx.scene.getObjectByName("fx-foliage") as { instanceMatrix?: { array: ArrayLike<number> } } | undefined;
       const matrix = existing?.instanceMatrix?.array;
@@ -114,6 +119,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
       /* materials are resolution independent */
     },
     dispose() {
+      disposed = true;
       restoreScene(ctx.scene);
       disposeFoliage(ctx.scene);
       panel?.remove();
@@ -144,6 +150,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
       { id: "sss", label: "Subsurface scattering" },
       { id: "bevels", label: "Beveled edges" },
     ],
+    refresh: apply,
     ...api,
   };
 

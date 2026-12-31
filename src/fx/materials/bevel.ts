@@ -514,13 +514,11 @@ export function meshDistanceToCamera(mesh: THREE.Mesh, cameraPos: THREE.Vector3)
 export function shouldBevelMesh(mesh: THREE.Mesh, cameraPos: THREE.Vector3, quality: Quality): boolean {
   if (quality === "low") return false;
   if (isRibbonMesh(mesh)) return false;
-  if (isExcludedMesh(mesh) && !isCarPart(mesh)) return false;
   const geometry = mesh.geometry;
-  if (!geometry) return false;
+  if (!geometry || (geometry.type !== "BoxGeometry" && !geometry.userData.bevel)) return false;
+  if (isExcludedMesh(mesh) && !isCarPart(mesh)) return false;
   const size = boxSizeOf(geometry);
   if (!size || !canBevelDimensions(size.w, size.h, size.d)) return false;
-  const boxLike = geometry.type === "BoxGeometry" || Boolean(geometry.userData.bevel);
-  if (!boxLike) return false;
   const eligible = isCarPart(mesh) || isTrafficHead(mesh, size) || isNamedProp(mesh) || isNearbyProp(mesh, size);
   if (!eligible) return false;
   const distance = meshDistanceToCamera(mesh, cameraPos);

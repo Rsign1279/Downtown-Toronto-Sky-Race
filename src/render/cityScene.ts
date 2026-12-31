@@ -306,7 +306,7 @@ function meshFrom(accum: MeshAccum, material: THREE.Material, name: string): THR
   return mesh;
 }
 
-function addWater(group: THREE.Group): void {
+export function addWater(group: THREE.Group): void {
   const shore = openRing(CITY.water.shoreline);
   if (shore.length < 2) return;
   const shape = new THREE.Shape();
@@ -314,19 +314,13 @@ function addWater(group: THREE.Group): void {
   for (let i = 1; i < shore.length; i++) shape.lineTo(shore[i]![0], -shore[i]![1]);
   const east = shore[shore.length - 1]!;
   const west = shore[0]!;
-  shape.lineTo(east[0], -CITY_BOUNDS.minZ);
-  shape.lineTo(west[0], -CITY_BOUNDS.minZ);
+  // Extend the surveyed shoreline to cover the offshore skyline cameras.
+  shape.lineTo(5460, -east[1]);
+  shape.lineTo(5460, 5780);
+  shape.lineTo(-5540, 5780);
+  shape.lineTo(-5540, -west[1]);
   shape.closePath();
-  const geometry = new THREE.ShapeGeometry(shape);
-  geometry.rotateX(-Math.PI / 2);
-  const water = new THREE.Mesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ color: 0x1d4f73, roughness: 0.28, metalness: 0.18 }),
-  );
-  water.position.y = 0.01;
-  water.name = "lake-ontario";
-  group.add(water);
-
+  const shapes = [shape];
   for (const slip of CITY.water.slips) {
     const ring = openRing(slip);
     if (ring.length < 3) continue;
@@ -334,12 +328,19 @@ function addWater(group: THREE.Group): void {
     slipShape.moveTo(ring[0]![0], -ring[0]![1]);
     for (let i = 1; i < ring.length; i++) slipShape.lineTo(ring[i]![0], -ring[i]![1]);
     slipShape.closePath();
-    const slipGeom = new THREE.ShapeGeometry(slipShape);
-    slipGeom.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(slipGeom, water.material);
-    mesh.position.y = 0.012;
-    group.add(mesh);
+    shapes.push(slipShape);
   }
+  const geometry = new THREE.ShapeGeometry(shapes);
+  geometry.rotateX(-Math.PI / 2);
+  const water = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ color: 0x0d5eaa, roughness: 0.28, metalness: 0.18 }),
+  );
+  water.position.y = 0.01;
+  water.name = "lake-ontario";
+  water.userData.surface = "water";
+  water.userData.kind = "water";
+  group.add(water);
 }
 
 function addGardiner(group: THREE.Group): void {

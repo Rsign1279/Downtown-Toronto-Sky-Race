@@ -35,6 +35,7 @@ function addBox(
 
 export function createCarView(def: CarDefinition, withBeam = false): CarView {
   const group = new THREE.Group();
+  group.userData.kind = "car";
   const paint = new THREE.MeshStandardMaterial({ color: def.paint, metalness: 0.62, roughness: 0.28 });
   const accent = new THREE.MeshStandardMaterial({ color: def.accent, metalness: 0.25, roughness: 0.42 });
   const glass = new THREE.MeshStandardMaterial({

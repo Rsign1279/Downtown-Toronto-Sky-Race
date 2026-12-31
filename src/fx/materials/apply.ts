@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { blendTransmission } from "../../render/software";
 import {
   bevelBox,
   bevelSegments,
@@ -44,6 +45,7 @@ function looksLikeCar(mesh: THREE.Mesh): boolean {
     if (node.userData.kind === "car") return true;
     node = node.parent;
   }
+  if (mesh.userData.kind || mesh.userData.surface) return false;
   const material = mesh.material as THREE.MeshStandardMaterial;
   if (!material || !("roughness" in material)) return false;
   if (mesh.geometry?.type === "CylinderGeometry" && material.roughness > 0.85) return true;
@@ -103,6 +105,8 @@ function upgradeMaterial(
     return std;
   }
 
+  // Merged landmark parts can carry zero-filled UVs. Use world-space detail there.
+  const hasUv = mesh.geometry.hasAttribute("uv") && mesh.userData.kind !== "landmark";
   const next = getMaterial(surface, {
     color: std.color?.getHex(),
     quality,
@@ -114,7 +118,7 @@ function upgradeMaterial(
     transparent: std.transparent,
     opacity: std.opacity,
     side: std.side,
-    skipMaps: Boolean(std.map),
+    skipMaps: !hasUv || Boolean(std.map),
   }).clone();
   const uniforms = createUniforms();
   if (!std.map && quality !== "low") {
@@ -124,11 +128,11 @@ function upgradeMaterial(
       uniforms.uDetailMap.value = maps.map;
       uniforms.uTileMeters.value = tileMeters(surface);
     }
-    if (maps.normalMap && !next.normalMap) {
+    if (hasUv && maps.normalMap && !next.normalMap) {
       next.normalMap = maps.normalMap;
       next.normalScale = new THREE.Vector2(surface === "asphalt" ? 0.55 : 0.7, surface === "asphalt" ? 0.55 : 0.7);
     }
-    if (maps.roughnessMap && !next.roughnessMap) next.roughnessMap = maps.roughnessMap;
+    if (hasUv && maps.roughnessMap && !next.roughnessMap) next.roughnessMap = maps.roughnessMap;
   }
   patchMaterialShader(next, uniforms, surface);
   next.userData.windows = std.userData.windows;
@@ -151,7 +155,7 @@ export function applyMaterials(
   root: THREE.Object3D,
   quality: Quality,
   camera: THREE.Camera,
-  features: { pbr: boolean; imperfections: boolean; sss: boolean; bevels: boolean },
+  features: { software?: boolean; pbr: boolean; imperfections: boolean; sss: boolean; bevels: boolean },
 ): ApplyStats {
   const stats: ApplyStats = { upgraded: 0, facades: 0, skippedWater: 0, beveled: 0, sss: 0 };
   const cameraPos = new THREE.Vector3();
@@ -171,12 +175,18 @@ export function applyMaterials(
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
     if (!mesh.geometry) return;
+    if (mesh.userData.surface === "water") {
+      stats.skippedWater += 1;
+      return;
+    }
     if (!backups.has(mesh)) backups.set(mesh, { material: mesh.material, geometry: mesh.geometry });
     const backup = backups.get(mesh);
     if (backup) {
       mesh.material = backup.material;
       mesh.geometry = backup.geometry;
     }
+
+    if (features.software) for (const material of materialsOf(mesh)) blendTransmission(material);
 
     const car = looksLikeCar(mesh);
     if (car) mesh.userData.fxCar = true;
@@ -197,7 +207,7 @@ export function applyMaterials(
       return;
     }
 
-    const facade = inferred === "facade";
+    const facade = inferred === "facade" || materialsOf(mesh).some((item) => item.userData.skylineFacade);
     const surface = facade ? "concrete" : inferred;
     if (mesh.userData.fxCar) mesh.userData.surface = inferred;
     if (facade) {
@@ -208,7 +218,8 @@ export function applyMaterials(
     }
 
     const current = materialsOf(mesh);
-    const upgraded = current.map((material) => upgradeMaterial(mesh, material, surface, quality, facade));
+    const mapQuality = features.software ? "low" : quality;
+    const upgraded = current.map((material) => upgradeMaterial(mesh, material, surface, mapQuality, facade));
     mesh.material = Array.isArray(mesh.material) ? upgraded : upgraded[0]!;
     stats.upgraded += 1;
     if (facade) stats.facades += 1;
@@ -316,6 +327,7 @@ export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: n
     const original = mesh.userData.fxOriginalMaterial as THREE.MeshStandardMaterial | undefined;
     for (const material of materialsOf(mesh)) {
       const std = material as THREE.MeshStandardMaterial;
+      if (!std.isMeshStandardMaterial) continue;
       if (mesh.userData.surface === "asphalt" || mesh.name === "roads") {
         std.color.setRGB(0.62, 0.64, 0.66);
       } else if (original && std.color && original.color) {
