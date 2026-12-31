@@ -5,7 +5,15 @@ import { createModule } from "../../../src/fx/dressing";
 import { DRESSING } from "../../../src/fx/dressing/data";
 import { nearestRoadDistance, onRacingSurface } from "../../../src/fx/dressing/exclusion";
 import { distToSegment, pointInRing, ringBounds } from "../../../src/fx/dressing/geom";
+import { inChaseCorridor } from "../../../src/fx/dressing/exclusion";
 import { planDressing } from "../../../src/fx/dressing/place";
+import {
+  TREE_MAX_HEIGHT_M,
+  TREE_MIN_HEIGHT_M,
+  broadleafTreeGeometry,
+  treeImpostorGeometry,
+  treeMeshHeight,
+} from "../../../src/fx/dressing/trees";
 import { DRESSING_SEED, type Placement, type Quality } from "../../../src/fx/dressing/types";
 
 const QUALITIES: Quality[] = ["low", "medium", "high"];
@@ -318,6 +326,57 @@ describe("dressing pass 2 adversarial trees and parks", () => {
     expect(low.trees.length).toBeGreaterThan(0);
     expect(high.trees.length).toBeGreaterThanOrEqual(low.trees.length);
     expect(medium.trees.length).toBeGreaterThanOrEqual(low.trees.length);
+  });
+
+  it("bounds tree height and rejects degenerate or oversized triangles", () => {
+    const inspect = (geometry: THREE.BufferGeometry, label: string, maxEdge: number) => {
+      geometry.computeBoundingBox();
+      const box = geometry.boundingBox;
+      expect(box, `${label} bounds`).toBeTruthy();
+      const height = box!.max.y - box!.min.y;
+      expect(height, `${label} height`).toBeGreaterThanOrEqual(TREE_MIN_HEIGHT_M);
+      expect(height, `${label} height`).toBeLessThanOrEqual(TREE_MAX_HEIGHT_M);
+      const position = geometry.getAttribute("position");
+      const index = geometry.getIndex();
+      const count = index ? index.count : position.count;
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      const c = new THREE.Vector3();
+      let degenerate = 0;
+      let oversized = 0;
+      for (let i = 0; i < count; i += 3) {
+        const ia = index ? index.getX(i) : i;
+        const ib = index ? index.getX(i + 1) : i + 1;
+        const ic = index ? index.getX(i + 2) : i + 2;
+        a.fromBufferAttribute(position, ia);
+        b.fromBufferAttribute(position, ib);
+        c.fromBufferAttribute(position, ic);
+        const edge = Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a));
+        const area = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a)).length() * 0.5;
+        if (!(area > 1e-6) || !Number.isFinite(area)) degenerate += 1;
+        if (edge > maxEdge) oversized += 1;
+      }
+      expect(degenerate, `${label} degenerate triangles`).toBe(0);
+      expect(oversized, `${label} oversized triangles`).toBe(0);
+    };
+
+    for (let species = 0; species < 4; species++) {
+      inspect(broadleafTreeGeometry(species, "high"), `species ${species} high`, 6.5);
+      inspect(broadleafTreeGeometry(species, "low"), `species ${species} low`, 6.5);
+    }
+    inspect(treeImpostorGeometry(), "impostor", 17);
+
+    const trees = planDressing("high", "financial-loop").trees;
+    expect(trees.length).toBeGreaterThan(200);
+    for (const tree of trees) {
+      const species = tree.variant % 4;
+      for (const detail of ["high", "low"] as const) {
+        const height = treeMeshHeight(species, detail) * tree.scale;
+        expect(height, `tree ${tree.x.toFixed(1)},${tree.z.toFixed(1)} ${detail}`).toBeGreaterThanOrEqual(TREE_MIN_HEIGHT_M - 0.05);
+        expect(height, `tree ${tree.x.toFixed(1)},${tree.z.toFixed(1)} ${detail}`).toBeLessThanOrEqual(TREE_MAX_HEIGHT_M + 0.05);
+      }
+      expect(inChaseCorridor(tree.x, tree.z), `tree in chase corridor ${tree.x.toFixed(1)},${tree.z.toFixed(1)}`).toBe(false);
+    }
   });
 
   it("toggles vegetation off and on without throwing", () => {

@@ -23,13 +23,10 @@ Credits: map data (c) OpenStreetMap contributors, ODbL. Three.js for rendering.
 
 ## Scanned assets
 
-Close street views use compressed glTF models and photo textures. Farther instances fall back to cheaper LODs, impostors, or the procedural meshes.
+Trees are procedural maple, oak, linden, and honey locust meshes, 8 to 14 m tall, with matching low LODs and impostors. Street furniture, traffic, and grass use compressed glTF models and photo textures.
 
 | Asset | Source | License | Use |
 | --- | --- | --- | --- |
-| Island Tree 02 | Poly Haven, https://polyhaven.com/a/island_tree_02 | CC0 | Close and mid street trees |
-| Jacaranda Tree | Poly Haven, https://polyhaven.com/a/jacaranda_tree | CC0 | A few close trees only |
-| Shrub 03 | Poly Haven, https://polyhaven.com/a/shrub_03 | CC0 | Park edges |
 | Grass 001 | ambientCG, https://ambientcg.com/view?id=Grass001 | CC0 | Park lawns and fields |
 | Street Lamp 02 | Poly Haven, https://polyhaven.com/a/street_lamp_02 | CC0 | Close streetlights |
 | Fire Hydrant | Poly Haven, https://polyhaven.com/a/fire_hydrant | CC0 | Close hydrants |
