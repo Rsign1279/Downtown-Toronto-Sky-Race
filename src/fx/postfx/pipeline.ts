@@ -1,0 +1,273 @@
+import * as THREE from "three";
+import { BloomPass } from "./bloom";
+import { DofPass } from "./dof";
+import { EmitterBoost } from "./emitters";
+import { estimateFocus } from "./focus";
+import { drawingSize, makeColorTarget, makeHdrTarget, resizeTarget } from "./gpu";
+import { GradePass } from "./grading";
+import { finiteOr } from "./math";
+import { VolumePass } from "./volumetrics";
+import {
+  qualityBudget,
+  type DofMode,
+  type FxContext,
+  type FxState,
+  type GradeLook,
+  type PostfxStats,
+  type PostfxToggles,
+  type Quality,
+} from "./types";
+
+export class PostfxPipeline {
+  readonly bloom: BloomPass;
+  readonly grade: GradePass;
+  readonly dof: DofPass;
+  readonly volume: VolumePass;
+  private readonly emitters = new EmitterBoost();
+  private ctx: FxContext;
+  private quality: Quality;
+  private toggles: PostfxToggles;
+  private hdr: THREE.WebGLRenderTarget;
+  private ping: THREE.WebGLRenderTarget;
+  private pong: THREE.WebGLRenderTarget;
+  private width = 1;
+  private height = 1;
+  private lastState: FxState = {
+    timeOfDay: "day",
+    weather: "dry",
+    wetness: 0,
+    cameraMode: "chase",
+    speedKmh: 0,
+    inReplay: false,
+    inMenu: true,
+  };
+  private lastFrameMs = 0;
+  private lastCameraMode = "chase";
+  private lastCinematic = true;
+  private readonly lastCameraPosition = new THREE.Vector3();
+  private cameraPrimed = false;
+  private disposed = false;
+  private previousToneMapping: THREE.ToneMapping;
+  private previousExposure: number;
+
+  constructor(ctx: FxContext, toggles: PostfxToggles) {
+    this.ctx = ctx;
+    this.quality = ctx.quality;
+    this.toggles = { ...toggles };
+    this.bloom = new BloomPass(this.quality);
+    this.grade = new GradePass(this.quality);
+    this.dof = new DofPass(this.quality);
+    this.volume = new VolumePass(this.quality);
+    const size = drawingSize(ctx.renderer);
+    this.width = size.width;
+    this.height = size.height;
+    const samples = this.sampleCount();
+    this.hdr = makeHdrTarget(this.width, this.height, { depth: true, samples });
+    this.ping = makeColorTarget(this.width, this.height);
+    this.pong = makeColorTarget(this.width, this.height);
+    this.previousToneMapping = ctx.renderer.toneMapping;
+    this.previousExposure = ctx.renderer.toneMappingExposure;
+    ctx.renderer.toneMapping = THREE.NoToneMapping;
+    this.bloom.resize(this.width, this.height);
+    this.grade.resize(this.width, this.height);
+    this.dof.resize(this.width, this.height);
+    this.volume.resize(this.width, this.height);
+    this.emitters.attach(ctx.scene, ctx.city);
+    this.applyToggles();
+    this.warmup();
+  }
+
+  rebind(ctx: FxContext): void {
+    this.ctx = ctx;
+    this.quality = ctx.quality;
+    ctx.renderer.toneMapping = THREE.NoToneMapping;
+    this.emitters.attach(ctx.scene, ctx.city);
+    this.resizeFromRenderer();
+    this.warmup();
+  }
+
+  setToggles(toggles: PostfxToggles): void {
+    this.toggles = { ...toggles };
+    this.applyToggles();
+  }
+
+  setLook(look: GradeLook): void {
+    this.toggles.look = look;
+    this.grade.setLook(look);
+  }
+
+  setDofMode(mode: DofMode): void {
+    this.toggles.dofMode = mode;
+    this.dof.setMode(mode);
+  }
+
+  setQuality(quality: Quality): void {
+    this.quality = quality;
+    this.bloom.setQuality(quality);
+    this.grade.setQuality(quality);
+    this.dof.setQuality(quality);
+    this.volume.setQuality(quality);
+    this.rebuildHdr();
+  }
+
+  update(dt: number, state: FxState): void {
+    this.lastState = state;
+    this.emitters.update(state.timeOfDay, state.weather, this.ctx.camera.position);
+    this.bloom.setConditions(state.timeOfDay, state.weather);
+    this.grade.setConditions(state.timeOfDay, state.weather);
+    this.volume.setConditions(state.timeOfDay, state.weather, state.wetness);
+    const cinematic = state.inReplay || state.inMenu;
+    const driving = !cinematic;
+    const closeCamera = state.cameraMode === "hood" || state.cameraMode === "cockpit" || state.cameraMode === "bumper";
+    const focus = this.estimateFocus();
+    this.dof.setUsage(driving, cinematic || this.toggles.dofMode === "cinematic", closeCamera, focus.scenic);
+    this.dof.setMode(this.toggles.dofMode);
+    const cameraJump = this.cameraPrimed ? this.ctx.camera.position.distanceTo(this.lastCameraPosition) : 0;
+    const cut =
+      state.cameraMode !== this.lastCameraMode ||
+      cinematic !== this.lastCinematic ||
+      cameraJump > 3.5 ||
+      Math.abs(focus.distance - this.dof.focusDistance) > 8;
+    this.dof.setFocus(focus.distance, finiteOr(dt, 0), cut);
+    this.lastCameraMode = state.cameraMode;
+    this.lastCinematic = cinematic;
+    this.lastCameraPosition.copy(this.ctx.camera.position);
+    this.cameraPrimed = true;
+  }
+
+  resize(width: number, height: number): void {
+    const pixelRatio = this.ctx.renderer.getPixelRatio();
+    this.width = Math.max(1, Math.floor(width * pixelRatio));
+    this.height = Math.max(1, Math.floor(height * pixelRatio));
+    this.hdr.setSize(this.width, this.height);
+    resizeTarget(this.ping, this.width, this.height);
+    resizeTarget(this.pong, this.width, this.height);
+    this.bloom.resize(this.width, this.height);
+    this.grade.resize(this.width, this.height);
+    this.dof.resize(this.width, this.height);
+    this.volume.resize(this.width, this.height);
+  }
+
+  private warmup(): void {
+    if (this.disposed) return;
+    const { renderer, scene, camera } = this.ctx;
+    renderer.compile(scene, camera);
+    this.render();
+  }
+
+  render(): void {
+    if (this.disposed) return;
+    const t0 = performance.now();
+    const { renderer, scene, camera, sun } = this.ctx;
+    this.resizeFromRenderer();
+    const previousTarget = renderer.getRenderTarget();
+    const previousAutoClear = renderer.autoClear;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(this.hdr);
+    renderer.autoClear = true;
+    renderer.render(scene, camera);
+    renderer.autoClear = previousAutoClear;
+
+    let input: THREE.Texture = this.hdr.texture;
+    const depth = this.hdr.depthTexture;
+    if (!depth) {
+      this.grade.apply(renderer, input, null, 1 / 60);
+      renderer.setRenderTarget(previousTarget);
+      this.lastFrameMs = performance.now() - t0;
+      return;
+    }
+
+    this.volume.apply(renderer, input, depth, camera, scene, sun, this.ping);
+    input = this.ping.texture;
+    this.dof.apply(renderer, input, depth, camera, this.pong);
+    input = this.pong.texture;
+    this.bloom.apply(renderer, input, this.ping);
+    input = this.ping.texture;
+    this.grade.apply(renderer, input, null, 1 / 60);
+    renderer.setRenderTarget(previousTarget);
+    this.lastFrameMs = performance.now() - t0;
+  }
+
+  stats(): PostfxStats {
+    return {
+      enabled: true,
+      quality: this.quality,
+      bloom: this.toggles.bloom,
+      grading: this.toggles.grading,
+      dof: this.toggles.dof,
+      volumetrics: this.toggles.volumetrics,
+      look: this.toggles.look,
+      dofMode: this.toggles.dofMode,
+      exposure: this.grade.exposure,
+      focusDistance: this.dof.focusDistance,
+      bloomMips: this.bloom.mipCount,
+      volumeSteps: this.volume.steps,
+      lastFrameMs: this.lastFrameMs,
+      hdr: this.hdr.texture.type === THREE.HalfFloatType,
+      samples: this.hdr.samples,
+      width: this.width,
+      height: this.height,
+    };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.emitters.dispose();
+    this.bloom.dispose();
+    this.grade.dispose();
+    this.dof.dispose();
+    this.volume.dispose();
+    this.hdr.dispose();
+    this.ping.dispose();
+    this.pong.dispose();
+    this.ctx.renderer.toneMapping = this.previousToneMapping;
+    this.ctx.renderer.toneMappingExposure = this.previousExposure;
+  }
+
+  private applyToggles(): void {
+    this.bloom.enabled = this.toggles.bloom;
+    this.grade.enabled = this.toggles.grading;
+    this.dof.enabled = this.toggles.dof;
+    this.volume.enabled = this.toggles.volumetrics;
+    this.grade.setLook(this.toggles.look);
+    this.dof.setMode(this.toggles.dofMode);
+  }
+
+  private sampleCount(): number {
+    const want = qualityBudget(this.quality).samples;
+    const max = this.ctx.renderer.capabilities.maxSamples ?? 0;
+    const canvasAA = this.ctx.renderer.getContext().getContextAttributes()?.antialias === true;
+    if (!canvasAA && this.quality === "low") return 0;
+    return Math.min(want, max);
+  }
+
+  private rebuildHdr(): void {
+    this.hdr.dispose();
+    this.hdr = makeHdrTarget(this.width, this.height, { depth: true, samples: this.sampleCount() });
+    this.resize(this.ctx.renderer.domElement.clientWidth, this.ctx.renderer.domElement.clientHeight);
+  }
+
+  private resizeFromRenderer(): void {
+    const size = drawingSize(this.ctx.renderer);
+    if (size.width !== this.width || size.height !== this.height) {
+      this.width = size.width;
+      this.height = size.height;
+      this.hdr.setSize(this.width, this.height);
+      resizeTarget(this.ping, this.width, this.height);
+      resizeTarget(this.pong, this.width, this.height);
+      this.bloom.resize(this.width, this.height);
+      this.grade.resize(this.width, this.height);
+      this.dof.resize(this.width, this.height);
+      this.volume.resize(this.width, this.height);
+    }
+  }
+
+  private estimateFocus(): { distance: number; scenic: boolean } {
+    return estimateFocus(this.ctx.scene, this.ctx.camera, {
+      cameraMode: this.lastState.cameraMode,
+      inMenu: this.lastState.inMenu,
+      inReplay: this.lastState.inReplay,
+    });
+  }
+}
