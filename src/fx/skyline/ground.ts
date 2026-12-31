@@ -172,11 +172,11 @@ export function buildUrbanGround(): THREE.Group {
          float ripple = sin(vWaterWorld.x * 0.11 + uTime * 1.4) * cos(vWaterWorld.z * 0.09 + uTime * 0.7);
          vec3 viewDir = normalize(cameraPosition - vWaterWorld);
          float fres = pow(1.0 - max(viewDir.y, 0.0), 3.0);
-         vec3 deep = vec3(0.015, 0.09, 0.22);
-         vec3 sky = vec3(0.45, 0.64, 0.78);
-         vec3 reflected = mix(deep, sky, 0.35 + 0.25 * ripple);
-         diffuseColor.rgb = mix(deep, reflected, 0.28 + fres * 0.55);
-         diffuseColor.rgb += vec3(0.08, 0.12, 0.14) * smoothstep(0.35, 0.9, ripple) * 0.25;`,
+         vec3 deep = vec3(0.01, 0.07, 0.18);
+         vec3 sky = vec3(0.28, 0.46, 0.62);
+         vec3 reflected = mix(deep, sky, 0.22 + 0.18 * ripple);
+         diffuseColor.rgb = mix(deep, reflected, 0.18 + fres * 0.32);
+         diffuseColor.rgb += vec3(0.04, 0.07, 0.09) * smoothstep(0.45, 0.95, ripple) * 0.2;`,
       );
   };
   const harbour = new THREE.Mesh(new THREE.PlaneGeometry(11000, 5200, 16, 8), waterMat);
@@ -201,9 +201,9 @@ export function buildUrbanGround(): THREE.Group {
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 0.9 });
   const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f4a2c, roughness: 0.86 });
   const islands: Array<[number, number, number, number]> = [
-    [-620, -1680, 520, 180],
-    [-180, -1760, 280, 120],
-    [420, -1880, 340, 140],
+    [-360, -1400, 250, 68],
+    [-560, -1480, 150, 50],
+    [-220, -1520, 120, 42],
     [180, -2480, 620, 280],
   ];
   islands.forEach(([x, z, sx, sz], index) => {
@@ -216,9 +216,9 @@ export function buildUrbanGround(): THREE.Group {
     tag(island, "grass", "ground");
     group.add(island);
   });
-  const treeCount = 36;
+  const treeCount = 22;
   const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 0.8, 4.5, 5), trunkMat, treeCount);
-  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(4.2, 9, 6), leafMat, treeCount);
+  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(7.5, 16, 6), leafMat, treeCount);
   trunks.name = "skyline-island-trunks";
   crowns.name = "skyline-island-tree";
   const dummy = new THREE.Object3D();
@@ -231,7 +231,7 @@ export function buildUrbanGround(): THREE.Group {
     dummy.position.set(tx, 2.3, tz);
     dummy.updateMatrix();
     trunks.setMatrixAt(t, dummy.matrix);
-    dummy.position.set(tx, 8.2, tz);
+    dummy.position.set(tx, 12.4, tz);
     dummy.updateMatrix();
     crowns.setMatrixAt(t, dummy.matrix);
   }
