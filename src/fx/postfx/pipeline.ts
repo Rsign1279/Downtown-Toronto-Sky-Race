@@ -74,6 +74,7 @@ export class PostfxPipeline {
     this.volume.resize(this.width, this.height);
     this.emitters.attach(ctx.scene, ctx.city);
     this.applyToggles();
+    this.warmup();
   }
 
   rebind(ctx: FxContext): void {
@@ -82,6 +83,7 @@ export class PostfxPipeline {
     ctx.renderer.toneMapping = THREE.NoToneMapping;
     this.emitters.attach(ctx.scene, ctx.city);
     this.resizeFromRenderer();
+    this.warmup();
   }
 
   setToggles(toggles: PostfxToggles): void {
@@ -144,6 +146,13 @@ export class PostfxPipeline {
     this.grade.resize(this.width, this.height);
     this.dof.resize(this.width, this.height);
     this.volume.resize(this.width, this.height);
+  }
+
+  private warmup(): void {
+    if (this.disposed) return;
+    const { renderer, scene, camera } = this.ctx;
+    renderer.compile(scene, camera);
+    this.render();
   }
 
   render(): void {

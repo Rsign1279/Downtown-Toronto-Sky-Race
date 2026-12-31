@@ -209,16 +209,24 @@ export function estimateFocus(
   }
   const tagged = collectTaggedCars(scene);
   const subject = pickSubject(camera, tagged.length > 0 ? tagged : collectCarLike(scene));
-  const view = viewFocusDistance(scene, camera);
   if (subject) {
     const dist = worldDistance(camera, subject);
     if (Number.isFinite(dist) && dist > 0.05) {
       if (query.inMenu || query.inReplay) {
         return { distance: adjustedFocus(dist, camera, query), scenic: false };
       }
+      if (carNearCenter(camera, subject) && dist < 36) {
+        return { distance: adjustedFocus(dist, camera, query), scenic: false };
+      }
+    }
+  }
+  const view = viewFocusDistance(scene, camera);
+  if (subject) {
+    const dist = worldDistance(camera, subject);
+    if (Number.isFinite(dist) && dist > 0.05 && carNearCenter(camera, subject)) {
       const viewHitsCarBody = view != null && Math.abs(view - dist) < 8;
       const carInFrontOfView = view == null || dist <= view + 6 || viewHitsCarBody;
-      if (carNearCenter(camera, subject) && carInFrontOfView) {
+      if (carInFrontOfView) {
         return { distance: adjustedFocus(dist, camera, query), scenic: false };
       }
     }
