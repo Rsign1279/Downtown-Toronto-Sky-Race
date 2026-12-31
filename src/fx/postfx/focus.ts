@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { finiteOr } from "./math";
+import { nearestHit } from "./raycast";
 
 export interface FocusQuery {
   cameraMode: string;
@@ -108,12 +109,8 @@ function castFocusRay(subjects: THREE.Object3D[], camera: THREE.PerspectiveCamer
   raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
   raycaster.near = Math.max(camera.near, 0.2);
   raycaster.far = Math.min(Math.max(camera.far, 8), 2400);
-  const hits = raycaster.intersectObjects(subjects, false);
-  for (const hit of hits) {
-    if (!hit.object.visible) continue;
-    if (hit.distance > camera.near + 0.35 && Number.isFinite(hit.distance)) return hit.distance;
-  }
-  return null;
+  const distance = nearestHit(subjects, raycaster, camera.near + 0.35);
+  return Number.isFinite(distance) ? distance : null;
 }
 
 function viewFocusDistance(scene: THREE.Scene, camera: THREE.PerspectiveCamera): number | null {

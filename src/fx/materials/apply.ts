@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { blendTransmission } from "../../render/software";
 import {
   bevelBox,
   bevelSegments,
@@ -184,6 +185,8 @@ export function applyMaterials(
       mesh.material = backup.material;
       mesh.geometry = backup.geometry;
     }
+
+    if (features.software) for (const material of materialsOf(mesh)) blendTransmission(material);
 
     const car = looksLikeCar(mesh);
     if (car) mesh.userData.fxCar = true;

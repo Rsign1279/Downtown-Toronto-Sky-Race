@@ -248,27 +248,47 @@ function trainCandidates(rails: DressingRail[]): DressingRail[] {
   return pool.slice().sort((a, b) => polylineLength(b.pts) - polylineLength(a.pts));
 }
 
+const RAIL_CELL = 400;
+
+function railsByCell(rails: DressingRail[]): Map<string, DressingRail[]> {
+  const cells = new Map<string, DressingRail[]>();
+  for (const rail of rails) {
+    const middle = Math.floor(rail.pts.length / 4) * 2;
+    const key = `${Math.floor(rail.pts[middle]! / RAIL_CELL)},${Math.floor(rail.pts[middle + 1]! / RAIL_CELL)}`;
+    const cell = cells.get(key);
+    if (cell) cell.push(rail);
+    else cells.set(key, [rail]);
+  }
+  return cells;
+}
+
 export function buildRail(quality: Quality): { group: THREE.Group; trains: TrainAgent[]; mesh: THREE.InstancedMesh | null } {
   const group = new THREE.Group();
   group.name = "dressing-rail";
-  const ballast = new MeshAccum();
-  const steel = new MeshAccum();
-  const sleepers = new MeshAccum();
   const rails = mainlineRails();
   const limit = quality === "low" ? 90 : quality === "medium" ? 200 : rails.length;
   const drawn = rails.slice(0, limit);
-  for (const rail of drawn) {
-    addBallastBed(ballast, rail.pts);
-    addRailBar(steel, rail.pts, -GAUGE);
-    addRailBar(steel, rail.pts, GAUGE);
+  const ballastMaterial = surfaceMaterial(0.92);
+  const sleeperMaterial = surfaceMaterial(0.9);
+  const steelMaterial = surfaceMaterial(0.28, 0.62);
+  // One mesh per part of town lets the camera and shadow passes skip track they cannot see.
+  for (const local of railsByCell(drawn).values()) {
+    const ballast = new MeshAccum();
+    const steel = new MeshAccum();
+    const sleepers = new MeshAccum();
+    for (const rail of local) {
+      addBallastBed(ballast, rail.pts);
+      addRailBar(steel, rail.pts, -GAUGE);
+      addRailBar(steel, rail.pts, GAUGE);
+    }
+    addSleepers(sleepers, local, sleeperStep(quality));
+    const ballastMesh = meshFrom(ballast, ballastMaterial, "rail-ballast", "stone", "road");
+    const sleeperMesh = meshFrom(sleepers, sleeperMaterial, "rail-sleepers", "stone", "road");
+    const steelMesh = meshFrom(steel, steelMaterial, "rail-steel", "metal", "road");
+    if (ballastMesh) group.add(ballastMesh);
+    if (sleeperMesh) group.add(sleeperMesh);
+    if (steelMesh) group.add(steelMesh);
   }
-  addSleepers(sleepers, drawn, sleeperStep(quality));
-  const ballastMesh = meshFrom(ballast, surfaceMaterial(0.92), "rail-ballast", "stone", "road");
-  const sleeperMesh = meshFrom(sleepers, surfaceMaterial(0.9), "rail-sleepers", "stone", "road");
-  const steelMesh = meshFrom(steel, surfaceMaterial(0.28, 0.62), "rail-steel", "metal", "road");
-  if (ballastMesh) group.add(ballastMesh);
-  if (sleeperMesh) group.add(sleeperMesh);
-  if (steelMesh) group.add(steelMesh);
 
   const trains: TrainAgent[] = [];
   const trainCount = quality === "low" ? 1 : quality === "medium" ? 3 : 5;

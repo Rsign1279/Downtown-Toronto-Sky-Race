@@ -1,4 +1,4 @@
-import type { WebGLRenderer } from "three";
+import type { Material, MeshPhysicalMaterial, WebGLRenderer } from "three";
 
 const software = new WeakMap<WebGLRenderer, boolean>();
 
@@ -15,4 +15,15 @@ export function softwareRenderer(renderer: WebGLRenderer): boolean {
 
 export function renderScale(renderer: WebGLRenderer): number {
   return softwareRenderer(renderer) ? Math.min(1, 400 / renderer.domElement.width) : 1;
+}
+
+// One refracting window makes three draw the whole opaque city a second time for every view.
+// CPU rasterizers blend the glass instead. Real GPUs keep the refraction.
+export function blendTransmission(material: Material): void {
+  const glass = material as MeshPhysicalMaterial;
+  if (!glass.isMeshPhysicalMaterial || !(glass.transmission > 0)) return;
+  glass.opacity *= 1 - 0.6 * glass.transmission;
+  glass.transmission = 0;
+  glass.transparent = true;
+  glass.needsUpdate = true;
 }
