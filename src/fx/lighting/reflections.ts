@@ -1,5 +1,6 @@
 import { renderScale, softwareRenderer } from "../../render/software";
 import * as THREE from "three";
+import type { SceneHaze } from "../postfx/volumetrics";
 import { lightingBudget } from "./budgets";
 import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
 
@@ -64,6 +65,27 @@ function applyObliqueClip(camera: THREE.PerspectiveCamera, plane: THREE.Plane, c
   projection.elements[14] = clipPlane.w;
 }
 
+// Shared by both mirrors and filled from the haze the volumetric pass last drew.
+const hazeUniforms = {
+  hazeFog: { value: 0 },
+  hazeAerial: { value: 0 },
+  hazeAmbient: { value: new THREE.Vector3() },
+  hazeSun: { value: new THREE.Vector3() },
+  hazeSunDirection: { value: new THREE.Vector3(0, 1, 0) },
+};
+
+export function syncReflectionHaze(scene: THREE.Scene): typeof hazeUniforms {
+  const haze = scene.userData.haze as SceneHaze | undefined;
+  hazeUniforms.hazeFog.value = haze?.fog ?? 0;
+  hazeUniforms.hazeAerial.value = haze?.aerial ?? 0;
+  if (haze) {
+    hazeUniforms.hazeAmbient.value.copy(haze.ambient);
+    hazeUniforms.hazeSun.value.copy(haze.sun);
+    hazeUniforms.hazeSunDirection.value.copy(haze.sunDirection);
+  }
+  return hazeUniforms;
+}
+
 function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -79,6 +101,9 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       time: { value: 0 },
       roughness: { value: kind === "water" ? 0.12 : 0.28 },
       water: { value: kind === "water" ? 1 : 0 },
+      tDepth: { value: null },
+      mirrorInverse: { value: new THREE.Matrix4() },
+      ...hazeUniforms,
     },
     vertexShader: `
       uniform mat4 textureMatrix;
@@ -100,11 +125,38 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       uniform float time;
       uniform float roughness;
       uniform float water;
+      uniform sampler2D tDepth;
+      uniform mat4 mirrorInverse;
+      uniform float hazeFog;
+      uniform float hazeAerial;
+      uniform vec3 hazeAmbient;
+      uniform vec3 hazeSun;
+      uniform vec3 hazeSunDirection;
       varying vec4 vUv;
       varying vec3 vWorld;
       varying vec3 vView;
       float hash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      // Haze thickness along a path, the closed form of what the volumetric pass adds up in steps.
+      float hazeDepth(float path, float rise) {
+        float k = 0.028 * max(rise, 1e-3);
+        return hazeFog * (1.0 - exp(-k * path)) / k + hazeAerial * 0.0065 * (path - (1.0 - exp(-0.0032 * path)) / 0.0032);
+      }
+      // The volumetric pass only sees as far as the surface. This adds the rest of the light's way.
+      vec3 throughHaze(vec3 color, vec2 uv, vec3 ray) {
+        if (hazeFog + hazeAerial <= 0.0) return color;
+        float raw = texture2D(tDepth, uv).r;
+        vec4 point = mirrorInverse * vec4(vec3(uv, raw) * 2.0 - 1.0, 1.0);
+        float total = raw >= 1.0 ? 420.0 : min(length(point.xyz / point.w), 420.0);
+        float near = min(distance(cameraPosition, vWorld), 420.0);
+        float before = exp(-hazeDepth(near, ray.y));
+        float after = exp(-hazeDepth(max(total, near), ray.y));
+        float c = dot(ray, hazeSunDirection);
+        float phase = 0.6156 / (12.5663706 * pow(max(1.3844 - 1.24 * c, 1e-3), 1.5));
+        vec3 light = hazeAmbient + hazeSun * (0.35 + phase * 2.4);
+        float keep = (1.0 - 0.46 * min(1.0 - after, 0.38)) / (1.0 - 0.46 * min(1.0 - before, 0.38));
+        return color * keep + light * (before - after) * 0.7;
       }
       void main() {
         vec2 uv = vUv.xy / max(vUv.w, 1e-4);
@@ -122,6 +174,7 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
         refl += texture2D(tDiffuse, uv + vec2(0.0, blur)).rgb;
         refl *= 0.25;
         vec3 viewDir = normalize(cameraPosition - vWorld);
+        refl = throughHaze(refl, uv, vec3(-viewDir.x, abs(viewDir.y), -viewDir.z));
         float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
         float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
         float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
@@ -146,6 +199,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
     type: THREE.HalfFloatType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
+    depthTexture: new THREE.DepthTexture(width, height, THREE.UnsignedIntType),
   });
   const textureMatrix = new THREE.Matrix4();
   const lakeMat = makeReflectorMaterial("water");
@@ -277,6 +331,9 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       textureMatrix.multiply(reflectCam.matrixWorldInverse);
       lakeMat.uniforms.textureMatrix!.value.copy(textureMatrix);
       roadMat.uniforms.textureMatrix!.value.copy(textureMatrix);
+      syncReflectionHaze(ctx.scene);
+      lakeMat.uniforms.tDepth!.value = target.depthTexture;
+      roadMat.uniforms.tDepth!.value = target.depthTexture;
       lakeMat.uniforms.tDiffuse!.value = target.texture;
       roadMat.uniforms.tDiffuse!.value = target.texture;
       const mirror = overlays.getObjectByName("lighting-lake-reflector");
@@ -288,6 +345,8 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       heldFrames = 0;
       heldLook = look2;
       lastMatrix.copy(textureMatrix);
+      lakeMat.uniforms.mirrorInverse!.value.copy(reflectCam.projectionMatrix).invert();
+      roadMat.uniforms.mirrorInverse!.value.copy(lakeMat.uniforms.mirrorInverse!.value);
 
       overlays.visible = false;
       const current = ctx.renderer.getRenderTarget();

@@ -242,6 +242,7 @@ export class PostfxPipeline {
     this.stretch?.material.dispose();
     this.dof.dispose();
     this.volume.dispose();
+    delete this.ctx.scene.userData.haze;
     this.hdr.dispose();
     this.ping.dispose();
     this.pong.dispose();

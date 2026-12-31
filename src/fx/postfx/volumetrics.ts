@@ -181,6 +181,15 @@ interface Cone {
   range: number;
 }
 
+/** The haze this pass last drew, left on the scene for mirrors, whose light crosses more of it. */
+export interface SceneHaze {
+  fog: number;
+  aerial: number;
+  ambient: THREE.Vector3;
+  sun: THREE.Vector3;
+  sunDirection: THREE.Vector3;
+}
+
 const MAX_SHADOW_MAPS = 3;
 
 // Cascaded shadows turn the base sun off and light the scene from cascade lights instead.
@@ -309,6 +318,7 @@ export class VolumePass {
   ): void {
     const t0 = performance.now();
     if (!this.enabled) {
+      delete scene.userData.haze;
       this.copyMat.uniforms.tColor!.value = input;
       this.blit.draw(renderer, this.copyMat, output);
       this.lastMs = performance.now() - t0;
@@ -341,6 +351,15 @@ export class VolumePass {
     this.volumeMat.uniforms.uCones!.value = tune.cones;
     this.volumeMat.uniforms.uAerial!.value = tune.aerial;
     this.volumeMat.uniforms.uSteps!.value = this.steps;
+
+    const haze: SceneHaze = {
+      fog: tune.fog,
+      aerial: tune.aerial,
+      ambient: this.volumeMat.uniforms.uFogColor!.value.clone().multiplyScalar(0.42),
+      sun: this.volumeMat.uniforms.uSunColor!.value.clone().multiplyScalar(this.volumeMat.uniforms.uShafts!.value),
+      sunDirection: sunDir.clone(),
+    };
+    scene.userData.haze = haze;
 
     const casters = sunShadowLights(sun);
     const matrices = this.volumeMat.uniforms.uShadowMatrix!.value as THREE.Matrix4[];

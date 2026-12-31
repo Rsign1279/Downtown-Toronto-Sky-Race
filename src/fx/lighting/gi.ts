@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CITY } from "../../world/cityData";
 import { CITY_BOUNDS } from "../../world/cityWorld";
+import { activeSunLight } from "../postfx/volumetrics";
 import { lightingBudget } from "./budgets";
 import type { FeatureRuntime, LightingContext, LightingQuality } from "./types";
 
@@ -160,6 +161,19 @@ export function bounceAt(x: number, z: number): { r: number; g: number; b: numbe
   return { r: r / w, g: g / w, b: b / w };
 }
 
+// Averaged over walls facing every way, a sun ray meets a vertical wall at 1/pi of its horizontal part.
+const WALL_AVERAGE = 1 / Math.PI;
+
+/** Light arriving on an average facade. Its colour times this is what the street gets back. */
+export function facadeLight(sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight): { r: number; g: number; b: number } {
+  const light = activeSunLight(sun);
+  const toSun = light.position.clone().sub(light.target.position).normalize();
+  const direct = light.intensity * Math.hypot(toSun.x, toSun.z) * WALL_AVERAGE;
+  const channel = (key: "r" | "g" | "b"): number =>
+    light.color[key] * direct + (hemi.color[key] + hemi.groundColor[key]) * 0.5 * hemi.intensity;
+  return { r: channel("r"), g: channel("g"), b: channel("b") };
+}
+
 export function evaluateCornellBleed(): {
   redFloorR: number;
   redFloorG: number;
@@ -228,7 +242,7 @@ function patchMaterial(material: THREE.Material, uniforms: Record<string, THREE.
         if (giEnabled > 0.5) {
           float canyon = mix(0.42, 1.0, giSkyVis);
           reflectedLight.indirectDiffuse *= canyon;
-          reflectedLight.indirectDiffuse += giBounce * (1.0 - giSkyVis) * 0.18;
+          reflectedLight.indirectDiffuse += giBounce * (1.0 - giSkyVis) * BRDF_Lambert(material.diffuseColor);
         }`,
       );
   };
@@ -278,7 +292,8 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
       const vis = skyVisibilityAt(p.x, Math.max(1.2, p.y * 0.15), p.z);
       const bounce = bounceAt(p.x, p.z);
       uniforms.giSkyVis.value = vis;
-      uniforms.giBounce.value.set(bounce.r, bounce.g, bounce.b);
+      const light = facadeLight(ctx.sun, ctx.hemi);
+      uniforms.giBounce.value.set(bounce.r * light.r, bounce.g * light.g, bounce.b * light.b);
       const key = `${state.timeOfDay}|${state.weather}`;
       if (key !== lastKey) {
         lastKey = key;
