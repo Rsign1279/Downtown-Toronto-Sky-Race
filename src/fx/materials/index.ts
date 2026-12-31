@@ -1,4 +1,4 @@
-import { applyMaterials, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
+import { applyMaterials, refreshBevels, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
 import { bevelBox, CAMERA_BEVEL_STEP } from "./bevel";
 import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
 import { sssGate } from "./sss";
@@ -95,7 +95,11 @@ export function createModule(ctx: FxContext): MaterialsModule {
       const foliageFar = Boolean(matrix) && Math.hypot((matrix?.[12] ?? 0) - ctx.camera.position.x, (matrix?.[14] ?? 0) - ctx.camera.position.z) > 180;
       ctx.camera.getWorldPosition(cameraWorld);
       const cameraMoved = cameraWorld.distanceTo(lastBevelCamera) > CAMERA_BEVEL_STEP;
-      if (countMeshes() !== meshCount || foliageFar || (toggles.bevels && quality !== "low" && cameraMoved)) apply();
+      if (countMeshes() !== meshCount || foliageFar) apply();
+      else if (toggles.bevels && quality !== "low" && cameraMoved) {
+        lastStats = { ...lastStats, beveled: refreshBevels(ctx.scene, quality, ctx.camera, toggles.bevels) };
+        ctx.camera.getWorldPosition(lastBevelCamera);
+      }
       time += dt;
       wetness = state.wetness;
       snow = state.weather === "snow" ? Math.max(state.wetness * 0.35, 0.45) : 0;

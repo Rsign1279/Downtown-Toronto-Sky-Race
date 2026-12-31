@@ -5,9 +5,9 @@ export const MIN_BEVEL_DIM = 0.045;
 export const MIN_BEVEL_RADIUS = 0.008;
 export const MAX_BEVEL_RADIUS_FACTOR = 0.42;
 export const CURB_THICKNESS = 0.16;
-export const CURB_BEVEL_RADIUS = 0.018;
+export const CURB_BEVEL_RADIUS = 0.024;
 export const BARRIER_THICKNESS = 0.16;
-export const BARRIER_BEVEL_RADIUS = 0.025;
+export const BARRIER_BEVEL_RADIUS = 0.032;
 export const CAMERA_BEVEL_STEP = 6;
 export const NEARBY_CURB_TRIANGLE_BUDGET = 12000;
 
@@ -665,6 +665,22 @@ function segmentCenter(segment: RibbonSegment): THREE.Vector3 {
   return segment.start.clone().add(segment.end).multiplyScalar(0.5).setY((segment.y0 + segment.y1) * 0.5);
 }
 
+function segmentDistance(segment: RibbonSegment, cameraLocal: THREE.Vector3): number {
+  const start = segment.start;
+  const end = segment.end;
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const len2 = dx * dx + dz * dz;
+  let t = 0;
+  if (len2 > 1e-8) {
+    t = ((cameraLocal.x - start.x) * dx + (cameraLocal.z - start.z) * dz) / len2;
+    t = Math.max(0, Math.min(1, t));
+  }
+  const px = start.x + dx * t;
+  const pz = start.z + dz * t;
+  return Math.hypot(cameraLocal.x - px, cameraLocal.z - pz);
+}
+
 function outwardForSegment(segment: RibbonSegment, all: RibbonSegment[]): THREE.Vector3 {
   const dir = segment.end.clone().sub(segment.start).setY(0);
   const len = dir.length() || 1;
@@ -884,11 +900,11 @@ export function rebuildNearbyRibbon(
   const radius = kind === "curb" ? CURB_BEVEL_RADIUS : BARRIER_BEVEL_RADIUS;
   const segs = ribbonBevelSegments(quality);
   const withColor = Boolean(source.getAttribute("color"));
-  const nearbyRaw = rawSegments.filter((segment) => segmentCenter(segment).distanceTo(cameraLocal) <= nearbyLimit);
+  const nearbyRaw = rawSegments.filter((segment) => segmentDistance(segment, cameraLocal) <= nearbyLimit);
   if (nearbyRaw.length === 0) return null;
   const segments = mergeCollinear(nearbyRaw);
   const ranked = segments
-    .map((segment) => ({ segment, distance: segmentCenter(segment).distanceTo(cameraLocal) }))
+    .map((segment) => ({ segment, distance: segmentDistance(segment, cameraLocal) }))
     .sort((a, b) => a.distance - b.distance);
 
   const nearby: RibbonSegment[] = [];

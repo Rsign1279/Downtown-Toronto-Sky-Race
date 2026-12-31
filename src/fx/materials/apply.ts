@@ -250,7 +250,7 @@ export function applyMaterials(
       const size = boxSizeOf(mesh.geometry);
       if (size && canBevelDimensions(size.w, size.h, size.d)) {
         const minDim = Math.min(size.w, size.h, size.d);
-        const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.14 : 0.08));
+        const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.09 : 0.08));
         const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
         mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
         stats.beveled += 1;
@@ -259,6 +259,54 @@ export function applyMaterials(
   });
 
   return stats;
+}
+
+export function refreshBevels(
+  root: THREE.Object3D,
+  quality: Quality,
+  camera: THREE.Camera,
+  bevels: boolean,
+): number {
+  const cameraPos = new THREE.Vector3();
+  camera.getWorldPosition(cameraPos);
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
+    const backup = backups.get(mesh);
+    if (!backup) return;
+    mesh.geometry = backup.geometry;
+  });
+  disposeOwnedBevelGeometries();
+  if (!bevels || quality === "low") return 0;
+
+  let beveled = 0;
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
+    if (!mesh.geometry) return;
+    const ribbon = isRibbonMesh(mesh);
+    if (ribbon) {
+      const source = backups.get(mesh)?.geometry ?? mesh.geometry;
+      mesh.updateWorldMatrix(true, false);
+      const cameraLocal = cameraPos.clone();
+      mesh.worldToLocal(cameraLocal);
+      const rebuilt = rebuildNearbyRibbon(source, cameraLocal, quality, ribbon);
+      if (rebuilt) {
+        mesh.geometry = ownBevelGeometry(rebuilt.geometry);
+        beveled += rebuilt.rebuilt;
+      }
+      return;
+    }
+    if (!shouldBevelMesh(mesh, cameraPos, quality)) return;
+    const size = boxSizeOf(mesh.geometry);
+    if (!size || !canBevelDimensions(size.w, size.h, size.d)) return;
+    const minDim = Math.min(size.w, size.h, size.d);
+    const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.09 : 0.08));
+    const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
+    mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
+    beveled += 1;
+  });
+  return beveled;
 }
 
 export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: number, dirt: number, time: number, sssGate = 1, sssEnabled = true): void {

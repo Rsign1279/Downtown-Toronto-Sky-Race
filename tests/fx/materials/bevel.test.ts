@@ -185,6 +185,13 @@ describe("beveled geometry", () => {
     expect(rebuilt!.addedTriangles).toBeLessThan(12000);
     const farOnly = rebuildNearbyRibbon(curbQuadGeometry(), new THREE.Vector3(0, 1, 200), "high", "curb");
     expect(farOnly).toBeNull();
+    const long = curbQuadGeometry();
+    const position = long.getAttribute("position");
+    position.setX(1, 70);
+    position.setX(2, 70);
+    const endNear = rebuildNearbyRibbon(long, new THREE.Vector3(1, 1.2, 4), "high", "curb");
+    expect(endNear).not.toBeNull();
+    expect(endNear!.rebuilt).toBeGreaterThan(0);
   });
 
   it("restores original geometry when bevels toggle off", () => {
