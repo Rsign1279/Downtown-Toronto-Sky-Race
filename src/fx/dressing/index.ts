@@ -18,15 +18,12 @@ import {
   broadleafTreeGeometry,
   foliageMaterial,
   impostorMaterial,
-  loadScannedVegetation,
   treeImpostorGeometry,
-  type ScannedPart,
-  type ScannedVegetation,
 } from "./trees";
 import { buildRailBridges } from "./bridges";
 import { buildStreetcars, updateStreetcars, type StreetcarAgent } from "./streetcars";
 import { planDressing, type DressingPlan } from "./place";
-import { addParkShrubs, buildParks } from "./parks";
+import { buildParks } from "./parks";
 import { buildRail, updateTrains, type TrainAgent } from "./rail";
 import { buildStreets } from "./streets";
 import { buildTraffic, updateTraffic, type TrafficAgent } from "./traffic";
@@ -118,14 +115,6 @@ export function createModule(ctx: DressingContext): DressingModule {
   let streetcarMesh: THREE.InstancedMesh | null = null;
   let bridges: THREE.Group | null = null;
   let sailMesh: THREE.InstancedMesh | null = null;
-  let scanned: ScannedVegetation | null = null;
-  let closeJacaranda: THREE.InstancedMesh | null = null;
-  const closeDummy = new THREE.Object3D();
-  const closeTint = new THREE.Color();
-  const CLOSE_MESH_M = 42;
-  const LOD_MESH_M = 125;
-  const CLOSE_JACARANDA_M = 55;
-  const CLOSE_JACARANDA_CAP = 8;
 
   const layers: Record<string, ChunkedLayer> = {
     streetlights: new ChunkedLayer({
@@ -269,15 +258,8 @@ export function createModule(ctx: DressingContext): DressingModule {
     layers.benches?.setPlacements(plan.benches);
     layers.bins?.setPlacements(plan.bins);
     layers.shelters?.setPlacements(plan.shelters);
-    if (scanned) {
-      layers.trees0?.setPlacements(plan.trees);
-      layers.trees1?.setPlacements([]);
-      layers.trees2?.setPlacements([]);
-      layers.trees3?.setPlacements([]);
-    } else {
-      for (let species = 0; species < 4; species++) {
-        layers[`trees${species}`]?.setPlacements(plan.trees.filter((item) => item.variant % 4 === species));
-      }
+    for (let species = 0; species < 4; species++) {
+      layers[`trees${species}`]?.setPlacements(plan.trees.filter((item) => item.variant % 4 === species));
     }
     layers.treeImpostors?.setPlacements(plan.trees);
     layers.barriers?.setPlacements(plan.barriers);
@@ -324,7 +306,6 @@ export function createModule(ctx: DressingContext): DressingModule {
     streetcars = streetcarBuild.agents;
     streetcarMesh = streetcarBuild.mesh;
     root.add(streets, parks, rail, bridges, water, trafficGroup, streetcarGroup);
-    if (scanned && parks) addParkShrubs(parks, scanned.shrub, quality);
     applyVisibility();
   }
 
@@ -337,7 +318,6 @@ export function createModule(ctx: DressingContext): DressingModule {
     }
     if (streets) streets.visible = toggles.enabled.streets;
     if (parks) parks.visible = vegetation;
-    if (closeJacaranda) closeJacaranda.visible = vegetation;
     if (rail) rail.visible = toggles.enabled.rail;
     if (water) water.visible = toggles.enabled.waterfront;
     if (trafficGroup) trafficGroup.visible = toggles.enabled.traffic;
@@ -351,150 +331,7 @@ export function createModule(ctx: DressingContext): DressingModule {
     rebuildStatic();
   }
 
-  function scannedMaterial(part: ScannedPart): THREE.Material {
-    return part.material as THREE.Material;
-  }
-
-  function adoptScannedTrees(assets: ScannedVegetation): void {
-    for (const species of [0, 1, 2, 3]) {
-      const layer = layers[`trees${species}`];
-      if (!layer) continue;
-      layer.dispose();
-      root.remove(layer.group);
-    }
-    layers.trees0 = new ChunkedLayer({
-      name: "dressing-trees-scanned",
-      geometry: assets.island.geometry,
-      lodGeometry: assets.islandLod.geometry,
-      material: scannedMaterial(assets.island),
-      lodMaterial: scannedMaterial(assets.islandLod),
-      surface: "foliage",
-      kind: "vegetation",
-      lodByInstance: true,
-      lodDistance: CLOSE_MESH_M,
-      maxDistance: 900,
-      varyColor: false,
-    });
-    root.add(layers.trees0.group);
-    const previousImpostors = layers.treeImpostors;
-    if (previousImpostors) {
-      previousImpostors.dispose();
-      root.remove(previousImpostors.group);
-    }
-    layers.treeImpostors = new ChunkedLayer({
-      name: "dressing-tree-impostors",
-      geometry: treeImpostorGeometry(),
-      material: impostorMaterial(),
-      surface: "foliage",
-      kind: "vegetation",
-      minDistance: 0,
-      maxDistance: 1650,
-      varyColor: false,
-    });
-    root.add(layers.treeImpostors.group);
-    for (const species of [1, 2, 3]) {
-      layers[`trees${species}`] = new ChunkedLayer({
-        name: `dressing-trees-empty-${species}`,
-        geometry: assets.islandLod.geometry,
-        material: scannedMaterial(assets.islandLod),
-        surface: "foliage",
-        kind: "vegetation",
-        varyColor: false,
-      });
-      root.add(layers[`trees${species}`]!.group);
-    }
-    disposeCloseTrees();
-    closeJacaranda = new THREE.InstancedMesh(assets.jacaranda.geometry, assets.jacaranda.material, CLOSE_JACARANDA_CAP);
-    closeJacaranda.name = "dressing-trees-jacaranda";
-    closeJacaranda.frustumCulled = false;
-    closeJacaranda.castShadow = false;
-    closeJacaranda.receiveShadow = true;
-    closeJacaranda.userData.surface = "foliage";
-    closeJacaranda.userData.kind = "vegetation";
-    root.add(closeJacaranda);
-  }
-
-  function compactInstances(
-    mesh: THREE.InstancedMesh,
-    cam: THREE.Vector3,
-    keep: (dist: number, key: string) => boolean,
-  ): void {
-    let kept = 0;
-    for (let i = 0; i < mesh.count; i++) {
-      mesh.getMatrixAt(i, closeDummy.matrix);
-      closeDummy.matrix.decompose(closeDummy.position, closeDummy.quaternion, closeDummy.scale);
-      const dist = Math.hypot(closeDummy.position.x - cam.x, closeDummy.position.z - cam.z);
-      const key = `${closeDummy.position.x.toFixed(2)},${closeDummy.position.z.toFixed(2)}`;
-      if (!keep(dist, key)) continue;
-      if (kept !== i) {
-        mesh.setMatrixAt(kept, closeDummy.matrix);
-        if (mesh.instanceColor) {
-          mesh.getColorAt(i, closeTint);
-          mesh.setColorAt(kept, closeTint);
-        }
-      }
-      kept += 1;
-    }
-    mesh.count = kept;
-    mesh.visible = kept > 0;
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }
-
-  function updateCloseTrees(camera: THREE.Camera): void {
-    if (!scanned || !closeJacaranda) return;
-    const cam = camera.position;
-    const jacarandaKeys = new Set<string>();
-    let jacarandaCount = 0;
-    for (const tree of plan.trees) {
-      if (tree.variant !== 0) continue;
-      const dist = Math.hypot(tree.x - cam.x, tree.z - cam.z);
-      if (dist > CLOSE_JACARANDA_M || jacarandaCount >= CLOSE_JACARANDA_CAP) continue;
-      closeDummy.position.set(tree.x, tree.y, tree.z);
-      closeDummy.rotation.set(0, tree.yaw, 0);
-      closeDummy.scale.setScalar(tree.scale);
-      closeDummy.updateMatrix();
-      closeJacaranda.setMatrixAt(jacarandaCount, closeDummy.matrix);
-      jacarandaKeys.add(`${tree.x.toFixed(2)},${tree.z.toFixed(2)}`);
-      jacarandaCount += 1;
-    }
-    closeJacaranda.count = jacarandaCount;
-    closeJacaranda.instanceMatrix.needsUpdate = true;
-
-    layers.trees0?.group.traverse((node) => {
-      const mesh = node as THREE.InstancedMesh;
-      if (!mesh.isInstancedMesh || !mesh.visible) return;
-      const lodMesh = mesh.name.includes("-lod-");
-      compactInstances(mesh, cam, (dist, key) => {
-        if (jacarandaKeys.has(key)) return false;
-        return lodMesh ? dist <= LOD_MESH_M : dist <= CLOSE_MESH_M + 2;
-      });
-    });
-
-    layers.treeImpostors?.group.traverse((node) => {
-      const mesh = node as THREE.InstancedMesh;
-      if (!mesh.isInstancedMesh || !mesh.visible) return;
-      compactInstances(mesh, cam, (dist) => dist >= LOD_MESH_M - 8);
-    });
-  }
-
-  function disposeCloseTrees(): void {
-    if (closeJacaranda) {
-      root.remove(closeJacaranda);
-      closeJacaranda.dispose();
-      closeJacaranda = null;
-    }
-  }
-
   rebuildAll();
-  void loadScannedVegetation().then((assets) => {
-    if (!assets) return;
-    scanned = assets;
-    adoptScannedTrees(assets);
-    applyPlan();
-    if (parks) addParkShrubs(parks, assets.shrub, quality);
-    applyVisibility();
-  });
 
   function scannedPropMaterial(materials: THREE.Material[]): THREE.Material | THREE.Material[] {
     return materials.length === 1 ? materials[0]! : materials;
@@ -619,7 +456,6 @@ export function createModule(ctx: DressingContext): DressingModule {
     update(dt, state: DressingState) {
       time += dt;
       for (const layer of Object.values(layers)) layer.update(ctx.camera);
-      updateCloseTrees(ctx.camera);
       if (toggles.enabled.rail) updateTrains(trains, trainMesh, dt);
       if (toggles.enabled.waterfront) updateBoats(boats, boatMesh ?? sailMesh, time);
       if (toggles.enabled.traffic) updateTraffic(traffic, trafficMesh, dt, ctx.camera);
@@ -639,7 +475,6 @@ export function createModule(ctx: DressingContext): DressingModule {
       disposed = true;
       panel.remove();
       for (const layer of Object.values(layers)) layer.dispose();
-      disposeCloseTrees();
       clearGroup(streets);
       clearGroup(parks);
       clearGroup(rail);
@@ -678,13 +513,6 @@ export function createModule(ctx: DressingContext): DressingModule {
         const count = index ? index.count : position ? position.count : 0;
         triangles += count / 3;
       });
-      if (closeJacaranda?.visible && closeJacaranda.count > 0) {
-        drawCalls += 1;
-        const index = closeJacaranda.geometry.getIndex();
-        const position = closeJacaranda.geometry.getAttribute("position");
-        const count = index ? index.count : position.count;
-        triangles += (count / 3) * closeJacaranda.count;
-      }
       return {
         instances,
         visibleInstances,

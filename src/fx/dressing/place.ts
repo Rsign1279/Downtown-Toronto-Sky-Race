@@ -1,7 +1,8 @@
 import { CITY } from "../../world/cityData";
 import { circuitEdges } from "../../world/cityWorld";
 import { DRESSING } from "./data";
-import { insideBuildingFootprint, onCircuitLine, onRacingSurface, sidewalkPoint } from "./exclusion";
+import { inChaseCorridor, insideBuildingFootprint, onCircuitLine, onRacingSurface, sidewalkPoint } from "./exclusion";
+import { treeScaleLimits } from "./trees";
 import {
   distToSegment,
   inVisualBounds,
@@ -359,15 +360,19 @@ function placeTree(
 ): boolean {
   if (!inVisualBounds(x, z, 20)) return false;
   if (onRacingSurface(x, z, 0.55)) return false;
+  if (inChaseCorridor(x, z)) return false;
   if (insideBuildingFootprint(x, z, 0.35)) return false;
   if (onPitch(x, z)) return false;
+  const variant = rng.int(0, 4);
+  const limits = treeScaleLimits(variant % 4);
+  const rawScale = scale * rng.range(0.86, 1.16);
   list.push({
     x,
     y,
     z,
     yaw: yaw + rng.signed() * 0.18,
-    scale: scale * rng.range(0.86, 1.16),
-    variant: rng.int(0, 4),
+    scale: Math.min(limits.max, Math.max(limits.min, rawScale)),
+    variant,
     tint: rng.next(),
   });
   return true;

@@ -87,6 +87,20 @@ export function onCircuitLine(x: number, z: number, circuitId: string | null, pa
   return false;
 }
 
+/** Keep trunks and low canopy out of the chase camera corridor on every circuit. */
+export function inChaseCorridor(x: number, z: number, pad = 4.2): boolean {
+  const road = nearestRoadDistance(x, z);
+  const reach = road.half + pad;
+  for (const circuit of CITY.circuits) {
+    for (let i = 0; i < circuit.line.length - 2; i += 2) {
+      if (distToSegment(x, z, circuit.line[i]!, circuit.line[i + 1]!, circuit.line[i + 2]!, circuit.line[i + 3]!) <= reach) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function sidewalkPoint(
   x: number,
   z: number,
