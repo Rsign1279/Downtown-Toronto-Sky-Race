@@ -368,9 +368,10 @@ export function dofTune(
   cinematic: boolean,
   focusDistance = 12,
   closeCamera = false,
+  scenic = false,
 ): { fStop: number; focal: number } {
   const focus = Math.max(finiteOr(focusDistance, 12), 1.2);
-  if (focus > 72) return { fStop: 11, focal: 0.04 };
+  if (focus > 72 || (scenic && focus > 32)) return { fStop: 11, focal: 0.04 };
   if (driving && !cinematic) return { fStop: 14, focal: 0.035 };
   if (cinematic && closeCamera) return { fStop: 5.6, focal: 0.04 };
   if (cinematic) {
@@ -389,11 +390,12 @@ export function dofMaxBlurPixels(
   screenHeight: number,
   focusDistance = 12,
   closeCamera = false,
+  scenic = false,
 ): number {
   const height = Math.max(finiteOr(screenHeight, 1080), 1);
   const scale = height / 1080;
   const focus = Math.max(finiteOr(focusDistance, 12), 1.2);
-  if (focus > 72) return Math.max(1.2, 2.4 * scale);
+  if (focus > 72 || (scenic && focus > 32)) return Math.max(1.2, 2.4 * scale);
   if (driving && !cinematic) return Math.max(1.15, 2.1 * scale);
   if (cinematic && closeCamera) return Math.max(4, 7 * scale);
   if (cinematic) {

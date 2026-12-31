@@ -96,6 +96,13 @@ function carInFront(camera: THREE.PerspectiveCamera, object: THREE.Object3D): bo
   return Math.abs(projected.x) < 1.45 && Math.abs(projected.y) < 1.45 && projected.z < 1;
 }
 
+function carNearCenter(camera: THREE.PerspectiveCamera, object: THREE.Object3D): boolean {
+  const point = new THREE.Vector3();
+  object.getWorldPosition(point);
+  const projected = point.project(camera);
+  return Math.abs(projected.x) < 0.55 && Math.abs(projected.y) < 0.72 && projected.z < 1;
+}
+
 function viewFocusDistance(scene: THREE.Scene, camera: THREE.PerspectiveCamera): number | null {
   camera.updateMatrixWorld();
   const raycaster = new THREE.Raycaster();
@@ -161,11 +168,16 @@ function adjustedFocus(distance: number, camera: THREE.PerspectiveCamera, query:
   return Math.min(Math.max(focus, 1.2), far * 0.5);
 }
 
-export function estimateFocusDistance(
+export interface FocusEstimate {
+  distance: number;
+  scenic: boolean;
+}
+
+export function estimateFocus(
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
   query: FocusQuery,
-): number {
+): FocusEstimate {
   camera.updateMatrixWorld();
   if (query.cameraMode === "overhead" || camera.position.y > 80) {
     const tagged = collectTaggedCars(scene);
@@ -173,20 +185,35 @@ export function estimateFocusDistance(
     const carDist = subject ? worldDistance(camera, subject) : Number.POSITIVE_INFINITY;
     const heightFocus = Math.max(40, finiteOr(camera.position.y, 420) * 0.92);
     const focus = Number.isFinite(carDist) ? Math.max(carDist, heightFocus) : heightFocus;
-    return adjustedFocus(focus, camera, query);
+    return { distance: adjustedFocus(focus, camera, query), scenic: true };
   }
   const tagged = collectTaggedCars(scene);
   const subject = pickSubject(camera, tagged.length > 0 ? tagged : collectCarLike(scene));
-  if (subject) {
+  const view = viewFocusDistance(scene, camera);
+  const carSubject = Boolean(query.inMenu || query.inReplay || (subject && carNearCenter(camera, subject)));
+  if (subject && carSubject) {
     const dist = worldDistance(camera, subject);
     if (Number.isFinite(dist) && dist > 0.05) {
-      return adjustedFocus(dist, camera, query);
+      if (view != null && view + 2.5 < dist && !carNearCenter(camera, subject) && !query.inMenu && !query.inReplay) {
+        return { distance: adjustedFocus(view, camera, query), scenic: true };
+      }
+      return { distance: adjustedFocus(dist, camera, query), scenic: false };
     }
   }
-  const view = viewFocusDistance(scene, camera);
-  if (view != null) return adjustedFocus(view, camera, query);
+  if (view != null) return { distance: adjustedFocus(view, camera, query), scenic: true };
   if ((query.cameraMode === "chase" || CLOSE_CAMERAS.has(query.cameraMode)) && !query.inMenu && !query.inReplay) {
-    return adjustedFocus(defaultFocusDistance(camera, query), camera, query);
+    return { distance: adjustedFocus(defaultFocusDistance(camera, query), camera, query), scenic: false };
   }
-  return adjustedFocus(Math.max(48, finiteOr(camera.position.y, 48) * 1.35), camera, query);
+  return {
+    distance: adjustedFocus(Math.max(48, finiteOr(camera.position.y, 48) * 1.35), camera, query),
+    scenic: true,
+  };
+}
+
+export function estimateFocusDistance(
+  scene: THREE.Scene,
+  camera: THREE.PerspectiveCamera,
+  query: FocusQuery,
+): number {
+  return estimateFocus(scene, camera, query).distance;
 }

@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { BloomPass } from "./bloom";
 import { DofPass } from "./dof";
 import { EmitterBoost } from "./emitters";
-import { estimateFocusDistance } from "./focus";
+import { estimateFocus } from "./focus";
 import { drawingSize, makeColorTarget, makeHdrTarget, resizeTarget } from "./gpu";
 import { GradePass } from "./grading";
 import { finiteOr } from "./math";
@@ -117,16 +117,16 @@ export class PostfxPipeline {
     const cinematic = state.inReplay || state.inMenu;
     const driving = !cinematic;
     const closeCamera = state.cameraMode === "hood" || state.cameraMode === "cockpit" || state.cameraMode === "bumper";
-    this.dof.setUsage(driving, cinematic || this.toggles.dofMode === "cinematic", closeCamera);
-    this.dof.setMode(this.toggles.dofMode);
     const focus = this.estimateFocus();
+    this.dof.setUsage(driving, cinematic || this.toggles.dofMode === "cinematic", closeCamera, focus.scenic);
+    this.dof.setMode(this.toggles.dofMode);
     const cameraJump = this.cameraPrimed ? this.ctx.camera.position.distanceTo(this.lastCameraPosition) : 0;
     const cut =
       state.cameraMode !== this.lastCameraMode ||
       cinematic !== this.lastCinematic ||
       cameraJump > 3.5 ||
-      Math.abs(focus - this.dof.focusDistance) > 8;
-    this.dof.setFocus(focus, finiteOr(dt, 0), cut);
+      Math.abs(focus.distance - this.dof.focusDistance) > 8;
+    this.dof.setFocus(focus.distance, finiteOr(dt, 0), cut);
     this.lastCameraMode = state.cameraMode;
     this.lastCinematic = cinematic;
     this.lastCameraPosition.copy(this.ctx.camera.position);
@@ -254,8 +254,8 @@ export class PostfxPipeline {
     }
   }
 
-  private estimateFocus(): number {
-    return estimateFocusDistance(this.ctx.scene, this.ctx.camera, {
+  private estimateFocus(): { distance: number; scenic: boolean } {
+    return estimateFocus(this.ctx.scene, this.ctx.camera, {
       cameraMode: this.lastState.cameraMode,
       inMenu: this.lastState.inMenu,
       inReplay: this.lastState.inReplay,

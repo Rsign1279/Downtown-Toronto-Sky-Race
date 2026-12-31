@@ -212,6 +212,7 @@ export class DofPass {
   private driving = true;
   private cinematic = false;
   private closeCamera = false;
+  private scenic = false;
   private readonly blit: FullscreenPass;
   private coc: THREE.WebGLRenderTarget;
   private nearCoc: THREE.WebGLRenderTarget;
@@ -292,10 +293,11 @@ export class DofPass {
     this.mode = mode;
   }
 
-  setUsage(driving: boolean, cinematic: boolean, closeCamera = false): void {
+  setUsage(driving: boolean, cinematic: boolean, closeCamera = false, scenic = false): void {
     this.driving = driving;
     this.cinematic = cinematic;
     this.closeCamera = closeCamera;
+    this.scenic = scenic;
   }
 
   setFocus(distance: number, dt: number, snap = false): void {
@@ -348,8 +350,8 @@ export class DofPass {
     const near = Math.max(finiteOr(camera.near, 0.1), 1e-3);
     const far = Math.max(finiteOr(camera.far, 4200), near + 1e-2);
     const focus = Math.max(1.2, finiteOr(this.focusDistance, 12));
-    const tune = dofTune(this.quality, this.driving, cinematic, focus, this.closeCamera);
-    const maxCoc = dofMaxBlurPixels(this.quality, this.driving, cinematic, this.height, focus, this.closeCamera);
+    const tune = dofTune(this.quality, this.driving, cinematic, focus, this.closeCamera, this.scenic);
+    const maxCoc = dofMaxBlurPixels(this.quality, this.driving, cinematic, this.height, focus, this.closeCamera, this.scenic);
     const cocScale = this.coc.width / Math.max(this.width, 1);
 
     this.cocMat.uniforms.tDepth!.value = depth;

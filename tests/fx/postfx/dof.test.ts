@@ -114,6 +114,26 @@ describe("postfx autofocus", () => {
     expect(focus).toBeLessThan(40);
   });
 
+  it("focuses a locked skyline view on the facade instead of a distant car", () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4200);
+    camera.position.set(-180, 42, 80);
+    camera.lookAt(-260, 70, -40);
+    camera.updateMatrixWorld();
+    addCarLike(scene, new THREE.Vector3(-1235, 0.4, -345), true, true);
+    const wall = new THREE.Mesh(
+      new THREE.BoxGeometry(80, 60, 2),
+      new THREE.MeshStandardMaterial({ color: 0x6688aa }),
+    );
+    wall.position.set(-230, 56, -10);
+    wall.lookAt(-180, 42, 80);
+    scene.add(wall);
+    scene.updateMatrixWorld(true);
+    const focus = estimateFocusDistance(scene, camera, { cameraMode: "chase", inMenu: false, inReplay: false });
+    expect(focus).toBeGreaterThan(20);
+    expect(focus).toBeLessThan(140);
+  });
+
   it("focuses overhead cameras on the city below", () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4200);

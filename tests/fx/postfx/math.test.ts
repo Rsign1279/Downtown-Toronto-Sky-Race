@@ -118,6 +118,10 @@ describe("postfx math", () => {
     const skylineBlur = cocBlurPixels(260, 220, skyline.focal, skyline.fStop, 0.036, 1080, 26);
     expect(skyline.fStop).toBeGreaterThan(8);
     expect(skylineBlur).toBeLessThan(1.5);
+    const scenic = dofTune("high", true, true, 48, false, true);
+    expect(scenic.fStop).toBeGreaterThan(8);
+    const closeScenic = dofTune("high", true, true, 12, false, true);
+    expect(closeScenic.fStop).toBeLessThan(3);
   });
 
   it("drops height fog with altitude and retunes bloom by time of day", () => {
