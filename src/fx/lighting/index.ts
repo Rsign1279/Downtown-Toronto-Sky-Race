@@ -111,6 +111,8 @@ export function createModule(ctx: LightingContext): LightingModule {
       }
     },
     preRender() {
+      // The shadow pass sets a daytime level each frame, which must not light a scene with the sky off.
+      if (ctx.scene.userData.environmentMuted) ctx.scene.environmentIntensity = 0;
       // Ambient balance belongs to the scene, not to the shadow toggle.
       // It is set before the mirror pass so reflections match the main view.
       if (!lastState.inMenu && lastState.timeOfDay === "day" && lastState.weather === "dry") {

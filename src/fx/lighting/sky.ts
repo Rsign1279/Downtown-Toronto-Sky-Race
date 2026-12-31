@@ -56,6 +56,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
   let time = 0;
   const previousBackground = ctx.scene.background;
   const previousEnv = ctx.scene.environment;
+  let envLevel = 1;
 
   const uniforms = sky.material.uniforms;
 
@@ -112,7 +113,8 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     envTarget?.dispose();
     envTarget = pmrem.fromScene(skyScene, 0, 0.1, 20000, { size: softwareRenderer(ctx.renderer) ? 32 : Math.max(256, lightingBudget(quality).envSize) });
     ctx.scene.environment = envTarget.texture;
-    ctx.scene.environmentIntensity = state.timeOfDay === "night" ? 0.08 : state.timeOfDay === "dusk" ? 0.32 : 0.42;
+    envLevel = state.timeOfDay === "night" ? 0.08 : state.timeOfDay === "dusk" ? 0.32 : 0.42;
+    ctx.scene.environmentIntensity = envLevel;
     uniforms.showSunDisc!.value = previousDisc;
   };
 
@@ -120,11 +122,16 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     setEnabled(on) {
       enabled = on;
       sky.visible = on;
-      if (on && envTarget) ctx.scene.environment = envTarget.texture;
+      ctx.scene.userData.environmentMuted = !on && !previousEnv;
+      if (on && envTarget) {
+        ctx.scene.environment = envTarget.texture;
+        ctx.scene.environmentIntensity = envLevel;
+      }
       if (!on) {
         ctx.scene.background = previousBackground;
-        ctx.scene.environment = previousEnv;
-        ctx.scene.environmentIntensity = 1;
+        // Dropping the map would rebuild every lit shader, so without a fallback it stays at zero strength.
+        ctx.scene.environment = previousEnv ?? envTarget?.texture ?? null;
+        ctx.scene.environmentIntensity = previousEnv ? 1 : 0;
       }
     },
     setQuality(q) {
@@ -162,6 +169,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
       envTarget?.dispose();
       pmrem.dispose();
       ctx.scene.environment = previousEnv;
+      delete ctx.scene.userData.environmentMuted;
     },
     stats() {
       return {

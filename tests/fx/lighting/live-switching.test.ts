@@ -117,6 +117,40 @@ describe("switching lighting on a live scene", () => {
     lighting.dispose();
   });
 
+  it.each(["day", "dusk"] as const)("switches the sky off at %s without rebuilding shaders, then restores it", (timeOfDay) => {
+    const element = () => ({
+      style: {},
+      dataset: {},
+      append() {},
+      appendChild() {},
+      remove() {},
+      addEventListener() {},
+      querySelector: () => null,
+    });
+    vi.stubGlobal("document", { getElementById: () => null, createElement: element, body: element() });
+    vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem() {} } });
+    const { ctx } = makeWorld();
+    const lighting = createModule(ctx);
+    const frame = () => {
+      for (let i = 0; i < 3; i += 1) {
+        lighting.update(1 / 60, { ...DAY, timeOfDay });
+        lighting.preRender();
+        ctx.renderer.render(ctx.scene, ctx.camera);
+      }
+      return { level: ctx.scene.environmentIntensity, map: ctx.scene.environment };
+    };
+    const on = frame();
+    expect(on.level).toBeGreaterThan(0);
+    expect(on.map).toBeTruthy();
+    lighting.setEnabled("sky", false);
+    const off = frame();
+    expect(off.level).toBe(0);
+    expect(off.map).toBe(on.map);
+    lighting.setEnabled("sky", true);
+    expect(frame()).toEqual(on);
+    lighting.dispose();
+  });
+
   it("keeps global illumination on for materials that outlive a scene rebuild", () => {
     const { ctx, mesh } = makeWorld();
     const first = createGi(ctx);
