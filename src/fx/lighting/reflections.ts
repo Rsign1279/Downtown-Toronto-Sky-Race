@@ -1,0 +1,306 @@
+import * as THREE from "three";
+import { lightingBudget } from "./budgets";
+import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
+
+export function fresnelSchlick(cosTheta: number, f0 = 0.02): number {
+  const m = THREE.MathUtils.clamp(1 - cosTheta, 0, 1);
+  return f0 + (1 - f0) * m * m * m * m * m;
+}
+
+export function mirrorPoint(point: THREE.Vector3, planeY: number): THREE.Vector3 {
+  return new THREE.Vector3(point.x, 2 * planeY - point.y, point.z);
+}
+
+export function projectPixel(
+  point: THREE.Vector3,
+  camera: THREE.PerspectiveCamera,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const projected = point.clone().project(camera);
+  return {
+    x: (projected.x * 0.5 + 0.5) * width,
+    y: (-projected.y * 0.5 + 0.5) * height,
+  };
+}
+
+export function geometricReflectionPixel(
+  marker: THREE.Vector3,
+  planeY: number,
+  camera: THREE.PerspectiveCamera,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  return projectPixel(mirrorPoint(marker, planeY), camera, width, height);
+}
+
+export function reflectionMarkerError(): number {
+  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 2000);
+  camera.position.set(0, 8, 24);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+  const marker = new THREE.Vector3(2, 6, -4);
+  const a = geometricReflectionPixel(marker, 0, camera, 1280, 720);
+  const mirrored = mirrorPoint(marker, 0);
+  const b = projectPixel(mirrored, camera, 1280, 720);
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function applyObliqueClip(camera: THREE.PerspectiveCamera, plane: THREE.Plane, clipBias: number): void {
+  const clipPlane = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+  const projection = camera.projectionMatrix;
+  const q = new THREE.Vector4(
+    (Math.sign(clipPlane.x) + projection.elements[8]!) / projection.elements[0]!,
+    (Math.sign(clipPlane.y) + projection.elements[9]!) / projection.elements[5]!,
+    -1,
+    (1 + projection.elements[10]!) / projection.elements[14]!,
+  );
+  clipPlane.multiplyScalar(2 / clipPlane.dot(q));
+  projection.elements[2] = clipPlane.x;
+  projection.elements[6] = clipPlane.y;
+  projection.elements[10] = clipPlane.z + 1 - clipBias;
+  projection.elements[14] = clipPlane.w;
+}
+
+function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      tDiffuse: { value: null },
+      textureMatrix: { value: new THREE.Matrix4() },
+      wetness: { value: 0 },
+      time: { value: 0 },
+      roughness: { value: kind === "water" ? 0.12 : 0.28 },
+      water: { value: kind === "water" ? 1 : 0 },
+    },
+    vertexShader: `
+      uniform mat4 textureMatrix;
+      varying vec4 vUv;
+      varying vec3 vWorld;
+      varying vec3 vView;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        vUv = textureMatrix * world;
+        vec4 mv = viewMatrix * world;
+        vView = -mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D tDiffuse;
+      uniform float wetness;
+      uniform float time;
+      uniform float roughness;
+      uniform float water;
+      varying vec4 vUv;
+      varying vec3 vWorld;
+      varying vec3 vView;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      void main() {
+        vec2 uv = vUv.xy / max(vUv.w, 1e-4);
+        float ripple = water > 0.5 ? 0.0055 : 0.0018 * wetness;
+        uv += ripple * vec2(
+          sin(vWorld.x * 0.85 + time * 1.1) + 0.4 * sin(vWorld.z * 1.35 + time * 0.7),
+          cos(vWorld.z * 0.78 + time * 0.85) + 0.4 * cos(vWorld.x * 1.15 - time * 0.6)
+        );
+        float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+        uv = clamp(uv, 0.001, 0.999);
+        float blur = roughness * (1.0 - wetness * 0.75) * (water > 0.5 ? 0.014 : 0.007);
+        vec3 refl = texture2D(tDiffuse, uv).rgb;
+        refl += texture2D(tDiffuse, uv + vec2(blur, 0.0)).rgb;
+        refl += texture2D(tDiffuse, uv - vec2(blur, 0.0)).rgb;
+        refl += texture2D(tDiffuse, uv + vec2(0.0, blur)).rgb;
+        refl *= 0.25;
+        vec3 viewDir = normalize(cameraPosition - vWorld);
+        float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
+        float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
+        float alpha = (water > 0.5 ? mix(0.55, 0.94, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
+        if (alpha < 0.03) discard;
+        gl_FragColor = vec4(refl, alpha);
+      }
+    `,
+  });
+}
+
+export function createReflections(ctx: LightingContext): FeatureRuntime {
+  let enabled = true;
+  let quality: LightingQuality = ctx.quality;
+  let budget = lightingBudget(quality);
+  let wetness = 0;
+  let skipped = true;
+  let time = 0;
+  let frame = 0;
+  let width = 512;
+  let height = 288;
+  const target = new THREE.WebGLRenderTarget(width, height, {
+    type: THREE.HalfFloatType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  const textureMatrix = new THREE.Matrix4();
+  const lakeMat = makeReflectorMaterial("water");
+  const roadMat = makeReflectorMaterial("road");
+  const overlays = new THREE.Group();
+  overlays.name = "lighting-planar-reflections";
+  ctx.scene.add(overlays);
+  const reflectCam = ctx.camera.clone();
+
+  const rebuildSize = (): void => {
+    const size = ctx.renderer.getSize(new THREE.Vector2());
+    const nextWidth = Math.max(64, Math.floor(size.x * budget.reflectionScale));
+    const nextHeight = Math.max(64, Math.floor(size.y * budget.reflectionScale));
+    if (nextWidth === width && nextHeight === height && target.width === width) return;
+    width = nextWidth;
+    height = nextHeight;
+    target.setSize(width, height);
+  };
+
+  const ensureOverlays = (): void => {
+    if (overlays.children.length > 0 || !ctx.city) return;
+    let lake = ctx.city.getObjectByName("lake-ontario") as THREE.Mesh | undefined;
+    if (!lake) {
+      ctx.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!lake && mesh.isMesh && (mesh.userData.kind === "water" || mesh.userData.surface === "water")) lake = mesh;
+      });
+    }
+    if (lake) {
+      const mesh = new THREE.Mesh(lake.geometry, lakeMat);
+      mesh.position.copy(lake.position);
+      mesh.position.y = 0.04;
+      mesh.rotation.copy(lake.rotation);
+      mesh.name = "lighting-lake-reflector";
+      mesh.userData.kind = "water";
+      mesh.userData.surface = "water";
+      overlays.add(mesh);
+    }
+    let roads = ctx.city.getObjectByName("roads") as THREE.Mesh | undefined;
+    if (!roads) {
+      ctx.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!roads && mesh.isMesh && (mesh.userData.kind === "road" || mesh.userData.surface === "asphalt") && mesh.name !== "lighting-road-reflector") {
+          roads = mesh;
+        }
+      });
+    }
+    if (roads) {
+      const mesh = new THREE.Mesh(roads.geometry, roadMat);
+      mesh.position.y = 0.04;
+      mesh.name = "lighting-road-reflector";
+      mesh.userData.kind = "road";
+      mesh.userData.surface = "asphalt";
+      overlays.add(mesh);
+    }
+  };
+
+  const visible = (state: LightingFrameState): boolean => {
+    if (!enabled) return false;
+    if (ctx.camera.position.y < 0.05) return false;
+    const lakeRelevant = ctx.camera.position.z < -900 || ctx.camera.position.y > 40;
+    if (state.wetness < 0.12 && !lakeRelevant) return false;
+    return true;
+  };
+
+  return {
+    setEnabled(on) {
+      enabled = on;
+      overlays.visible = on;
+      if (!on) skipped = true;
+    },
+    setQuality(q) {
+      quality = q;
+      budget = lightingBudget(q);
+      rebuildSize();
+    },
+    update(dt, state) {
+      time += dt;
+      wetness = state.wetness;
+      skipped = !visible(state);
+      ensureOverlays();
+      const lakeMesh = overlays.getObjectByName("lighting-lake-reflector");
+      overlays.visible = enabled;
+      if (lakeMesh) lakeMesh.visible = enabled && Boolean(lakeMat.uniforms.tDiffuse!.value);
+      lakeMat.uniforms.time!.value = time;
+      roadMat.uniforms.time!.value = time;
+      roadMat.uniforms.wetness!.value = state.wetness;
+      lakeMat.uniforms.wetness!.value = Math.max(state.wetness, 0.55);
+      const roadMesh = overlays.getObjectByName("lighting-road-reflector");
+      if (roadMesh) roadMesh.visible = enabled && state.wetness > 0.12;
+    },
+    preRender(state) {
+      skipped = !visible(state);
+      const lakeMesh = overlays.getObjectByName("lighting-lake-reflector");
+      if (skipped) {
+        if (lakeMesh) lakeMesh.visible = false;
+        return;
+      }
+      frame += 1;
+      if (quality !== "high" && frame % 2 !== 0 && lakeMat.uniforms.tDiffuse!.value) return;
+      ensureOverlays();
+      rebuildSize();
+      const planeY = 0.04;
+      ctx.camera.updateMatrixWorld(true);
+      const camPos = new THREE.Vector3();
+      ctx.camera.getWorldPosition(camPos);
+      reflectCam.position.set(camPos.x, 2 * planeY - camPos.y, camPos.z);
+      const look = new THREE.Vector3();
+      ctx.camera.getWorldDirection(look);
+      const targetLook = camPos.clone().add(look);
+      reflectCam.up.set(0, -1, 0);
+      reflectCam.lookAt(targetLook.x, 2 * planeY - targetLook.y, targetLook.z);
+      reflectCam.projectionMatrix.copy(ctx.camera.projectionMatrix);
+      reflectCam.projectionMatrix.elements[8]! *= -1;
+      reflectCam.projectionMatrix.elements[12]! *= -1;
+      reflectCam.updateMatrixWorld(true);
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+      plane.applyMatrix4(reflectCam.matrixWorldInverse);
+      applyObliqueClip(reflectCam, plane, 0.003);
+      textureMatrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+      textureMatrix.multiply(reflectCam.projectionMatrix);
+      textureMatrix.multiply(reflectCam.matrixWorldInverse);
+      lakeMat.uniforms.textureMatrix!.value.copy(textureMatrix);
+      roadMat.uniforms.textureMatrix!.value.copy(textureMatrix);
+      lakeMat.uniforms.tDiffuse!.value = target.texture;
+      roadMat.uniforms.tDiffuse!.value = target.texture;
+
+      overlays.visible = false;
+      const current = ctx.renderer.getRenderTarget();
+      const xr = ctx.renderer.xr.enabled;
+      const shadowAuto = ctx.renderer.shadowMap.autoUpdate;
+      ctx.renderer.xr.enabled = false;
+      ctx.renderer.shadowMap.autoUpdate = false;
+      ctx.renderer.setRenderTarget(target);
+      ctx.renderer.clear();
+      ctx.renderer.render(ctx.scene, reflectCam);
+      ctx.renderer.setRenderTarget(current);
+      ctx.renderer.xr.enabled = xr;
+      ctx.renderer.shadowMap.autoUpdate = shadowAuto;
+      overlays.visible = enabled;
+    },
+    resize() {
+      rebuildSize();
+    },
+    dispose() {
+      ctx.scene.remove(overlays);
+      target.dispose();
+      lakeMat.dispose();
+      roadMat.dispose();
+    },
+    stats() {
+      return {
+        enabled,
+        resolution: width,
+        skipped,
+        wetness,
+        targetCount: 1,
+        lakeVisible: Boolean(overlays.getObjectByName("lighting-lake-reflector")?.visible),
+        roadVisible: Boolean(overlays.getObjectByName("lighting-road-reflector")?.visible),
+      };
+    },
+  };
+}

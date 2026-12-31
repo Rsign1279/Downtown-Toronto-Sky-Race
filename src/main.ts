@@ -1,3 +1,5 @@
+import { createModule as createLighting, type LightingModule } from "./fx/lighting";
+import type { LightingFrameState } from "./fx/lighting/types";
 import * as THREE from "three";
 import { getCar } from "./sim/cars";
 import { yawFromQuat } from "./sim/math";
@@ -191,13 +193,44 @@ function attachPostfx(): void {
 }
 
 function presentScene(): void {
+  lighting?.preRender();
   if (postfx) postfx.render();
   else view.renderer.render(view.scene, view.camera);
+}
+
+let lighting: LightingModule | null = null;
+function lightingState(): LightingFrameState {
+  const race = session?.snapshot();
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: race?.wetness ?? defaultTrack(settings.weather).wetness,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+  };
+}
+
+function bindLighting(): void {
+  lighting?.dispose();
+  lighting = createLighting({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
 }
 
 function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
   dressing?.dispose();
+  lighting?.dispose();
+  lighting = null;
   dressing = null;
   materialsFx?.dispose();
   materialsFx = null;
@@ -258,6 +291,7 @@ function rebuildScene(next: RaceSession): void {
   cameraLocked = false;
   attachPostfx();
   bindMaterials();
+  bindLighting();
 }
 
 function showMenuWorld(): void {
@@ -292,6 +326,7 @@ function showMenuWorld(): void {
   view.camera.position.set(pose.position.x - forwardX * 9, 3.6, pose.position.z - forwardZ * 9);
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
   bindMaterials();
+  bindLighting();
   menuWorldReady = true;
   attachPostfx();
 }
@@ -662,6 +697,7 @@ function drawFrame(now: number): void {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
+    lighting?.update(dt, lightingState());
     postfx?.update(dt, currentFxState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
     presentScene();
@@ -678,6 +714,7 @@ function drawFrame(now: number): void {
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
   dressing?.update(dt, dressingState());
+  lighting?.update(dt, lightingState());
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
@@ -765,6 +802,7 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
+    lighting?.update(1 / 60, lightingState());
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
     presentScene();
   },
@@ -882,6 +920,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  lighting?.resize(window.innerWidth, window.innerHeight);
   dressing?.resize(window.innerWidth, window.innerHeight);
   postfx?.resize(window.innerWidth, window.innerHeight);
   materialsFx?.resize(window.innerWidth, window.innerHeight);
