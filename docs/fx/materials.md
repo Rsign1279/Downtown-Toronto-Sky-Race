@@ -7,8 +7,8 @@ This folder owns the PBR library, surface wear, subsurface scattering, and bevel
 `src/fx/materials/index.ts` exports:
 
 - `createModule(ctx)` for the shared FX hook
-- `getMaterial(surface, opts)` for later building and prop integration
-- `bevelBox(w, h, d, radius)` for later car, curb, and barrier integration
+- `getMaterial(surface, opts)` for tagged buildings and street props
+- `bevelBox(w, h, d, radius)` for car parts, street shelters, and landmark blocks
 
 ## What the apply pass does
 
@@ -30,7 +30,7 @@ Settings live in a self-contained panel and persist under `toronto-fx-materials`
 ## Credits
 
 - Three.js, MIT license, including `RoundedBoxGeometry` from the Three.js examples.
-- Procedural maps generated at runtime. No third-party texture packs.
+- Procedural detail maps generated at runtime and CC0 wear maps from ambientCG, Asphalt033 and AsphaltDamage001. See `public/fx/materials/LICENSE.txt`.
 - Reference frames from the Downtown Toronto flyover are visual reference only and are not shipped.
 
 ## Tests

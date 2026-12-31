@@ -49,7 +49,7 @@ export function syncMirroredSides(root: THREE.Object3D, mirrored: boolean): void
       if (mirrored) {
         if (material.userData[SIDE_KEY] === undefined) material.userData[SIDE_KEY] = material.side;
         const authored = material.userData[SIDE_KEY] as THREE.Side;
-        material.side = authored === THREE.DoubleSide ? THREE.DoubleSide : THREE.BackSide;
+        material.side = authored === THREE.DoubleSide ? THREE.DoubleSide : authored === THREE.BackSide ? THREE.FrontSide : THREE.BackSide;
       } else if (material.userData[SIDE_KEY] !== undefined) {
         material.side = material.userData[SIDE_KEY] as THREE.Side;
         delete material.userData[SIDE_KEY];

@@ -1,3 +1,4 @@
+import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { VIEWPOINTS } from "./data";
 import { applyEnvMap, bindSkylineScene, ensureSkylineEnvMap } from "./env";
@@ -68,7 +69,7 @@ export function createModule(ctx: SkylineContext): FxModule {
   root.add(landmarkBuild.group);
   ctx.scene.add(root);
   bindSkylineScene(ctx.scene);
-  ensureSkylineEnvMap(ctx.renderer);
+  if (!softwareRenderer(ctx.renderer)) ensureSkylineEnvMap(ctx.renderer);
   const dressMaterials = () => {
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -167,7 +168,12 @@ export function createModule(ctx: SkylineContext): FxModule {
     },
     update(dt: number, state: SkylineState) {
       flyTime += dt;
-      extendView(ctx, quality);
+      if (softwareRenderer(ctx.renderer)) {
+        const panoramic = ctx.camera.position.y > 25 || ctx.camera.position.z < -700 || flyover || viewpointId;
+        for (const mesh of massingBuild.group.children) {
+          if (mesh.userData.distant) mesh.visible = Boolean(panoramic);
+        }
+      }
       if (facades) updateMassingNight(massingBuild.materials, state.timeOfDay);
       if (!viewpoints) {
         ctx.camera.updateProjectionMatrix();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { applyMaterials } from "../../../src/fx/materials/apply";
+import { applyMaterials, syncLiveMaterials } from "../../../src/fx/materials/apply";
 import { inferSurface } from "../../../src/fx/materials/infer";
 import { createModule } from "../../../src/fx/materials/index";
 
@@ -11,6 +11,14 @@ function fakeRenderer(): THREE.WebGLRenderer {
 }
 
 describe("materials apply pass", () => {
+  it("leaves the wet road reflector shader intact during live updates", () => {
+    const shader = new THREE.ShaderMaterial();
+    const reflector = new THREE.Mesh(new THREE.PlaneGeometry(), shader);
+    reflector.userData.surface = "asphalt";
+    syncLiveMaterials(reflector, 0.5, 0, 0, 1);
+    expect(reflector.material).toBe(shader);
+  });
+
   it("infers surfaces for untagged city meshes and skips water", () => {
     const road = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshStandardMaterial());
     road.name = "roads";

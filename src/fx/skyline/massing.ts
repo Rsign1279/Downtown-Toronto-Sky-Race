@@ -264,6 +264,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
     const kind = (tokens[0] === "far" ? tokens[1] : tokens[2]) as string;
     const mesh = meshFrom(accum, mats.get(kind) ?? mats.get("concrete")!, `skyline-buildings-${key}`);
     if (!mesh) continue;
+    if (tokens[0] === "far") mesh.userData.distant = true;
     tag(mesh, kind === "glass" || kind === "condo" ? "glass" : kind === "brick" ? "brick" : "concrete", "building");
     group.add(mesh);
   }

@@ -76,7 +76,8 @@ export function applyShadowFlags(root: THREE.Object3D): { casters: number; recei
         mesh.userData.surface = "water";
       }
     }
-    if (shouldCastShadow(mesh)) {
+    if (mesh.userData.distant) mesh.castShadow = false;
+    else if (shouldCastShadow(mesh)) {
       mesh.castShadow = true;
       casters += 1;
     }

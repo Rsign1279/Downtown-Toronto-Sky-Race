@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 test("plays from the menu through each mode and back", async ({ page }) => {
+  // This test loads three race modes and changes graphics quality on software WebGL.
+  test.setTimeout(300_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (msg) => {
@@ -21,13 +23,14 @@ test("plays from the menu through each mode and back", async ({ page }) => {
   await expect(page.locator("body")).toContainText("km/h");
   const before = await page.evaluate(() => window.__RACE_TEST__!.getState().speedKmh);
   await page.keyboard.down("KeyW");
-  await page.waitForTimeout(1600);
+  // Compiling the first chase shaders can stall the simulation between key events.
+  await page.waitForFunction((start) => window.__RACE_TEST__!.getState().speedKmh > start + 8, before, { polling: 50 });
   await page.keyboard.up("KeyW");
   const driven = await page.evaluate(() => window.__RACE_TEST__!.getState());
   expect(driven.speedKmh).toBeGreaterThan(before + 8);
   expect(driven.finite).toBe(true);
   await page.keyboard.down("KeyA");
-  await page.waitForTimeout(700);
+  await page.waitForFunction(() => Math.abs(window.__RACE_TEST__!.getState().steerAngle) > 0.02, null, { polling: 50 });
   await page.keyboard.up("KeyA");
   const turned = await page.evaluate(() => window.__RACE_TEST__!.getState());
   expect(Math.abs(turned.steerAngle)).toBeGreaterThan(0.02);

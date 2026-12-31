@@ -26,7 +26,7 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
       void main() {
         vec3 pos = position;
         float wave = sin(pos.x * 0.21 + time * 1.3) * 0.045 + cos(pos.z * 0.19 + time * 1.05) * 0.035 + sin((pos.x + pos.z) * 0.47 + time * 1.7) * 0.018;
-        pos.y += wave;
+        pos.y += wave * 0.25;
         vec4 world = modelMatrix * vec4(pos, 1.0);
         vWorld = world.xyz;
         float dx = 0.21 * 0.045 * cos(pos.x * 0.21 + time * 1.3) + 0.47 * 0.018 * cos((pos.x + pos.z) * 0.47 + time * 1.7);

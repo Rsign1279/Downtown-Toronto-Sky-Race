@@ -1,3 +1,4 @@
+import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import type { CSM } from "three/examples/jsm/csm/CSM.js";
 import { lightingBudget } from "./budgets";
@@ -33,12 +34,14 @@ export function snapTexel(value: number, texel: number): number {
   return Math.round(value / texel) * texel;
 }
 
-function pcssChunk(source: string): string {
+function pcssChunk(source: string, compact: boolean): string {
   const marker = "float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord )";
   const start = source.lastIndexOf(marker);
   if (start < 0) return source;
   const end = source.indexOf("#if NUM_SUN_LIGHT_SHADOWS", start);
   const tail = end < 0 ? source.length : end;
+  const searchSamples = compact ? 2 : 6;
+  const filterSamples = compact ? 3 : 8;
   const replacement = `${marker} {
 			shadowCoord.xyz /= shadowCoord.w;
 			shadowCoord.z += shadowBias;
@@ -48,9 +51,9 @@ function pcssChunk(source: string): string {
 			float blockerSum = 0.0;
 			float blockerCount = 0.0;
 			float search = max( shadowRadius, 1.0 ) * 1.75;
-			for ( int i = 0; i < 6; i ++ ) {
+			for ( int i = 0; i < ${searchSamples}; i ++ ) {
 				float ang = float( i ) * 2.399963;
-				vec2 offset = vec2( cos( ang ), sin( ang ) ) * texel * search * ( 0.35 + 0.65 * float( i ) / 5.0 );
+				vec2 offset = vec2( cos( ang ), sin( ang ) ) * texel * search * ( 0.35 + 0.65 * float( i ) / ${searchSamples - 1}.0 );
 				float depth = textureLod( shadowMap, shadowCoord.xy + offset, 0.0 ).r;
 				if ( depth < shadowCoord.z ) {
 					blockerSum += depth;
@@ -62,13 +65,13 @@ function pcssChunk(source: string): string {
 				float avgBlocker = blockerSum / blockerCount;
 				float penumbra = max( 1.0, shadowRadius ) * clamp( ( shadowCoord.z - avgBlocker ) / max( avgBlocker, 1e-3 ), 0.35, 6.0 );
 				float lit = 0.0;
-				for ( int i = 0; i < 8; i ++ ) {
+				for ( int i = 0; i < ${filterSamples}; i ++ ) {
 					float ang = float( i ) * 2.399963;
-					vec2 offset = vec2( cos( ang ), sin( ang ) ) * texel * penumbra * sqrt( ( float( i ) + 0.5 ) / 8.0 );
+					vec2 offset = vec2( cos( ang ), sin( ang ) ) * texel * penumbra * sqrt( ( float( i ) + 0.5 ) / ${filterSamples}.0 );
 					float depth = textureLod( shadowMap, shadowCoord.xy + offset, 0.0 ).r;
 					lit += step( shadowCoord.z, depth );
 				}
-				shadow = lit / 8.0;
+				shadow = lit / ${filterSamples}.0;
 			}
 			return mix( 1.0, shadow, shadowIntensity );
 		}
@@ -139,7 +142,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     if (wantPatch === pcssPatched && ctx.renderer.shadowMap.type === wantType) return;
     pcssPatched = wantPatch;
     if (wantPatch) {
-      chunks.shadowmap_pars_fragment = pcssChunk(originalShadowChunk);
+      chunks.shadowmap_pars_fragment = pcssChunk(originalShadowChunk, softwareRenderer(ctx.renderer));
       ctx.renderer.shadowMap.type = THREE.BasicShadowMap;
     } else {
       chunks.shadowmap_pars_fragment = originalShadowChunk;

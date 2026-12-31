@@ -1,3 +1,4 @@
+import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { lightingBudget } from "./budgets";
@@ -109,7 +110,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     clone.scale.copy(sky.scale);
     skyScene.add(clone);
     envTarget?.dispose();
-    envTarget = pmrem.fromScene(skyScene, 0, 0.1, 20000, { size: Math.max(256, lightingBudget(quality).envSize) });
+    envTarget = pmrem.fromScene(skyScene, 0, 0.1, 20000, { size: softwareRenderer(ctx.renderer) ? 32 : Math.max(256, lightingBudget(quality).envSize) });
     ctx.scene.environment = envTarget.texture;
     ctx.scene.environmentIntensity = state.timeOfDay === "night" ? 0.08 : state.timeOfDay === "dusk" ? 0.32 : 0.42;
     uniforms.showSunDisc!.value = previousDisc;
@@ -119,6 +120,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     setEnabled(on) {
       enabled = on;
       sky.visible = on;
+      if (on && envTarget) ctx.scene.environment = envTarget.texture;
       if (!on) {
         ctx.scene.background = previousBackground;
         ctx.scene.environment = previousEnv;

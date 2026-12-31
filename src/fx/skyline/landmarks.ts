@@ -1,3 +1,4 @@
+import { bevelBox } from "../materials/bevel";
 import * as THREE from "three";
 import { HERO_SPECS, SKYLINE, heroWorld, type HeroSpec } from "./data";
 import { mergeMeshesByMaterial, tag } from "./geom";
@@ -246,7 +247,7 @@ function addLegislative(group: THREE.Group, spec: HeroSpec): number {
   const trim = mat(0xc4a48a, 0.64, 0.05);
   const darkStone = mat(0x7d5646, 0.8, 0.04);
   const roof = mat(0x2f3633, 0.84, 0.07);
-  const body = new THREE.Mesh(new THREE.BoxGeometry(132, 22, 46), stone);
+  const body = new THREE.Mesh(bevelBox(132, 22, 46, 0.18, 1), stone);
   body.position.set(x, 11, z + 2);
   body.name = "hero-queens-park";
   addMesh(group, body, "stone");
@@ -302,7 +303,7 @@ function addRom(group: THREE.Group, spec: HeroSpec): number {
   const historicTrim = mat(0xcbb79a, 0.64, 0.05);
   const recess = mat(0x6d5c4c, 0.78, 0.04);
   const historicRoof = mat(0x4a4742, 0.8, 0.06);
-  const historic = new THREE.Mesh(new THREE.BoxGeometry(52, 22, 86), historicStone);
+  const historic = new THREE.Mesh(bevelBox(52, 22, 86, 0.18, 1), historicStone);
   historic.position.set(x + 30, 11, z + 10);
   historic.name = "hero-rom";
   addMesh(group, historic, "stone");

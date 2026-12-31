@@ -1,3 +1,4 @@
+import { renderScale, softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { BloomPass } from "./bloom";
 import { DofPass } from "./dof";
@@ -74,7 +75,6 @@ export class PostfxPipeline {
     this.volume.resize(this.width, this.height);
     this.emitters.attach(ctx.scene, ctx.city);
     this.applyToggles();
-    this.warmup();
   }
 
   rebind(ctx: FxContext): void {
@@ -83,7 +83,6 @@ export class PostfxPipeline {
     ctx.renderer.toneMapping = THREE.NoToneMapping;
     this.emitters.attach(ctx.scene, ctx.city);
     this.resizeFromRenderer();
-    this.warmup();
   }
 
   setToggles(toggles: PostfxToggles): void {
@@ -136,7 +135,7 @@ export class PostfxPipeline {
   }
 
   resize(width: number, height: number): void {
-    const pixelRatio = this.ctx.renderer.getPixelRatio();
+    const pixelRatio = this.ctx.renderer.getPixelRatio() * renderScale(this.ctx.renderer);
     this.width = Math.max(1, Math.floor(width * pixelRatio));
     this.height = Math.max(1, Math.floor(height * pixelRatio));
     this.hdr.setSize(this.width, this.height);
@@ -148,12 +147,6 @@ export class PostfxPipeline {
     this.volume.resize(this.width, this.height);
   }
 
-  private warmup(): void {
-    if (this.disposed) return;
-    const { renderer, scene, camera } = this.ctx;
-    renderer.compile(scene, camera);
-    this.render();
-  }
 
   render(): void {
     if (this.disposed) return;
@@ -235,6 +228,7 @@ export class PostfxPipeline {
   }
 
   private sampleCount(): number {
+    if (softwareRenderer(this.ctx.renderer)) return 0;
     const want = qualityBudget(this.quality).samples;
     const max = this.ctx.renderer.capabilities.maxSamples ?? 0;
     const canvasAA = this.ctx.renderer.getContext().getContextAttributes()?.antialias === true;

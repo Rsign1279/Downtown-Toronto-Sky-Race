@@ -1,3 +1,4 @@
+import { bevelBox } from "../materials/bevel";
 import * as THREE from "three";
 
 type Detail = "high" | "low";
@@ -336,7 +337,7 @@ export function shelterGeometry(detail: Detail = "high"): THREE.BufferGeometry {
     ]);
   }
   return merge([
-    box(3.3, 0.055, 1.4, 0, 2.39, 0.02, roof),
+    paint(bevelBox(3.3, 0.055, 1.4, 0.012, 1).translate(0, 2.39, 0.02), new THREE.Color(roof)),
     box(3.34, 0.035, 0.07, 0, 2.33, 0.68, frame),
     box(0.055, 2.28, 0.055, -1.52, 1.14, -0.56, frame),
     box(0.055, 2.28, 0.055, 1.52, 1.14, -0.56, frame),

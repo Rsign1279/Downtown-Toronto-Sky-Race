@@ -73,7 +73,7 @@ export class ChunkedLayer {
     for (const bucket of this.buckets.values()) this.buildBucket(bucket);
   }
 
-  update(camera: THREE.Camera): void {
+  update(camera: THREE.Camera, range = Infinity): void {
     this.visibleInstances = 0;
     this.visibleChunks = 0;
     if (!this.enabled) return;
@@ -85,7 +85,13 @@ export class ChunkedLayer {
       const dx = bucket.cx * CHUNK + CHUNK * 0.5 - cam.x;
       const dz = bucket.cz * CHUNK + CHUNK * 0.5 - cam.z;
       const dist = Math.hypot(dx, dz);
-      const visible = dist < cull + CHUNK && dist >= minDistance;
+      const visible = dist < Math.min(cull + CHUNK, range + CHUNK * Math.SQRT1_2) && dist >= minDistance;
+      if (Number.isFinite(range) && bucket.mesh) {
+        this.partitionLod(bucket, cam, visible, lodDistance, range);
+        this.visibleInstances += bucket.mesh.count + (bucket.lodMesh?.count ?? 0);
+        if (bucket.mesh.visible || bucket.lodMesh?.visible) this.visibleChunks += 1;
+        continue;
+      }
       if (this.options.lodByInstance && bucket.mesh && bucket.lodMesh) {
         this.partitionLod(bucket, cam, visible, lodDistance);
       } else {
@@ -108,21 +114,24 @@ export class ChunkedLayer {
     cam: THREE.Vector3,
     visible: boolean,
     lodDistance: number,
+    range = Infinity,
   ): void {
     const close = bucket.mesh;
     const lod = bucket.lodMesh;
-    if (!close || !lod) return;
+    if (!close) return;
     if (!visible) {
       close.visible = false;
-      lod.visible = false;
+      if (lod) lod.visible = false;
       close.count = 0;
-      lod.count = 0;
+      if (lod) lod.count = 0;
       return;
     }
     let closeCount = 0;
     let lodCount = 0;
     for (const item of bucket.items) {
-      const near = Math.hypot(item.x - cam.x, item.z - cam.z) < lodDistance;
+      const distance = Math.hypot(item.x - cam.x, item.z - cam.z);
+      if (distance > range) continue;
+      const near = !lod || distance < lodDistance;
       const mesh = near ? close : lod;
       const index = near ? closeCount : lodCount;
       this.writeInstance(mesh, index, item);
@@ -130,13 +139,13 @@ export class ChunkedLayer {
       else lodCount += 1;
     }
     close.count = closeCount;
-    lod.count = lodCount;
+    if (lod) lod.count = lodCount;
     close.visible = closeCount > 0;
-    lod.visible = lodCount > 0;
+    if (lod) lod.visible = lodCount > 0;
     close.instanceMatrix.needsUpdate = true;
-    lod.instanceMatrix.needsUpdate = true;
+    if (lod) lod.instanceMatrix.needsUpdate = true;
     if (close.instanceColor) close.instanceColor.needsUpdate = true;
-    if (lod.instanceColor) lod.instanceColor.needsUpdate = true;
+    if (lod?.instanceColor) lod.instanceColor.needsUpdate = true;
   }
 
   private writeInstance(mesh: THREE.InstancedMesh, index: number, item: Placement): void {

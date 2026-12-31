@@ -88,9 +88,11 @@ let atmosphere: AtmosphereStats | null = null;
 let dressing: DressingModule | null = null;
 let postfx: PostfxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
-const audio = new RaceAudio();
-
+let lighting: LightingModule | null = null;
 let skyline: SkylineModule | null = null;
+let cityQuality: GraphicsQuality | undefined;
+let activeCircuit: string | null = null;
+const audio = new RaceAudio();
 
 function skylineState(inMenu: boolean) {
   return {
@@ -175,8 +177,7 @@ function attachDressing(world: RaceSession["world"]): void {
     hemi: view.hemi,
     city: view.city,
     quality: settings.graphics,
-  });
-  dressing.setCircuit(dressingCircuit(world));
+  }, dressingCircuit(world));
 }
 
 function dressingState() {
@@ -223,13 +224,23 @@ function attachPostfx(): void {
   postfx.setQuality(settings.graphics);
 }
 
+let frameStats = { calls: 0, triangles: 0 };
+
 function presentScene(): void {
-  lighting?.preRender();
-  if (postfx) postfx.render();
-  else view.renderer.render(view.scene, view.camera);
+  const info = view.renderer.info;
+  const autoReset = info.autoReset;
+  info.autoReset = false;
+  info.reset();
+  try {
+    lighting?.preRender();
+    if (postfx) postfx.render();
+    else view.renderer.render(view.scene, view.camera);
+    frameStats = { calls: info.render.calls, triangles: info.render.triangles };
+  } finally {
+    info.autoReset = autoReset;
+  }
 }
 
-let lighting: LightingModule | null = null;
 function lightingState(): LightingFrameState {
   const race = session?.snapshot();
   return {
@@ -244,7 +255,7 @@ function lightingState(): LightingFrameState {
 }
 
 function bindLighting(): void {
-  lighting?.dispose();
+  if (lighting) return;
   lighting = createLighting({
     THREE,
     scene: view.scene,
@@ -258,16 +269,25 @@ function bindLighting(): void {
 }
 
 function replaceView(world: RaceSession["world"]): void {
+  const circuit = dressingCircuit(world);
+  clearCars();
+  if (view?.city && world.kind === "toronto" && cityQuality === settings.graphics && circuit === activeCircuit) {
+    // The menu preview and the race share static geometry, textures and GPU programs.
+    view.camera.fov = 62;
+    view.camera.updateProjectionMatrix();
+    return;
+  }
+  activeCircuit = circuit;
+  cityQuality = settings.graphics;
   const renderer = view?.renderer;
+  materialsFx?.dispose();
+  materialsFx = null;
   dressing?.dispose();
   lighting?.dispose();
   lighting = null;
   skyline?.dispose();
   skyline = null;
   dressing = null;
-  materialsFx?.dispose();
-  materialsFx = null;
-  clearCars();
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
   attachDressing(world);
@@ -275,7 +295,10 @@ function replaceView(world: RaceSession["world"]): void {
 }
 
 function bindMaterials(): void {
-  materialsFx?.dispose();
+  if (materialsFx) {
+    materialsFx.refresh();
+    return;
+  }
   materialsFx = createMaterialsModule({
     THREE,
     scene: view.scene,
@@ -390,6 +413,8 @@ function startRace(mode: RaceMode = selection.mode): void {
     features: featureFlags(),
   });
   rebuildScene(session);
+  lastSim = performance.now();
+  simCarry = 0;
   screen = "race";
   menuWorldReady = false;
   replayTime = 0;
@@ -431,8 +456,8 @@ hud.addEventListener("click", (event) => {
   const target = event.target as HTMLElement;
   const mode = target.closest("button")?.getAttribute("data-mode");
   if (mode === "quick" || mode === "time-trial" || mode === "free-roam") {
+    if ((selection.mode === "free-roam") !== (mode === "free-roam")) menuWorldReady = false;
     selection.mode = mode;
-    menuWorldReady = false;
     paint();
     return;
   }
@@ -673,6 +698,7 @@ function simulate(dt: number): void {
     if (screen === "race") {
       session.pause();
       screen = "pause";
+      paint();
     } else if (screen === "pause") {
       session.resume();
       screen = "race";
@@ -731,10 +757,10 @@ function drawFrame(now: number): void {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
-    skyline?.update(dt, skylineState(!session));
-    lighting?.update(dt, lightingState());
-    postfx?.update(dt, currentFxState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
+    lighting?.update(dt, lightingState());
+    skyline?.update(dt, skylineState(true));
+    postfx?.update(dt, currentFxState());
     presentScene();
     requestAnimationFrame(frame);
     return;
@@ -749,8 +775,8 @@ function drawFrame(now: number): void {
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
   dressing?.update(dt, dressingState());
-  skyline?.update(dt, skylineState(!session));
   lighting?.update(dt, lightingState());
+  skyline?.update(dt, skylineState(false));
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
     const clock = hud.querySelector("[data-replay-time]");
@@ -868,10 +894,7 @@ const hook: RaceTestHook = {
     view.camera.position.set(x, y, z);
     view.camera.lookAt(tx, ty, tz);
   },
-  renderStats: () => ({
-    calls: view.renderer.info.render.calls,
-    triangles: view.renderer.info.render.triangles,
-  }),
+  renderStats: () => frameStats,
   graphics: () => ({
     quality: settings.graphics,
     pixelRatio: view.renderer.getPixelRatio(),

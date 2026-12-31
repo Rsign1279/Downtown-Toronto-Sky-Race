@@ -1,3 +1,4 @@
+import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import type { ShaderUniforms, Surface } from "./types";
 import { SURFACE_KIND } from "./types";
@@ -148,6 +149,23 @@ float fxPolish(vec2 w) {
   float streakZ = fxNoise(vec2(w.x * 0.26, w.y * 0.032) + 9.1);
   float tire = smoothstep(0.60, 0.79, max(streakX, streakZ));
   return tire * (0.55 + 0.45 * fxNoise(w * 0.055 + 1.7));
+}
+`;
+
+// CPU rasterizers use the baked wear maps in place of multi-octave noise.
+const BAKED_WEAR = `
+{
+  vec2 p = vFxWorldPos.xz;
+  float up = clamp(vFxWorldNormal.y, 0.0, 1.0);
+  if (uHasWear > 0.5) {
+    vec3 wear = texture2D(uAsphaltMap, p / 5.0).rgb;
+    float damage = texture2D(uDamageOpacity, p / 12.0).r;
+    diffuseColor.rgb *= mix(vec3(1.0), wear + 0.3, 0.55 * uImperfection);
+    diffuseColor.rgb *= 1.0 - damage * 0.3 * uImperfection;
+  }
+  diffuseColor.rgb *= 1.0 - 0.25 * uWetness * up - uDirt * 0.2;
+  diffuseColor.rgb *= 1.0 - 0.15 * uFacadeGrime * exp(-abs(vFxWorldPos.y) * 0.12);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), up * uSnow);
 }
 `;
 
@@ -352,6 +370,25 @@ export function patchMaterialShader(
   const previousKey = std.customProgramCacheKey.bind(std);
   std.onBeforeCompile = (shader, renderer) => {
     previousCompile?.call(std, shader, renderer);
+    const baked = Boolean(renderer && softwareRenderer(renderer));
+    if (baked) {
+      // Accumulate the same shadowed lights with a cheaper roughness-dependent specular lobe.
+      shader.fragmentShader = shader.fragmentShader.replace("#include <lights_physical_pars_fragment>", `
+        #include <lights_physical_pars_fragment>
+        #undef RE_Direct
+        #define RE_Direct directPreview
+        void directPreview(const in IncidentLight light, const in vec3 pos, const in vec3 n,
+            const in vec3 viewDir, const in vec3 coatNormal, const in PhysicalMaterial m,
+            inout ReflectedLight result) {
+          vec3 irradiance = max(dot(n, light.direction), 0.0) * light.color;
+          vec3 h = normalize(viewDir + light.direction);
+          float power = max(2.0, 2.0 / max(m.roughness * m.roughness, 0.015) - 2.0);
+          float highlight = pow(max(dot(n, h), 0.0), power) * (power + 2.0) * 0.125;
+          result.directDiffuse += irradiance * RECIPROCAL_PI * m.diffuseContribution;
+          result.directSpecular += irradiance * RECIPROCAL_PI * highlight * mix(vec3(0.04), m.diffuseColor, m.metalness);
+        }
+      `);
+    }
     Object.assign(shader.uniforms, uniforms);
     injectVertex(shader);
     if (!shader.fragmentShader.includes("uSurfaceKind")) {
@@ -361,11 +398,11 @@ export function patchMaterialShader(
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <map_fragment>",
-        `#include <map_fragment>\n${FRAGMENT_ALBEDO}`,
+        `#include <map_fragment>\n${baked ? BAKED_WEAR : FRAGMENT_ALBEDO}`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>\n${FRAGMENT_ROUGHNESS}`,
+        `#include <roughnessmap_fragment>\n${baked ? "roughnessFactor *= 1.0 - 0.65 * uWetness;" : FRAGMENT_ROUGHNESS}`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <metalnessmap_fragment>",
@@ -377,9 +414,10 @@ export function patchMaterialShader(
       );
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|${surface}|detail|wear11|sss5`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear11|sss5`;
   std.needsUpdate = true;
-  std.userData.fxUniforms = uniforms;
+  // Three clones userData via JSON. Keep live samplers out of that serialization.
+  Object.defineProperty(std.userData, "fxUniforms", { value: uniforms, configurable: true });
   std.userData.fxSurface = surface;
 }
 

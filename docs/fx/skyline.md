@@ -2,6 +2,8 @@
 
 Extended downtown massing, hero landmarks, facade detail, and reference viewpoints for Downtown Toronto Sky Race.
 
+The city mesh `lake-ontario` follows the surveyed shore and includes the slips. Its offshore corners extend beyond the harbour cameras. Lighting uses that geometry for both the deep blue lake material and the planar reflection of the live scene. Skyline supplies the shore, islands and trees. The surrounding ground is generated in code. Materials retains each facade shader and applies surface wear to it.
+
 ## Features
 
 | Feature | Toggle | What it does |

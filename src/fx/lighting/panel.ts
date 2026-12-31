@@ -16,7 +16,7 @@ export function mountLightingPanel(
   panel.style.cssText = [
     "position:fixed",
     "left:12px",
-    "bottom:52px",
+    "bottom:256px",
     "z-index:20",
     "pointer-events:auto",
     "background:rgba(12,16,22,0.82)",

@@ -1,3 +1,4 @@
+import { renderScale } from "../../render/software";
 import * as THREE from "three";
 import { lightingBudget } from "./budgets";
 import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
@@ -151,7 +152,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
   const reflectCam = ctx.camera.clone();
 
   const rebuildSize = (): void => {
-    const size = ctx.renderer.getSize(new THREE.Vector2());
+    const size = ctx.renderer.getSize(new THREE.Vector2()).multiplyScalar(renderScale(ctx.renderer));
     const nextWidth = Math.max(64, Math.floor(size.x * budget.reflectionScale));
     const nextHeight = Math.max(64, Math.floor(size.y * budget.reflectionScale));
     if (nextWidth === width && nextHeight === height && target.width === width) return;
