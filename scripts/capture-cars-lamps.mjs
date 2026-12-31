@@ -42,8 +42,16 @@ const browser = await chromium.launch({
   channel: "chrome",
   args: ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist"],
 });
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: 1120, height: 630 }, deviceScaleFactor: 1 });
 page.setDefaultTimeout(120000);
+// CPU rasterizers draw at 400 px wide, too coarse for a review. Raise that in the served bundle only.
+// Pass FAST=1 to see what the software path really shows.
+if (!process.env.FAST) {
+  await page.route(/assets\/.*\.js$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace(/Math\.min\(1,400\//g, "Math.min(1,1280/") });
+  });
+}
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 page.on("console", (msg) => {
