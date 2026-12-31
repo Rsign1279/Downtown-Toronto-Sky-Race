@@ -400,6 +400,8 @@ export function patchMaterialShader(
         void directPreview(const in IncidentLight light, const in vec3 pos, const in vec3 n,
             const in vec3 viewDir, const in vec3 coatNormal, const in PhysicalMaterial m,
             inout ReflectedLight result) {
+          // Lamps and street spots stay in the scene at zero intensity by day.
+          if (max(light.color.r, max(light.color.g, light.color.b)) <= 0.0) return;
           vec3 irradiance = max(dot(n, light.direction), 0.0) * light.color;
           vec3 h = normalize(viewDir + light.direction);
           float power = max(2.0, 2.0 / max(m.roughness * m.roughness, 0.015) - 2.0);
