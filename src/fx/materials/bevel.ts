@@ -1,13 +1,13 @@
 import * as THREE from "three";
 import type { Quality } from "./types";
 
-export const MIN_BEVEL_DIM = 0.045;
+export const MIN_BEVEL_DIM = 0.055;
 export const MIN_BEVEL_RADIUS = 0.008;
 export const MAX_BEVEL_RADIUS_FACTOR = 0.42;
 export const CURB_THICKNESS = 0.16;
-export const CURB_BEVEL_RADIUS = 0.024;
+export const CURB_BEVEL_RADIUS = 0.03;
 export const BARRIER_THICKNESS = 0.16;
-export const BARRIER_BEVEL_RADIUS = 0.032;
+export const BARRIER_BEVEL_RADIUS = 0.045;
 export const CAMERA_BEVEL_STEP = 6;
 export const NEARBY_CURB_TRIANGLE_BUDGET = 12000;
 
@@ -937,6 +937,11 @@ export function rebuildNearbyRibbon(
   merge.appendSourceTriangles(source, skipVertices);
   for (const segment of nearby) {
     const outward = outwardForSegment(segment, rawSegments);
+    if (kind === "curb") {
+      segment.color.r = Math.min(1, segment.color.r * 1.18 + 0.06);
+      segment.color.g = Math.min(1, segment.color.g * 1.16 + 0.055);
+      segment.color.b = Math.min(1, segment.color.b * 1.12 + 0.045);
+    }
     const solid = solidFromSegment(segment, outward, thickness, radius, segs, withColor);
     merge.append(solid);
     solid.dispose();

@@ -101,18 +101,19 @@ describe("beveled geometry", () => {
 
   it("clamps thin boxes so the bevel cannot invert", () => {
     expect(canBevelDimensions(0.18, 0.02, 6)).toBe(false);
-    expect(canBevelDimensions(1, 0.05, 1)).toBe(true);
-    const radius = clampBevelRadius(1, 0.05, 1, 0.08);
-    expect(radius).toBeLessThanOrEqual(0.05 * 0.42 + 1e-9);
+    expect(canBevelDimensions(1, 0.05, 1)).toBe(false);
+    expect(canBevelDimensions(1, 0.06, 1)).toBe(true);
+    const radius = clampBevelRadius(1, 0.06, 1, 0.08);
+    expect(radius).toBeLessThanOrEqual(0.06 * 0.42 + 1e-9);
     expect(radius).toBeGreaterThanOrEqual(0.008);
-    const geometry = bevelBox(1, 0.05, 1, 0.08, 3);
+    const geometry = bevelBox(1, 0.06, 1, 0.08, 3);
     const recorded = geometry.userData.bevel as { radius: number; triangles: number };
-    expect(recorded.radius).toBeLessThanOrEqual(0.021 + 1e-9);
+    expect(recorded.radius).toBeLessThanOrEqual(0.0252 + 1e-9);
     const health = geometryHealth(geometry);
     expect(health.degenerate).toBe(0);
     expect(health.inverted).toBe(0);
     geometry.computeBoundingBox();
-    expect(geometry.boundingBox!.max.y - geometry.boundingBox!.min.y).toBeCloseTo(0.05, 3);
+    expect(geometry.boundingBox!.max.y - geometry.boundingBox!.min.y).toBeCloseTo(0.06, 3);
   });
 
   it("skips buildings, lane marks, city hall slabs, and union station", () => {

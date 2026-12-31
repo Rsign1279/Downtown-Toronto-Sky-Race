@@ -250,7 +250,7 @@ export function applyMaterials(
       const size = boxSizeOf(mesh.geometry);
       if (size && canBevelDimensions(size.w, size.h, size.d)) {
         const minDim = Math.min(size.w, size.h, size.d);
-        const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.09 : 0.08));
+        const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.055 : 0.08));
         const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
         mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
         stats.beveled += 1;
@@ -301,7 +301,7 @@ export function refreshBevels(
     const size = boxSizeOf(mesh.geometry);
     if (!size || !canBevelDimensions(size.w, size.h, size.d)) return;
     const minDim = Math.min(size.w, size.h, size.d);
-    const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.09 : 0.08));
+    const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.055 : 0.08));
     const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
     mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
     beveled += 1;
@@ -333,9 +333,6 @@ export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: n
       if (mesh.userData.surface === "carpaint" || mesh.userData.kind === "car" || mesh.userData.fxCar) uniforms.uDirt.value = dirt;
       if (!sssEnabled) {
         uniforms.uSss.value = 0;
-      } else if (mesh.userData.surface === "grass") {
-        uniforms.uSss.value = snow > 0.2 ? 0.45 : 0;
-        if (snow > 0.2) uniforms.uThickness.value = 0.42;
       } else if (snow > 0.2 && mesh.userData.surface === "snow") {
         uniforms.uSss.value = Math.max(uniforms.uSss.value, 0.55);
         uniforms.uThickness.value = 0.42;

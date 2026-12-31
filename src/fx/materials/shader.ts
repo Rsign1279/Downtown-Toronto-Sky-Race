@@ -23,7 +23,7 @@ export function createUniforms(): ShaderUniforms {
     uDirt: { value: 0 },
     uImperfection: { value: 1 },
     uSss: { value: 0 },
-    uSssGate: { value: 1 },
+    uSssGate: { value: 0 },
     uThickness: { value: 0.35 },
     uFacadeGrime: { value: 0 },
     uDetailFade: { value: 1 },
@@ -313,11 +313,11 @@ const FRAGMENT_SSS = `
 {
   if (uSss > 0.001 && uSssGate > 0.001) {
     vec3 lightDir = normalize(directionalLights[0].direction);
-    float back = pow(clamp(dot(geometryViewDir, -lightDir), 0.0, 1.0), 1.55);
-    float wrap = clamp(dot(-geometryNormal, lightDir) * 0.5 + 0.5, 0.0, 1.0);
-    float fresnel = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.4);
+    float back = pow(clamp(dot(geometryViewDir, -lightDir), 0.0, 1.0), 2.6);
+    float wrap = clamp(dot(-geometryNormal, lightDir), 0.0, 1.0);
+    float fresnel = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.8);
     float thickness = max(0.04, uThickness);
-    float transmit = exp(-thickness * 2.8) * back * wrap * (0.55 + 0.45 * fresnel);
+    float transmit = exp(-thickness * 2.8) * back * wrap * (0.62 + 0.38 * fresnel);
     float shadow = 1.0;
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if (receiveShadow) {
@@ -331,11 +331,10 @@ const FRAGMENT_SSS = `
       );
     }
     #endif
-    vec3 leaf = max(diffuseColor.rgb, vec3(0.16, 0.22, 0.10));
-    vec3 scatterCol = directionalLights[0].color * leaf;
+    vec3 scatterCol = directionalLights[0].color * diffuseColor.rgb;
     float amount = transmit * uSss * uSssGate * shadow;
-    reflectedLight.indirectDiffuse += scatterCol * amount * 3.2;
-    reflectedLight.directDiffuse += scatterCol * amount * 1.1;
+    reflectedLight.indirectDiffuse += scatterCol * amount * 1.05;
+    reflectedLight.directDiffuse += scatterCol * amount * 0.42;
   }
 }
 #endif
