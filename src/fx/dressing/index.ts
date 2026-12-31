@@ -288,7 +288,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     clearGroup(bridges);
     streets = buildStreets(quality);
     parks = buildParks(quality);
-    const railBuild = buildRail(softwareRenderer(ctx.renderer) ? "low" : quality);
+    const railBuild = buildRail(quality);
     rail = railBuild.group;
     trains = railBuild.trains;
     trainMesh = railBuild.mesh;

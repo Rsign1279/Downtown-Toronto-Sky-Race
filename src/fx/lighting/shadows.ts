@@ -123,6 +123,26 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
   const lastPosition = new THREE.Vector3();
   const lastRotation = new THREE.Quaternion();
   const lastSun = new THREE.Vector3();
+  const lastProjection = new THREE.Matrix4();
+  const carPositions: THREE.Vector3[] = [];
+  const carsMoved = (): boolean => {
+    let index = 0;
+    let moved = false;
+    for (const child of ctx.scene.children) {
+      if (child.userData.kind !== "car" || !child.visible) continue;
+      const last = (carPositions[index] ??= new THREE.Vector3(Infinity, Infinity, Infinity));
+      if (last.distanceToSquared(child.position) > 0.0025) {
+        last.copy(child.position);
+        moved = true;
+      }
+      index += 1;
+    }
+    if (carPositions.length !== index) {
+      carPositions.length = index;
+      moved = true;
+    }
+    return moved;
+  };
   const originalType = ctx.renderer.shadowMap.type;
   const travel = new THREE.Vector3();
   const playerPoint = new THREE.Vector3(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
@@ -174,6 +194,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     }
     csm.lights.length = 0;
     csm = null;
+    delete ctx.sun.userData.cascadeLights;
     cascadeMapsReady = false;
     restoreLightingChunks(originalLightsFragment, originalLightsPars);
     restoreSun();
@@ -188,6 +209,8 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     }
     destroyCsm();
     csm = createSunCascades(ctx.camera, ctx.scene, quality, want, budget.shadowMapSize, sunDirection, intensity);
+    // The base sun is dark while cascades light the city, so other passes read these instead.
+    ctx.sun.userData.cascadeLights = csm.lights;
     injectCsmChunks();
     cascadeMapsReady = false;
     return csm;
@@ -284,6 +307,13 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     return heldSunIntensity;
   };
 
+  // The base sun follows the same sky direction as the cascades, so toggling shadows
+  // never moves the light, and volumetric shafts point at the visible sun.
+  const aimSun = (sunDirection: THREE.Vector3): void => {
+    ctx.sun.position.copy(ctx.sun.target.position).addScaledVector(sunDirection, 240);
+    ctx.sun.updateMatrixWorld();
+  };
+
   const cascadeMapsAreReady = (): boolean => {
     if (csm) return csm.lights.length > 0 && csm.lights.every((light) => Boolean(light.shadow.map));
     return Boolean(ctx.sun.shadow.map);
@@ -316,6 +346,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
       applyPcss(shadowsOn);
       ctx.renderer.shadowMap.enabled = shadowsOn;
       const intensity = tuneSunIntensity(state);
+      aimSun(sunDirection);
       ctx.camera.updateMatrixWorld();
 
       scanAge += 1;
@@ -368,8 +399,10 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
         light.shadow.intensity = 1;
       }
       // Reuse the depth maps while stationary, refreshing moving props periodically.
+      let refresh = true;
       if (compact) {
-        const refresh = !cascadeMapsReady || scanAge % 6 === 0 ||
+        refresh = carsMoved() || !cascadeMapsReady || scanAge % 6 === 0 ||
+          !lastProjection.equals(ctx.camera.projectionMatrix) ||
           lastPosition.distanceToSquared(ctx.camera.position) > 0.01 ||
           lastRotation.angleTo(ctx.camera.quaternion) > 0.002 || !lastSun.equals(sunDirection);
         for (const light of cascade.lights) light.shadow.autoUpdate = refresh;
@@ -377,15 +410,19 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
           lastPosition.copy(ctx.camera.position);
           lastRotation.copy(ctx.camera.quaternion);
           lastSun.copy(sunDirection);
+          lastProjection.copy(ctx.camera.projectionMatrix);
         }
       }
-      cascade.updateFrustums();
-      cascade.update();
-      const nearLight = cascade.lights[0];
-      if (nearLight) {
-        coverCascadeCamera(nearLight, ctx.camera.position);
-        playerPoint.set(ctx.camera.position.x, Math.max(1.2, ctx.camera.position.y - 2.4), ctx.camera.position.z);
-        coverCascadeCamera(nearLight, playerPoint);
+      // The light matrices must stay put while the old depth maps are reused.
+      if (refresh) {
+        cascade.updateFrustums();
+        cascade.update();
+        const nearLight = cascade.lights[0];
+        if (nearLight) {
+          coverCascadeCamera(nearLight, ctx.camera.position);
+          playerPoint.set(ctx.camera.position.x, Math.max(1.2, ctx.camera.position.y - 2.4), ctx.camera.position.z);
+          coverCascadeCamera(nearLight, playerPoint);
+        }
       }
       setupSceneCascadeMaterials(cascade, ctx.scene);
       if (!cascadeMapsReady && cascadeMapsAreReady()) {
@@ -398,11 +435,6 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
       if (!enabled || state.inMenu) {
         ctx.sun.castShadow = false;
         ctx.renderer.shadowMap.enabled = false;
-        return;
-      }
-      if (state.timeOfDay === "day" && state.weather === "dry") {
-        ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.26);
-        ctx.scene.environmentIntensity = Math.min(ctx.scene.environmentIntensity, 0.16);
       }
     },
     resize() {

@@ -5,10 +5,12 @@ import { qualityBudget, type Quality, type TimeOfDay, type Weather } from "./typ
 
 const VOLUME_FRAG = /* glsl */ `
 uniform sampler2D tDepth;
-uniform sampler2D tShadow;
+uniform sampler2D tShadow0;
+uniform sampler2D tShadow1;
+uniform sampler2D tShadow2;
 uniform mat4 uInvProj;
 uniform mat4 uInvView;
-uniform mat4 uShadowMatrix;
+uniform mat4 uShadowMatrix[3];
 uniform vec3 uCameraPos;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
@@ -19,7 +21,7 @@ uniform float uFog;
 uniform float uShafts;
 uniform float uCones;
 uniform float uAerial;
-uniform float uHasShadow;
+uniform int uShadowCount;
 uniform int uSteps;
 uniform int uConeCount;
 uniform vec3 uConePos[8];
@@ -30,21 +32,30 @@ uniform float uConeRange[8];
 varying vec2 vUv;
 ${DEPTH_HELPERS}
 
-float sampleShadow(vec3 world) {
-  if (uHasShadow < 0.5) return 1.0;
-  vec4 coord = uShadowMatrix * vec4(world, 1.0);
-  vec3 uv = coord.xyz / max(coord.w, 1e-5);
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || uv.z < 0.0 || uv.z > 1.0) return 1.0;
-  float bias = 0.0018;
+bool shadowCoord(mat4 matrix, vec3 world, out vec3 uv) {
+  vec4 coord = matrix * vec4(world, 1.0);
+  uv = coord.xyz / max(coord.w, 1e-5);
+  return all(greaterThan(uv, vec3(0.0))) && all(lessThan(uv, vec3(1.0)));
+}
+
+float shadowTap(sampler2D map, vec3 uv) {
+  vec2 texel = 1.0 / vec2(textureSize(map, 0));
   float lit = 0.0;
-  vec2 texel = vec2(1.0 / 1024.0);
   for (int y = -1; y <= 1; y++) {
     for (int x = -1; x <= 1; x++) {
-      float depth = texture2D(tShadow, uv.xy + vec2(float(x), float(y)) * texel).r;
-      lit += step(uv.z - bias, depth);
+      lit += step(uv.z - 0.0018, texture2D(map, uv.xy + vec2(float(x), float(y)) * texel).r);
     }
   }
   return lit / 9.0;
+}
+
+// Cascades run from sharp and near to wide and far. Use the first that covers the point.
+float sampleShadow(vec3 world) {
+  vec3 uv;
+  if (uShadowCount > 0 && shadowCoord(uShadowMatrix[0], world, uv)) return shadowTap(tShadow0, uv);
+  if (uShadowCount > 1 && shadowCoord(uShadowMatrix[1], world, uv)) return shadowTap(tShadow1, uv);
+  if (uShadowCount > 2 && shadowCoord(uShadowMatrix[2], world, uv)) return shadowTap(tShadow2, uv);
+  return 1.0;
 }
 
 float phaseHG(float cosTheta, float g) {
@@ -170,6 +181,31 @@ interface Cone {
   range: number;
 }
 
+const MAX_SHADOW_MAPS = 3;
+
+// Cascaded shadows turn the base sun off and light the scene from cascade lights instead.
+// They all share the real sun colour and intensity.
+export function activeSunLight(sun: THREE.DirectionalLight): THREE.DirectionalLight {
+  return cascadeLights(sun)[0] ?? sun;
+}
+
+function cascadeLights(sun: THREE.DirectionalLight): THREE.DirectionalLight[] {
+  return (sun.userData.cascadeLights as THREE.DirectionalLight[] | undefined) ?? [];
+}
+
+/** Lights whose shadow maps can block sun shafts, nearest cascade first. */
+export function sunShadowLights(sun: THREE.DirectionalLight): THREE.DirectionalLight[] {
+  const cascades = cascadeLights(sun);
+  const lights = cascades.length > 0 ? cascades : [sun];
+  return lights.filter((light) => readableShadowDepth(light) !== null).slice(0, MAX_SHADOW_MAPS);
+}
+
+// Comparison depth textures cannot be read through a plain sampler2D.
+export function readableShadowDepth(light: THREE.DirectionalLight): THREE.DepthTexture | null {
+  const depth = light.castShadow ? light.shadow?.map?.depthTexture : null;
+  return depth && depth.compareFunction === null ? depth : null;
+}
+
 export class VolumePass {
   enabled = true;
   lastMs = 0;
@@ -202,10 +238,12 @@ export class VolumePass {
     const coneColor = Array.from({ length: 8 }, () => new THREE.Vector3());
     this.volumeMat = makeShader(VOLUME_FRAG, {
       tDepth: { value: null },
-      tShadow: { value: this.dummyShadow },
+      tShadow0: { value: this.dummyShadow },
+      tShadow1: { value: this.dummyShadow },
+      tShadow2: { value: this.dummyShadow },
       uInvProj: { value: new THREE.Matrix4() },
       uInvView: { value: new THREE.Matrix4() },
-      uShadowMatrix: { value: new THREE.Matrix4() },
+      uShadowMatrix: { value: [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()] },
       uCameraPos: { value: new THREE.Vector3() },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSunColor: { value: new THREE.Vector3(1, 0.95, 0.85) },
@@ -216,7 +254,7 @@ export class VolumePass {
       uShafts: { value: 0.6 },
       uCones: { value: 0 },
       uAerial: { value: 0.5 },
-      uHasShadow: { value: 0 },
+      uShadowCount: { value: 0 },
       uSteps: { value: this.steps },
       uConeCount: { value: 0 },
       uConePos: { value: conePos },
@@ -284,6 +322,7 @@ export class VolumePass {
     sun.getWorldPosition(sunPos);
     sun.target.getWorldPosition(sunTarget);
     const sunDir = sunPos.sub(sunTarget).normalize();
+    const light = activeSunLight(sun);
     const fog = scene.fog;
     const fogColor = fog && "color" in fog ? fog.color : new THREE.Color(0x9ec4de);
 
@@ -293,25 +332,24 @@ export class VolumePass {
     this.volumeMat.uniforms.uInvView!.value.copy(camera.matrixWorld);
     this.volumeMat.uniforms.uCameraPos!.value.copy(camera.position);
     this.volumeMat.uniforms.uSunDir!.value.copy(sunDir);
-    this.volumeMat.uniforms.uSunColor!.value.set(sun.color.r * sun.intensity, sun.color.g * sun.intensity, sun.color.b * sun.intensity);
+    this.volumeMat.uniforms.uSunColor!.value.set(light.color.r * light.intensity, light.color.g * light.intensity, light.color.b * light.intensity);
     this.volumeMat.uniforms.uFogColor!.value.set(fogColor.r, fogColor.g, fogColor.b);
     this.volumeMat.uniforms.uNear!.value = camera.near;
     this.volumeMat.uniforms.uFar!.value = camera.far;
     this.volumeMat.uniforms.uFog!.value = tune.fog;
-    this.volumeMat.uniforms.uShafts!.value = tune.shafts * Math.min(sun.intensity, 1.6);
+    this.volumeMat.uniforms.uShafts!.value = tune.shafts * Math.min(light.intensity, 1.6);
     this.volumeMat.uniforms.uCones!.value = tune.cones;
     this.volumeMat.uniforms.uAerial!.value = tune.aerial;
     this.volumeMat.uniforms.uSteps!.value = this.steps;
 
-    const shadowMap = sun.shadow?.map;
-    if (shadowMap && sun.castShadow) {
-      this.volumeMat.uniforms.tShadow!.value = shadowMap.texture;
-      this.volumeMat.uniforms.uShadowMatrix!.value.copy(sun.shadow.matrix);
-      this.volumeMat.uniforms.uHasShadow!.value = 1;
-    } else {
-      this.volumeMat.uniforms.tShadow!.value = this.dummyShadow;
-      this.volumeMat.uniforms.uHasShadow!.value = 0;
+    const casters = sunShadowLights(sun);
+    const matrices = this.volumeMat.uniforms.uShadowMatrix!.value as THREE.Matrix4[];
+    for (let i = 0; i < MAX_SHADOW_MAPS; i++) {
+      const caster = casters[i];
+      this.volumeMat.uniforms[`tShadow${i}`]!.value = caster ? readableShadowDepth(caster) : this.dummyShadow;
+      if (caster) matrices[i]!.copy(caster.shadow.matrix);
     }
+    this.volumeMat.uniforms.uShadowCount!.value = casters.length;
 
     this.blit.draw(renderer, this.volumeMat, this.volume);
     this.writeLowDepth(renderer, depth, camera);

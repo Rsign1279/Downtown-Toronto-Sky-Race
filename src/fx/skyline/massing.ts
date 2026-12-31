@@ -175,8 +175,17 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
   group.name = "skyline-massing";
   const materials: THREE.MeshStandardMaterial[] = [];
   const chunks = new Map<string, MeshAccum>();
-  const balcony = new MeshAccum();
-  const roofs = new MeshAccum();
+  // Compact builds split balconies and rooftop gear by chunk so they cull with their buildings.
+  const details = new Map<string, { balcony: MeshAccum; roofs: MeshAccum }>();
+  const detailFor = (x: number, z: number) => {
+    const key = compact ? `-${Math.floor(x / chunkSize)},${Math.floor(z / chunkSize)}` : "";
+    let detail = details.get(key);
+    if (!detail) {
+      detail = { balcony: new MeshAccum(), roofs: new MeshAccum() };
+      details.set(key, detail);
+    }
+    return detail;
+  };
   let buildings = 0;
   let nearDetail = 0;
   const balconyTint = new THREE.Color(0xb9c3c8);
@@ -189,8 +198,6 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
     if (building.kind === "bridge" || building.kind === "roof") return;
     if (drawn.has(building.id)) return;
     drawn.add(building.id);
-    // Small, distant buildings cover less than one pixel on software WebGL.
-    if (compact && far && building.height < 45) return;
     const ring = openRing(building.pts);
     if (ring.length < 3) return;
     const center = ringCentroid(ring);
@@ -228,11 +235,12 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
     }
     buildings += 1;
     const near = !far && nearCircuit(center.x, center.z, quality === "high" ? 120 : 80);
-    if ((!compact || near) && kind === "condo" && height >= 28 && quality !== "low" && (!far || near)) {
-      addBalconies(balcony, building.pts, height, balconyTint);
+    if (kind === "condo" && height >= 28 && quality !== "low" && (!far || near)) {
+      addBalconies(detailFor(center.x, center.z).balcony, building.pts, height, balconyTint);
       if (near) nearDetail += 1;
     }
-    if ((!compact || near) && !far && height >= 18 && quality !== "low" && building.id % 2 === 0) {
+    if (!far && height >= 18 && quality !== "low" && building.id % 2 === 0) {
+      const roofs = detailFor(center.x, center.z).roofs;
       const w = 3.4 + (building.id % 4);
       const d = 2.6 + (building.id % 3);
       const y = height + 0.05;
@@ -272,15 +280,18 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
     tag(mesh, kind === "glass" || kind === "condo" ? "glass" : kind === "brick" ? "brick" : "concrete", "building");
     group.add(mesh);
   }
-  const balconyMesh = meshFrom(balcony, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.18 }), "skyline-balconies");
-  if (balconyMesh) {
-    tag(balconyMesh, "glass", "building");
-    group.add(balconyMesh);
-  }
-  const roofMesh = meshFrom(roofs, new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0.25 }), "skyline-rooftops");
-  if (roofMesh) {
-    tag(roofMesh, "metal", "building");
-    group.add(roofMesh);
+  const balconyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.18 });
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0.25 });
+  for (const [key, detail] of details) {
+    const balconyMesh = meshFrom(detail.balcony, balconyMaterial, `skyline-balconies${key}`);
+    const roofMesh = meshFrom(detail.roofs, roofMaterial, `skyline-rooftops${key}`);
+    if (balconyMesh) tag(balconyMesh, "glass", "building");
+    if (roofMesh) tag(roofMesh, "metal", "building");
+    for (const mesh of [balconyMesh, roofMesh]) {
+      if (!mesh) continue;
+      if (compact) mesh.geometry.computeBoundingBox();
+      group.add(mesh);
+    }
   }
 
   group.add(buildUrbanGround());

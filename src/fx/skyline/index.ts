@@ -173,10 +173,10 @@ export function createModule(ctx: SkylineContext): FxModule {
         const panoramic = ctx.camera.position.y > 25 || ctx.camera.position.z < -700 || flyover || viewpointId;
         for (const mesh of massingBuild.group.children) {
           if (mesh.userData.distant) mesh.visible = Boolean(panoramic);
-          else if (mesh instanceof THREE.Mesh && mesh.name.startsWith("skyline-buildings-")) {
+          else if (mesh instanceof THREE.Mesh && mesh.geometry.boundingBox && /^skyline-(buildings|balconies|rooftops)-/.test(mesh.name)) {
+            // Low street blocks this far away sit behind nearer ones. Views from above keep everything.
             const box = mesh.geometry.boundingBox;
-            const range = panoramic ? 2200 : 750;
-            mesh.visible = box.max.y > 100 || box.distanceToPoint(ctx.camera.position) < range;
+            mesh.visible = Boolean(panoramic) || box.max.y > 100 || box.distanceToPoint(ctx.camera.position) < 1600;
           }
         }
       }

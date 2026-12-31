@@ -150,15 +150,16 @@ function viewFocusDistance(scene: THREE.Scene, camera: THREE.PerspectiveCamera):
 
 function collectTaggedCars(scene: THREE.Scene): THREE.Object3D[] {
   const tagged: THREE.Object3D[] = [];
-  scene.traverse((object) => {
-    if (isTaggedCar(object)) tagged.push(object);
+  scene.traverseVisible((object) => {
+    // Instanced traffic sits at the world origin, not at any one vehicle.
+    if (isTaggedCar(object) && !(object as THREE.InstancedMesh).isInstancedMesh) tagged.push(object);
   });
   return tagged;
 }
 
 function collectCarLike(scene: THREE.Scene): THREE.Object3D[] {
   const found: THREE.Object3D[] = [];
-  scene.traverse((object) => {
+  scene.traverseVisible((object) => {
     if (carLikeScore(object) >= 2) found.push(object);
   });
   return found;

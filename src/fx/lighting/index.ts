@@ -115,6 +115,11 @@ export function createModule(ctx: LightingContext): LightingModule {
         if (!toggles[feature.id]) continue;
         for (const runtime of runtimes[feature.id]) runtime.preRender?.(lastState);
       }
+      // Ambient balance belongs to the scene, not to the shadow toggle.
+      if (!lastState.inMenu && lastState.timeOfDay === "day" && lastState.weather === "dry") {
+        ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.26);
+        ctx.scene.environmentIntensity = Math.min(ctx.scene.environmentIntensity, 0.16);
+      }
     },
     resize(w, h) {
       for (const feature of LIGHTING_FEATURES) {

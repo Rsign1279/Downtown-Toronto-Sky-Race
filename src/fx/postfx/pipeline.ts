@@ -46,6 +46,7 @@ export class PostfxPipeline {
   private lastCameraMode = "chase";
   private lastCinematic = true;
   private readonly lastCameraPosition = new THREE.Vector3();
+  private frameDt = 1 / 60;
   private cameraPrimed = false;
   private disposed = false;
   private previousToneMapping: THREE.ToneMapping;
@@ -111,6 +112,7 @@ export class PostfxPipeline {
 
   update(dt: number, state: FxState): void {
     this.lastState = state;
+    this.frameDt = finiteOr(dt, 0);
     this.emitters.update(state.timeOfDay, state.weather, this.ctx.camera.position);
     this.bloom.setConditions(state.timeOfDay, state.weather);
     this.grade.setConditions(state.timeOfDay, state.weather);
@@ -164,7 +166,7 @@ export class PostfxPipeline {
     let input: THREE.Texture = this.hdr.texture;
     const depth = this.hdr.depthTexture;
     if (!depth) {
-      this.grade.apply(renderer, input, null, 1 / 60);
+      this.grade.apply(renderer, input, null, this.frameDt);
       renderer.setRenderTarget(previousTarget);
       this.lastFrameMs = performance.now() - t0;
       return;
@@ -176,7 +178,7 @@ export class PostfxPipeline {
     input = this.pong.texture;
     this.bloom.apply(renderer, input, this.ping);
     input = this.ping.texture;
-    this.grade.apply(renderer, input, null, 1 / 60);
+    this.grade.apply(renderer, input, null, this.frameDt);
     renderer.setRenderTarget(previousTarget);
     this.lastFrameMs = performance.now() - t0;
   }
