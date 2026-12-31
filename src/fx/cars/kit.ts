@@ -26,6 +26,8 @@ export const ATLAS = {
   plate: [0.5, 0.75, 1.0, 1.0],
   accent: [0.75, 0.25],
   second: [0.75, 0.62],
+  /** Soft dark line across u, for panel gaps. */
+  seam: [0.04, 0.46, 0.25],
 } as const;
 
 export class Kit {
@@ -152,13 +154,15 @@ export class Kit {
     } else ribbon(this.buf(name), this.body, path, { width, offset: offset + this.lift, color, closed: true });
   }
 
+  /** Panel gap: a dark core that fades out on both sides, so it stays an even line once it is thinner than a pixel. */
   seam(path: P2[], width = 0.0075, surf: Surface = this.body): void {
     if (this.detail === 0) return;
     const scale: P2 = surf === this.body ? this.scale : [1, 1];
-    ribbon(this.buf("trim"), surf, path, {
-      width: this.detail === 2 ? width : width * 1.3,
-      offset: 0.0014,
-      color: grey(0.02),
+    const [u0, u1, v] = ATLAS.seam;
+    ribbon(this.buf("decal"), surf, path, {
+      width: width * (this.detail === 2 ? 3 : 3.6),
+      offset: 0.003,
+      uv: (_t, side) => [side ? u1 : u0, v],
       step: this.detail === 2 ? 0.035 : 0.08,
       scale,
     });
@@ -277,7 +281,7 @@ export class Kit {
     for (const flip of [false, true]) {
       const buf = new Buf();
       patch(buf, this.body, region, steps, steps, {
-        offset: 0.0022 + this.lift,
+        offset: 0.0045 + this.lift,
         uv: (_u, _v, p) => {
           let s = clamp((z + size / 2 - p[2]) / size, 0.01, 0.99);
           if (flip) s = 1 - s;
@@ -487,6 +491,63 @@ export class Kit {
     this.label("steeringWheel");
   }
 
+  /** Lit gauges, a centre display, vents and a trim strip on the face of the dash. The glow level sits in uv.x. */
+  private instruments(buf: Buf, top: number, face: number, halfWidth: number, race: boolean): void {
+    const n: V3 = norm([0, 0.12, -1]);
+    let z = face;
+    // The dash curves away towards the doors, so the cluster has to stand further out than the middle.
+    const bend = (x: number): number => (x / halfWidth) ** 2 * 0.18;
+    const glow = (x: number, y: number, w: number, h: number, level: number, dz = 0.0175): void => {
+      const c = grey(0.3);
+      const at = (sx: number, sy: number): number => buf.vert([x + (sx * w) / 2, y + (sy * h) / 2, z - dz], n, c, level, 0.5);
+      buf.quad(at(-1, -1), at(1, -1), at(1, 1), at(-1, 1));
+    };
+    const dial = (x: number, y: number, r: number, reach: number): void => {
+      const arc = 26;
+      for (let i = 0; i < arc; i++) {
+        const on = i / arc < reach;
+        const ids = [i, i + 0.8].flatMap((k) => {
+          const a = Math.PI * (1.25 - (1.5 * k) / arc);
+          return [r, r * (on ? 0.8 : 0.9)].map((q) => buf.vert([x - Math.cos(a) * q, y + Math.sin(a) * q, z - 0.0175], n, grey(0.3), on ? 0.95 : 0.35, 0.5));
+        });
+        buf.quad(ids[0]!, ids[2]!, ids[3]!, ids[1]!);
+      }
+      glow(x, y, r * 0.5, r * 0.34, 0.8);
+    };
+    // Driver's cluster, high enough to read over the wheel rim.
+    z = face - bend(0.42);
+    this.box(buf, [0.34, top - 0.048, z], [0.31, 0.115, 0.03], 0.006, grey(0.04));
+    if (race) {
+      for (let i = 0; i < 12; i++) glow(0.34 + 0.125 - i * 0.0227, top - 0.005, 0.015, 0.012, i < 7 ? 0.95 : 0.3);
+      glow(0.34, top - 0.055, 0.07, 0.055, 0.9);
+      for (const s of [1, -1]) for (let i = 0; i < 3; i++) glow(0.34 + s * 0.095, top - 0.035 - i * 0.02, 0.06, 0.01, 0.55);
+    } else {
+      dial(0.34 + 0.085, top - 0.052, 0.046, 0.3);
+      dial(0.34 - 0.085, top - 0.052, 0.046, 0.45);
+      glow(0.34, top - 0.037, 0.05, 0.026, 0.75);
+      glow(0.34, top - 0.074, 0.05, 0.006, 0.45);
+    }
+    // Centre display with a map: a bright route over dim streets.
+    z = face;
+    if (!race) {
+      this.box(buf, [0, top - 0.1, z], [0.27, 0.16, 0.03], 0.006, grey(0.04));
+      glow(0, top - 0.1, 0.25, 0.14, 0.12, 0.0165);
+      for (let i = 0; i < 5; i++) glow(-0.1 + i * 0.05, top - 0.1, 0.003, 0.14, 0.3, 0.017);
+      for (let i = 0; i < 3; i++) glow(0, top - 0.06 - i * 0.04, 0.25, 0.003, 0.3, 0.017);
+      glow(-0.05, top - 0.12, 0.007, 0.1, 0.95);
+      glow(0, top - 0.0715, 0.1, 0.007, 0.95);
+    }
+    for (const x of race ? [] : [0.62, 0.17, -0.17, -0.62]) {
+      if (Math.abs(x) > halfWidth - 0.08) continue;
+      const vz = z + 0.016 - bend(x);
+      const w = Math.abs(x) < 0.3 ? 0.05 : 0.12;
+      this.box(buf, [x, top - 0.1, vz], [w, 0.062, 0.02], 0.004, grey(1.6));
+      this.box(buf, [x, top - 0.1, vz - 0.004], [w - 0.01, 0.052, 0.02], 0.004, grey(0.03));
+      for (let i = -1; i <= 1; i++) this.box(buf, [x, top - 0.1 + i * 0.014, vz - 0.012], [w - 0.014, 0.004, 0.01], 0.001, grey(0.5));
+    }
+    this.label("instruments");
+  }
+
   /** Dash, binnacle, wheel and pillars shown only from the driver's camera. */
   cockpit(cowlY: number, cowlZ: number, halfWidth: number, race: boolean): void {
     // Plain dash that fills the footwell behind the cowl, seen through the windshield and from the hood camera.
@@ -511,7 +572,8 @@ export class Kit {
         [x, cowlY - 0.5, z - 0.13],
       ];
     };
-    loft(buf, range(24, -halfWidth, halfWidth).map(dash), { closed: false, color: grey(0.12), crease: 0.5, from: () => [0, cowlY - 0.6, cowlZ + 0.2] });
+    loft(buf, range(24, -halfWidth, halfWidth).map(dash), { closed: false, color: grey(race ? 0.22 : 0.42), crease: 0.5, from: () => [0, cowlY - 0.6, cowlZ + 0.2] });
+    this.instruments(buf, cowlY, cowlZ - 0.205, halfWidth, race);
     this.steeringWheel("cockpit", [0.34, cowlY - 0.085, Math.max(cowlZ - 0.27, 0.46)], 0.165, 0.42);
     const arch = race ? 0.026 : 0.034;
     for (const s of [1, -1]) {

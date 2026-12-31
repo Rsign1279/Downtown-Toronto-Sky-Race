@@ -4,9 +4,14 @@ import { createModule, type CarsModule } from "../../../src/fx/cars";
 import { buildCar, cacheUsers, LODS } from "../../../src/fx/cars/factory";
 import { STYLES } from "../../../src/fx/cars/styles";
 import type { FxContext, FxState, Quality } from "../../../src/fx/cars/types";
+import { ReflectionEnv, tameFill } from "../../../src/fx/cars/env";
+import { createContactShadows } from "../../../src/fx/lighting/contact";
+import { applyShadowFlags } from "../../../src/fx/lighting/scan";
 import { applyMaterials } from "../../../src/fx/materials/apply";
+import { EmitterBoost } from "../../../src/fx/postfx/emitters";
 import { createCarView, type CarView } from "../../../src/render/carMesh";
 import { CARS } from "../../../src/sim/cars";
+import type { VehicleTelemetry } from "../../../src/sim/types";
 
 const BUDGET = { low: [3500, 6500], medium: [12000, 20000], high: [38000, 50000] } as const;
 const state = (over: Partial<FxState> = {}): FxState => ({
@@ -305,5 +310,197 @@ describe("cars module", () => {
     module.dispose();
     expect(cacheUsers()).toBe(base);
     expect(module.stats().disposed).toBe(true);
+  });
+});
+
+/** Just enough telemetry for carMesh.sync. */
+const telemetry = (over: Partial<VehicleTelemetry> = {}): VehicleTelemetry => ({
+  position: { x: 0, y: 0.36, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 }, brakeLights: false, headlights: true, damage: 0, wheels: [], ...over,
+}) as unknown as VehicleTelemetry;
+
+/** Stands in for the reflection map, which needs a real renderer. */
+function fakeMap(module: CarsModule, scene: THREE.Scene): THREE.Texture {
+  const map = new THREE.Texture();
+  vi.spyOn(ReflectionEnv.prototype, "texture", "get").mockReturnValue(map);
+  scene.environment = new THREE.Texture();
+  module.update(0.016, state());
+  return map;
+}
+
+describe("cars next to the other streams", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const part = (view: CarView, name: string): THREE.Mesh => fxMeshes(view).find((m) => m.userData.part === name && m.parent!.visible)!;
+  const std = (mesh: THREE.Mesh): THREE.MeshPhysicalMaterial => mesh.material as THREE.MeshPhysicalMaterial;
+
+  it("mirrors its own street map over the scene environment, and reports what is applied", () => {
+    const { module, views, scene, camera } = setup();
+    const map = fakeMap(module, scene);
+    for (const name of ["paint", "glass", "rim"]) {
+      expect(std(part(views[0]!, name)).envMap, name).toBe(map);
+      expect(std(part(views[0]!, name)).envMapIntensity).toBeGreaterThan(0.5);
+    }
+    expect(module.stats().env).toMatchObject({ active: true });
+    expect(module.stats().env.meshes).toBeGreaterThanOrEqual(CARS.length * 4);
+    // The materials module swaps the paint for a fresh copy without a map or finish of ours.
+    const before = part(views[0]!, "paint").material;
+    applyMaterials(scene, "low", camera, { pbr: true, imperfections: true, sss: true, bevels: true });
+    expect(part(views[0]!, "paint").material).not.toBe(before);
+    module.update(0.016, state());
+    const paint = std(part(views[0]!, "paint"));
+    expect(paint.envMap).toBe(map);
+    if (paint.isMeshPhysicalMaterial) expect(paint.clearcoat).toBe(1);
+
+    module.setEnabled("reflections", false);
+    module.update(0.016, state());
+    expect(std(part(views[0]!, "paint")).envMap).toBeNull();
+    expect(module.stats().env).toEqual({ active: false, key: "", meshes: 0 });
+  });
+
+  it("gives the paint a full clear coat even where the library hands out its low preset", () => {
+    const { module, views } = setup("high");
+    module.update(0.016, state());
+    const paint = std(part(views[0]!, "paint"));
+    expect(paint.isMeshPhysicalMaterial).toBe(true);
+    expect(paint.clearcoat).toBe(1);
+    expect(paint.clearcoatRoughness).toBeLessThan(0.08);
+  });
+
+  it("patches a material for the reflection map once, keeping the patch it already had", () => {
+    const material = new THREE.MeshPhysicalMaterial();
+    const inner = vi.fn();
+    material.onBeforeCompile = inner;
+    material.customProgramCacheKey = () => "inner";
+    const levels = { fill: { value: 0.1 }, base: { value: 0.4 } };
+    tameFill(material, levels);
+    tameFill(material, levels);
+    const shader = { uniforms: {} as Record<string, unknown>, vertexShader: "", fragmentShader: THREE.ShaderLib.physical.fragmentShader };
+    material.onBeforeCompile(shader as never, null as never);
+    expect(inner).toHaveBeenCalledTimes(1);
+    expect(shader.uniforms.uCarFill).toBe(levels.fill);
+    expect(shader.fragmentShader.match(/iblIrradiance \*= uCarFill/g)).toHaveLength(1);
+    expect(shader.fragmentShader.match(/uniform float uCarFill/g)).toHaveLength(1);
+    expect(material.customProgramCacheKey()).toBe("inner|car-fill");
+  });
+
+  it("leaves one contact shadow per car, whoever draws it", () => {
+    const { module, views, scene } = setup();
+    const ours = (): boolean[] => views.map((v) => fxMeshes(v).find((m) => m.userData.part === "contactShadow")!.visible);
+    module.update(0.016, state());
+    expect(module.stats().contact).toBe("cars");
+    expect(ours().every(Boolean)).toBe(true);
+
+    const theirs = createContactShadows(scene);
+    theirs.update(true);
+    expect(theirs.mesh.count).toBe(CARS.length);
+    module.update(0.016, state());
+    expect(module.stats().contact).toBe("lighting");
+    expect(ours().some(Boolean)).toBe(false);
+    expect(theirs.mesh.layers.mask).toBe(1);
+
+    module.setEnabled("contactShadow", false);
+    module.update(0.016, state());
+    expect(module.stats().contact).toBe("off");
+    expect(theirs.mesh.layers.mask).toBe(0);
+    expect(ours().some(Boolean)).toBe(false);
+    module.setEnabled("bodies", false);
+    expect(theirs.mesh.layers.mask).toBe(1);
+    module.setEnabled("bodies", true);
+    module.setEnabled("contactShadow", true);
+
+    theirs.update(false);
+    module.update(0.016, state({ inMenu: true }));
+    expect(module.stats().contact).toBe("cars");
+    module.setEnabled("contactShadow", false);
+    module.dispose();
+    expect(theirs.mesh.layers.mask).toBe(1);
+    theirs.dispose();
+  });
+
+  it("casts only solid shadows after the lighting stream has flagged the scene", () => {
+    const { module, views, scene } = setup("high", true);
+    module.update(0.016, state({ timeOfDay: "night" }));
+    applyShadowFlags(scene);
+    const cast = new Set(views.flatMap((v) => fxMeshes(v)).filter((m) => m.castShadow).map((m) => m.userData.part as string));
+    expect([...cast].sort()).toEqual(["paint", "tire", "trim"]);
+    const eye = new THREE.Layers();
+    for (const view of views) for (const mesh of baseMeshes(view)) expect(mesh.layers.test(eye)).toBe(false);
+  });
+
+  it("reads braking and headlights from the sync, not from boosted emissives", () => {
+    const { module, views, scene } = setup();
+    const view = views[0]!;
+    const boost = new EmitterBoost();
+    boost.attach(scene, null);
+    view.sync(telemetry(), 0.016, 1);
+    module.update(0.016, state({ timeOfDay: "night" }));
+    const calm = module.stats().cars[0]!;
+    for (let i = 0; i < 40; i++) {
+      boost.update("night", "dry");
+      module.update(0.016, state({ timeOfDay: "night" }));
+    }
+    // The boosted base tail light is well past the old "braking" threshold by now.
+    expect(view.rig.tail.emissiveIntensity).toBeGreaterThan(1);
+    const later = module.stats().cars[0]!;
+    expect(later.braking).toBe(false);
+    expect([later.headEmissive, later.tailEmissive]).toEqual([calm.headEmissive, calm.tailEmissive]);
+    // What reaches the screen stays bounded and does not compound from frame to frame.
+    const tail = std(part(view, "tail"));
+    const once = tail.emissiveIntensity;
+    boost.update("night", "dry");
+    expect(tail.emissiveIntensity).toBeCloseTo(once, 5);
+    expect(once).toBeLessThan(4);
+    expect(std(part(view, "head")).emissiveIntensity).toBeLessThan(7);
+
+    view.sync(telemetry({ brakeLights: true }), 0.016, 1);
+    module.update(0.016, state({ timeOfDay: "night" }));
+    expect(module.stats().cars[0]!.braking).toBe(true);
+    // Nothing syncs the cars in a replay or the menu, so the last brake light must not stick.
+    module.update(0.016, state({ timeOfDay: "night", inReplay: true }));
+    expect(module.stats().cars[0]!.braking).toBe(false);
+    expect(module.stats().cars[0]!.headEmissive).toBeCloseTo(calm.headEmissive, 5);
+    module.update(0.016, state({ timeOfDay: "day", inMenu: true }));
+    expect(module.stats().cars[0]!.headEmissive).toBeLessThan(calm.headEmissive);
+    boost.dispose();
+  });
+
+  it("shows no lamp halos from the driver's seat and lights the instruments there", () => {
+    const { module, camera, views } = setup();
+    views[0]!.sync(telemetry(), 0.016, 1);
+    module.update(0.016, state({ timeOfDay: "night" }));
+    const glow = fxMeshes(views[0]!).find((m) => m.userData.part === "glow")!;
+    expect(glow.visible).toBe(true);
+    camera.position.set(0, 1, 0.15);
+    module.update(0.016, state({ timeOfDay: "night", cameraMode: "cockpit" }));
+    expect(glow.visible).toBe(false);
+    const cockpit = part(views[0]!, "cockpit");
+    const uv = cockpit.geometry.getAttribute("uv");
+    let lit = 0;
+    for (let i = 0; i < uv.count; i++) if (uv.getX(i) > 0.5) lit++;
+    expect(lit).toBeGreaterThan(20);
+    expect(std(cockpit).emissiveMap).not.toBeNull();
+    expect(module.stats().cars[0]!.parts).toContain("instruments");
+  });
+
+  it("frees everything it made when a race is rebuilt over the same scene", () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const ctx = { THREE, scene, camera, renderer: null, sun: null, hemi: null, city: null, quality: "high" } as unknown as FxContext;
+    const users = cacheUsers();
+    for (let race = 0; race < 3; race++) {
+      const view = createCarView(CARS[race]!, true);
+      scene.add(view.group);
+      const module = createModule(ctx);
+      module.attach([view], null);
+      module.update(0.016, state());
+      const owned = new Set(fxMeshes(view).map((m) => m.material as THREE.Material));
+      let freed = 0;
+      for (const material of owned) material.addEventListener("dispose", () => (freed += 1));
+      module.dispose();
+      expect(freed).toBe(owned.size);
+      expect(fxRoot(view)).toBeUndefined();
+      scene.remove(view.group);
+      expect(cacheUsers()).toBe(users);
+    }
+    expect(scene.children).toHaveLength(0);
   });
 });

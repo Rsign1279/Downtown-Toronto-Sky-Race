@@ -88,7 +88,9 @@ export function decalAtlas(number: string, plate: string, accent: string, second
   g.fillRect(256, 256, 256, 256);
   g.fillStyle = second;
   g.fillRect(256, 128, 256, 128);
-  g.fillStyle = second;
+  const gap = g.createLinearGradient(20, 0, 236, 0);
+  for (const [at, alpha] of [[0, 0], [0.3, 0.16], [0.36, 0.9], [0.64, 0.9], [0.7, 0.16], [1, 0]] as const) gap.addColorStop(at, `rgba(4,5,7,${alpha})`);
+  g.fillStyle = gap;
   g.fillRect(0, 256, 256, 256);
 
   g.fillStyle = "#f4f4f1";

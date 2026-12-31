@@ -90,7 +90,7 @@ export function buildCar(style: Style, lod: Lod, wheel: WheelDims): CarGeometry 
       lampCentre(buf, lamps[name], drop);
     }
     const textured = name === "head" || name === "tail" || name === "decal" || name === "damage";
-    meshes.set(name as MeshName, buf.geometry(drop, !(name === "paint" || textured), textured));
+    meshes.set(name as MeshName, buf.geometry(drop, !(name === "paint" || textured), textured || name === "cockpit"));
     if (name !== "cockpit" && name !== "damage") triangles += buf.triangles;
   }
   const wheels = buildWheel({ ...style.wheel, ...wheel }, detail);

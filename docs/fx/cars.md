@@ -16,16 +16,23 @@ All shapes, plates, numbers and stripes are fictional. No external assets are us
 Saved in `localStorage["toronto-fx-cars"]`, exposed at `window.__fx.cars`.
 
 - `bodies`: the detailed cars. Off restores the base meshes exactly.
-- `reflections`: a small procedural sky and street reflection map matched to time and weather. It is only built while `scene.environment` is empty; when the lighting stream sets one, the cars use that.
-- `contactShadow`: a soft shadow under each car that stays flat on the road.
+- `reflections`: a small procedural street canyon (sky, rooftops, horizon, lamps) matched to time and weather, mirrored by paint, glass, rims, lamps and decals. Off, those parts fall back to `scene.environment`, which is the plain dim sky of the lighting stream.
+- `contactShadow`: the soft shadow under each car. See below for who draws it.
+
+## Working next to the other streams
+
+- **Reflections.** A material's own map wins over `scene.environment`, so scene lighting is not touched. The street map is much brighter than the scene's fill, so `tameFill` scales down the diffuse light it adds, and for paint also what the layer under the clear coat mirrors. The materials module replaces the paint with a fresh copy on every refresh, and hands CPU renderers its low preset, so map, finish and patch are checked on whatever each mesh carries. `stats().env` lists the map in use and how many meshes carry it.
+- **Contact shadows.** The lighting stream draws one per car while a race runs with its shadows on. Ours shows only when that one is hidden: in the menu, or with lighting shadows off. The toggle covers both, by hiding theirs through its layer mask. `stats().contact` says `lighting`, `cars` or `off`. With `bodies` off the lighting shadow always stays.
+- **Lamps.** Post-processing multiplies emissive intensities every frame, on the hidden base car too. `carMesh.sync` therefore records plain values in `rig.lights`, and the cars read those. The menu and replays never call `sync`, so there the headlights follow the time of day and brake lights stay off.
+- **Shadow maps.** The lighting scan makes everything of kind `car` cast. Only paint, tires and high detail trim should, so all other parts carry `userData.distant`, the mark that scan skips. Hidden base meshes have layer mask 0 and do not cast.
 
 ## Contract
 
 - `createModule(ctx)` returns the usual `FxModule` plus `attach(views, ghost)`, `toggles()` and `stats()`. `main.ts` calls `attach` after building the cars and disposes this module before them.
 - Base meshes are hidden with `layers.mask = 0`, never through `visible`, because the base code drives `visible` itself.
-- `views[0]` is the player and keeps `def.paint`. Others take a fixed colour by index. The ghost stays translucent and casts no shadow.
+- `views[0]` is the player and keeps `def.paint`. Others take a fixed colour by index, stepping over any that is close to the player's. The ghost stays translucent and casts no shadow.
 - Every level of detail is built once per car and switched by visibility. No mesh, geometry or material is swapped or added while driving, because the materials module restores the first one it saw.
-- Paint colour and lamp intensity are written to this module's own materials. Reflections are applied to whichever material a mesh carries at that moment.
+- Paint colour and lamp intensity are written to this module's own materials. Reflections are applied to whichever material a mesh carries at that moment. Panel gaps are soft lines in the decal texture, so they stay even when thinner than a pixel.
 - Each mesh has `userData.surface`, `userData.kind = "car"` and `userData.part`.
 
 ## What comes from PR #4 (`src/fx/materials`)
@@ -52,26 +59,29 @@ Triangles per car with four wheels. Draw calls count the contact shadow and excl
 
 The preset caps the level. On high, opponents drop to medium at 16 m and to low at 55 m; on medium they drop to low at 42 m. The player's car holds each level 1.7 times further, and a 15% margin stops flicker.
 
-Whole frame, six car quick race seen from the chase camera, detailed bodies against the base cars:
+Whole frame, six car quick race from a fixed camera beside the grid, every stream on, detailed bodies against the base cars. Shadow and mirror passes are included:
 
 | Preset | Draw calls | Base draw calls | Triangles | Base triangles |
 | --- | --- | --- | --- | --- |
-| high | 182 | 309 | 477k | 196k |
-| medium | 116 | 138 | 156k | 128k |
-| low | 110 | 135 | 112k | 103k |
+| high | 1444 | 1829 | 4.38M | 3.95M |
+| medium | 1043 | 1384 | 2.25M | 2.12M |
+| low | 321 | 426 | 580k | 563k |
 
-The race moves between the two captures, so treat these as single samples.
+The race moves a little between the two captures, so treat these as single samples. Five rounds of menu to time trial held at 568 geometries, 120 textures and 125 shader programs from the second round on.
 
 ## Tests
 
-`tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths.
+`tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. It also runs the module next to the real contact shadows, shadow scan, emitter boost and materials pass from the other streams. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths.
 
 ## Known gaps
 
 - Every level is above its first triangle target for some cars: medium aimed for 8k to 12k and low for 2k to 3k.
 - Building all levels of a style takes roughly 0.2 to 0.8 s the first time, during race loading. Later races reuse it.
 - On low, grilles and lamps are flat panels and wheel arches look faceted up close.
-- The hood camera is fixed close to the cowl, so the shell sinks 13 to 17 cm for that view only. The hatch still shows a dark strip of cowl.
-- Reflections show a generic street, not the buildings around the car.
+- The hood camera is fixed close to the cowl, so the shell sinks 13 to 17 cm for that view only. A dark strip of cowl still shows along the bottom.
+- Reflections show a generic street fixed to the compass, not the buildings around the car.
+- Instruments are a fixed picture and do not follow speed or revs.
+- Wheels do not turn and brake lights stay off in replays, because replays only store the pose.
+- On a CPU renderer the large skyline ground plane can cover the road and the bottom of the wheels when the camera is low. Hiding `skyline-surround-ground` clears it. That plane belongs to the skyline stream.
 - Tires do not deform, and damage is a scuff on the front corner without dents.
 - Frame time was not measured on a real GPU.

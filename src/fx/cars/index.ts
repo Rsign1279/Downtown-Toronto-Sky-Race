@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CarView } from "../../render/carMesh";
-import { ReflectionEnv } from "./env";
+import { lightingFor } from "../../sim/conditions";
+import { ReflectionEnv, tameFill } from "./env";
 import { acquireCar, LODS, releaseCar, type CarGeometry, type Lod, type MeshName } from "./factory";
 import { adapter } from "./materialsAdapter";
 import { carMaterials, disposeCarMaterials, SharedMaterials, type CarMaterials } from "./materials";
@@ -25,6 +26,7 @@ export interface CarStats {
   paint: string;
   interior: boolean;
   braking: boolean;
+  /** Lamp levels before post-processing scales them. */
   headEmissive: number;
   tailEmissive: number;
 }
@@ -34,7 +36,10 @@ export interface CarsStats {
   quality: Quality;
   cars: CarStats[];
   totals: { cars: number; meshes: number; triangles: number };
-  env: { active: boolean; key: string; deferred: boolean };
+  /** `meshes` counts what carries the street reflection right now. Everything else mirrors `scene.environment`. */
+  env: { active: boolean; key: string; meshes: number };
+  /** Who darkens the road under the cars: the lighting stream, this module, or nobody. */
+  contact: "lighting" | "cars" | "off";
   hiddenBaseMeshes: number;
   /** Where paint, part materials and bevels came from: the PR #4 library or plain three.js. */
   materials: string;
@@ -58,6 +63,16 @@ const DEFAULTS: Toggles = { bodies: true, reflections: true, contactShadow: true
 /** Opponent colours in sRGB hex: silver, graphite, white, deep red, racing green, orange, pearl blue. */
 const PALETTE = [0xb9bec4, 0x3f454c, 0xe6e8e8, 0x86121a, 0x17452f, 0xc9520f, 0x2c5c9c];
 const ACCENTS = [0x1b1d21, 0xd0d4d8, 0x9d1a1f, 0xe4e6e8, 0xd9c37a, 0x14161a, 0xe4e6e8];
+
+/**
+ * How strongly each part mirrors the street map. Diffuse light from the map scales with it too, so matte
+ * parts are left to `scene.environment` and match the rest of the city.
+ */
+const MIRROR: Partial<Record<MeshName, number>> = { paint: 0.78, glass: 1, metal: 0.9, rim: 0.85, head: 0.6, tail: 0.35, decal: 0.6 };
+const FILL: Record<FxState["timeOfDay"], number> = { day: 0.08, dusk: 0.2, night: 0.4 };
+/** The lighting stream makes everything tagged "car" cast a shadow. Only these parts should. */
+const CASTERS = new Set<MeshName>(["paint", "tire"]);
+const LIGHTING_CONTACT = "car-contact-shadows";
 
 /** Upper camera distance for high and medium detail, per preset. */
 const REACH: Record<Quality, [number, number]> = { high: [16, 55], medium: [0, 42], low: [0, 0] };
@@ -96,6 +111,8 @@ interface Entry {
   colour: THREE.Color;
   interior: boolean;
   distance: number;
+  braking: boolean;
+  glowing: boolean;
   headLevel: number;
   tailLevel: number;
 }
@@ -125,6 +142,25 @@ function writeToggles(toggles: Toggles): void {
   }
 }
 
+/**
+ * The materials module hands CPU renderers its low preset paint, whose coat is too thin and rough to mirror
+ * anything. The finish is set here so the same lacquer shows everywhere.
+ */
+function lacquer(paint: THREE.MeshPhysicalMaterial): void {
+  paint.clearcoat = 1;
+  paint.clearcoatRoughness = 0.04;
+  paint.roughness = 0.34;
+  paint.metalness = 0.24;
+}
+
+/**
+ * The lighting stream's shadow scan switches casting on for every mesh of kind "car", and off for anything
+ * marked distant. That mark keeps glass, halos, decals and the contact quad from throwing solid shadows.
+ */
+function noCast(mesh: THREE.Mesh): void {
+  mesh.userData.distant = true;
+}
+
 export function createModule(ctx: FxContext): CarsModule {
   const toggles = readToggles();
   let quality = ctx.quality;
@@ -137,6 +173,12 @@ export function createModule(ctx: FxContext): CarsModule {
   let attached: { views: CarView[]; ghost: CarView | null } = { views: [], ghost: null };
   let disposed = false;
   let envTexture: THREE.Texture | null = null;
+  /** Kept at full strength while the scene's own dim map is in use. Glass, rims and lamps have no clear coat to do the mirroring. */
+  const fill = { value: 1 };
+  const lacquered = { fill, base: { value: 1 } };
+  const bare = { fill, base: { value: 1 } };
+  let sceneContact: THREE.Object3D | null = null;
+  let contact: CarsStats["contact"] = "off";
 
   const point = new THREE.Vector3();
   const place = new THREE.Vector3();
@@ -199,7 +241,8 @@ export function createModule(ctx: FxContext): CarsModule {
       mesh.userData.kind = "car";
       mesh.userData.surface = SURFACE[name];
       mesh.userData.part = name;
-      mesh.castShadow = !entry.ghost && (name === "paint" || name === "tire" || (name === "trim" && lod === "high"));
+      mesh.castShadow = !entry.ghost && (CASTERS.has(name) || (name === "trim" && lod === "high"));
+      if (!mesh.castShadow) noCast(mesh);
       mesh.receiveShadow = name === "paint" || name === "trim" || name === "cockpit" || name === "decal";
       mesh.renderOrder = name === "glass" ? 3 : name === "decal" || name === "damage" ? 2 : 0;
       mesh.visible = name !== "cockpit" && name !== "damage";
@@ -209,6 +252,16 @@ export function createModule(ctx: FxContext): CarsModule {
     group.visible = false;
     entry.root.add(group);
     return { lod, car, group, meshes, shells };
+  }
+
+  /** Walks the palette in a fixed order and steps over anything close to the player's own colour. */
+  function opponentPaint(index: number): number {
+    const player = new THREE.Color(attached.views[0]?.rig.def.paint ?? 0);
+    const free = PALETTE.map((_, i) => (i * 5 + 6) % PALETTE.length).filter((i) => {
+      const c = new THREE.Color(PALETTE[i]!);
+      return Math.hypot(c.r - player.r, c.g - player.g, c.b - player.b) > 0.225;
+    });
+    return free[Math.max(0, index - 1) % free.length]!;
   }
 
   function buildEntry(view: CarView, index: number, ghost: boolean): Entry {
@@ -222,7 +275,7 @@ export function createModule(ctx: FxContext): CarsModule {
     root.name = "fx-car";
     root.userData.kind = "car";
     view.group.add(root);
-    const pick = (index * 5 + 1) % PALETTE.length;
+    const pick = opponentPaint(index);
     const own = index === 0 || ghost;
     const colour = new THREE.Color(own ? def.paint : PALETTE[pick]!);
     const materials = carMaterials(shared, quality, index, colour, own ? def.accent : ACCENTS[pick]!);
@@ -234,13 +287,14 @@ export function createModule(ctx: FxContext): CarsModule {
     shadow.userData.kind = "car";
     shadow.userData.surface = "plastic";
     shadow.userData.part = "contactShadow";
+    noCast(shadow);
     shadow.scale.set(def.width * 1.3, 1, def.length * 1.16);
     shadow.renderOrder = 1;
     root.add(shadow);
 
     const partial: Omit<Entry, "active"> = {
       index, view, style, ghost, root, sets: [], materials, extra: [shadow.material as THREE.Material], shadow, glow: null, base,
-      basePaint: new THREE.Color(def.paint).getHSL({ h: 0, s: 0, l: 0 }), colour, interior: false, distance: 0, headLevel: -1, tailLevel: -1,
+      basePaint: new THREE.Color(def.paint).getHSL({ h: 0, s: 0, l: 0 }), colour, interior: false, distance: 0, braking: false, glowing: false, headLevel: -1, tailLevel: -1,
     };
     const cap = ghost ? Math.min(1, LODS.indexOf(quality)) : LODS.indexOf(quality);
     const floor = ghost ? cap : 0;
@@ -275,6 +329,7 @@ export function createModule(ctx: FxContext): CarsModule {
     glow.userData.kind = "car";
     glow.userData.surface = "emissive";
     glow.userData.part = "glow";
+    noCast(glow);
     glow.renderOrder = 4;
     glow.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 3);
     glow.visible = false;
@@ -306,35 +361,60 @@ export function createModule(ctx: FxContext): CarsModule {
     showBodies();
   }
 
+  /**
+   * One shadow under each car. The lighting stream draws its own while a race runs, so ours only shows when
+   * that one is hidden. Our toggle covers both, through the layer mask because lighting owns `visible`.
+   */
+  function syncContact(): void {
+    if (!sceneContact?.parent) sceneContact = ctx.scene.getObjectByName(LIGHTING_CONTACT) ?? null;
+    if (sceneContact) sceneContact.layers.mask = toggles.contactShadow || !toggles.bodies ? 1 : 0;
+    const theirs = Boolean(sceneContact?.visible);
+    contact = !toggles.contactShadow || !toggles.bodies ? "off" : theirs ? "lighting" : "cars";
+    for (const entry of entries) entry.shadow.visible = contact === "cars" && !entry.ghost;
+  }
+
   function showBodies(): void {
+    syncContact();
     for (const entry of entries) {
       entry.root.visible = toggles.bodies;
-      entry.shadow.visible = toggles.contactShadow && !entry.ghost;
       for (const { mesh, mask } of entry.base) mesh.layers.mask = toggles.bodies ? 0 : mask;
     }
   }
 
   /**
    * The materials module swaps paint for its own copy and rewrites surface tags whenever it reapplies,
-   * so reflections and tags are checked against whatever each mesh carries right now.
+   * so reflections and tags are checked against whatever each mesh carries right now. A material's own
+   * map wins over `scene.environment`; clearing it hands the part back to the scene.
    */
   function syncMeshes(entry: Entry): void {
     for (const set of entry.sets) {
       for (const [name, mesh] of set.meshes) {
         if (mesh.userData.surface !== SURFACE[name]) mesh.userData.surface = SURFACE[name];
-        if (set !== entry.active || name === "cockpit") continue;
+        const strength = MIRROR[name];
+        if (set !== entry.active || strength === undefined) continue;
         const material = mesh.material as THREE.MeshStandardMaterial;
+        tameFill(material, name === "paint" ? lacquered : bare);
+        if (name === "paint" && (material as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) lacquer(material as THREE.MeshPhysicalMaterial);
         if (material.envMap === envTexture) continue;
         material.envMap = envTexture;
-        material.envMapIntensity = name === "trim" || name === "tire" ? 0.7 : 1;
+        material.envMapIntensity = strength;
       }
     }
   }
 
   function syncEnv(state: FxState): void {
-    const wanted = toggles.bodies && toggles.reflections && !ctx.scene.environment;
+    const wanted = toggles.bodies && toggles.reflections;
     if (wanted) env.sync(state.timeOfDay, state.weather);
     envTexture = wanted ? env.texture : null;
+    fill.value = envTexture ? FILL[state.timeOfDay] : 1;
+    lacquered.base.value = envTexture ? 0.4 : 1;
+  }
+
+  function mirrored(): number {
+    if (!envTexture) return 0;
+    let n = 0;
+    for (const { active } of entries) for (const mesh of active.meshes.values()) if ((mesh.material as THREE.MeshStandardMaterial).envMap === envTexture) n += 1;
+    return n;
   }
 
   function placeWheels(entry: Entry): void {
@@ -409,7 +489,15 @@ export function createModule(ctx: FxContext): CarsModule {
     entry.active.group.position.y = onHood ? -entry.style.hoodDrop : 0;
   }
 
-  function syncLook(entry: Entry): void {
+  function lampState(entry: Entry, state: FxState): { lit: number; braking: boolean } {
+    const { rig } = entry.view;
+    // Nothing syncs the base cars in the menu or a replay, so the last values there would be stale.
+    if (state.inMenu || state.inReplay) return { lit: lightingFor(state.timeOfDay, state.weather).headlight, braking: false };
+    if (rig.lights) return { lit: THREE.MathUtils.clamp(rig.lights.headlight, 0, 1), braking: rig.lights.braking };
+    return { lit: THREE.MathUtils.clamp((rig.lamp.emissiveIntensity - 0.25) / 1.4, 0, 1), braking: rig.tail.emissiveIntensity > 1 };
+  }
+
+  function syncLook(entry: Entry, state: FxState): void {
     const { rig } = entry.view;
     const { materials } = entry;
     if (entry.index === 0 && !entry.ghost) materials.paint.color.copy(rig.paint.color);
@@ -419,10 +507,11 @@ export function createModule(ctx: FxContext): CarsModule {
       materials.paint.color.copy(entry.colour);
       if (damage > 0.001) materials.paint.color.offsetHSL(0, -0.08 * damage, -0.12 * damage);
     }
-    const lit = THREE.MathUtils.clamp((rig.lamp.emissiveIntensity - 0.25) / 1.4, 0, 1);
-    const braking = rig.tail.emissiveIntensity > 1;
-    const head = 0.55 + lit * 1.9;
-    const tail = braking ? 2.6 : 0.2 + Math.min(1, lit * 1.4) * 0.65;
+    const { lit, braking } = lampState(entry, state);
+    // Post-processing multiplies these by up to 5.6 (head) and 6.2 (tail) at night, so they start low.
+    const head = 0.6 + lit * 0.45;
+    const tail = braking ? 2.2 - lit * 0.9 : 0.2 + lit * 0.16;
+    entry.braking = braking;
     if (head !== entry.headLevel || tail !== entry.tailLevel) {
       entry.headLevel = head;
       entry.tailLevel = tail;
@@ -435,9 +524,11 @@ export function createModule(ctx: FxContext): CarsModule {
         const rear = braking ? 0.3 + 0.6 * dark : dark * 0.32;
         for (let i = 0; i < 4; i++) glow.setColorAt(i, i < 2 ? tint.setRGB(front, front * 0.97, front * 0.9) : tint.setRGB(rear, rear * 0.05, rear * 0.03));
         if (glow.instanceColor) glow.instanceColor.needsUpdate = true;
-        glow.visible = front > 0.02 || rear > 0.02;
+        entry.glowing = front > 0.02 || rear > 0.02;
       }
     }
+    // From the driver's seat the halos would sit on the hood like searchlights.
+    if (entry.glow) entry.glow.visible = entry.glowing && !entry.interior;
     const scuff = entry.active.meshes.get("damage");
     if (scuff) scuff.visible = rig.damagePanel.visible;
   }
@@ -480,6 +571,7 @@ export function createModule(ctx: FxContext): CarsModule {
     update(_dt, state) {
       if (disposed) return;
       syncEnv(state);
+      syncContact();
       if (!toggles.bodies) return;
       for (const entry of entries) {
         if (!entry.view.group.visible) continue;
@@ -488,7 +580,7 @@ export function createModule(ctx: FxContext): CarsModule {
         syncMeshes(entry);
         chooseInterior(entry, state);
         placeWheels(entry);
-        syncLook(entry);
+        syncLook(entry, state);
         levelShadow(entry);
       }
     },
@@ -511,14 +603,15 @@ export function createModule(ctx: FxContext): CarsModule {
           index: entry.index, carId: entry.view.rig.def.id, style: entry.style.label, ghost: entry.ghost, lod: entry.active.lod,
           distance: entry.distance, meshes, triangles, parts: entry.active.car.parts,
           paint: `#${entry.materials.paint.color.getHexString()}`, interior: entry.interior,
-          braking: entry.view.rig.tail.emissiveIntensity > 1,
-          headEmissive: entry.materials.head.emissiveIntensity, tailEmissive: entry.materials.tail.emissiveIntensity,
+          braking: entry.braking,
+          headEmissive: Math.max(0, entry.headLevel), tailEmissive: Math.max(0, entry.tailLevel),
         };
       });
       return {
         enabled: { ...toggles }, quality, cars,
         totals: { cars: cars.length, meshes: cars.reduce((n, c) => n + c.meshes, 0), triangles: cars.reduce((n, c) => n + c.triangles, 0) },
-        env: { active: envTexture !== null, key: env.key, deferred: Boolean(ctx.scene.environment) },
+        env: { active: envTexture !== null, key: envTexture ? env.key : "", meshes: mirrored() },
+        contact,
         hiddenBaseMeshes: toggles.bodies ? entries.reduce((n, e) => n + e.base.length, 0) : 0,
         materials: adapter.source,
         disposed,
@@ -527,6 +620,8 @@ export function createModule(ctx: FxContext): CarsModule {
     dispose() {
       if (disposed) return;
       dropEntries();
+      if (sceneContact) sceneContact.layers.mask = 1;
+      sceneContact = null;
       disposed = true;
       attached = { views: [], ghost: null };
       env.dispose();

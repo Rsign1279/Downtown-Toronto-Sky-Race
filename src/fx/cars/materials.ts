@@ -33,6 +33,10 @@ export class SharedMaterials {
     const part = { quality, vertexColors: true };
     this.trim = adapter.part("trim", { ...part, color: TRIM, roughness: 0.42 });
     this.cockpit = adapter.part("trim", { ...part, color: TRIM, roughness: 0.74 });
+    // Gauges read their level from uv.x. Dim and blue enough that post-processing does not take them for lamps.
+    this.cockpit.emissive.setRGB(0.42, 0.62, 0.78);
+    this.cockpit.emissiveMap = this.ramp;
+    this.cockpit.emissiveIntensity = 0.3;
     this.glass = adapter.part("glass", { ...part, color: 0x1c2529, opacity: 0.66 });
     this.glass.depthWrite = false;
     this.metal = adapter.part("metal", { ...part, color: 0xe4e7ea, roughness: 0.18 });
@@ -57,6 +61,7 @@ function overlay(material: THREE.MeshStandardMaterial, factor: number): void {
   material.transparent = true;
   material.polygonOffset = true;
   material.polygonOffsetFactor = factor;
+  material.polygonOffsetUnits = factor;
 }
 
 export interface CarMaterials {
@@ -74,7 +79,7 @@ export function carMaterials(shared: SharedMaterials, quality: Quality, index: n
   const map = decalAtlas(String(number), `SKY ${String(number * 13 + 7).padStart(3, "0")}`, accentHex, light ? "#15171b" : "#eceeef");
   const decal = adapter.part("trim", { quality, color: map ? 0xffffff : accent, roughness: 0.3 });
   decal.map = map;
-  overlay(decal, -1);
+  overlay(decal, -3);
   const head = adapter.part("emissive", { quality, color: 0xb9bec4, roughness: 0.2, emissive: 0xf3f7ff, emissiveIntensity: 0.5 });
   const tail = adapter.part("emissive", { quality, color: 0x4a0508, roughness: 0.25, emissive: 0xff140c, emissiveIntensity: 0.3 });
   head.emissiveMap = shared.ramp;
