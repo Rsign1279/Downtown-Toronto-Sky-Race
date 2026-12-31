@@ -73,6 +73,7 @@ let cameraLocked = false;
 let last = performance.now();
 let lastSim = performance.now();
 let simCarry = 0;
+const MAX_CATCHUP_STEPS = Math.round(2 / SIM_DT);
 let menuWorldReady = false;
 let previewCarId = selection.carId;
 let previewCircuitId = selection.circuitId;
@@ -590,12 +591,12 @@ function simulate(dt: number): void {
     session.setPlayerInput(controls.input);
     simCarry += dt;
     let steps = 0;
-    while (simCarry >= SIM_DT && steps < 120) {
+    while (simCarry >= SIM_DT && steps < MAX_CATCHUP_STEPS) {
       session.step();
       simCarry -= SIM_DT;
       steps += 1;
     }
-    if (steps === 120) simCarry = 0;
+    if (steps === MAX_CATCHUP_STEPS) simCarry = 0;
     if (session.snapshot().player.finished && session.mode !== "free-roam" && session.allFinished()) {
       screen = "results";
       persist();
@@ -656,9 +657,13 @@ function simLoop(): void {
   if (webglFailed) return;
   try {
     const now = performance.now();
-    const elapsed = Math.min(1, Math.max(0, (now - lastSim) / 1000));
+    const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
     lastSim = now;
     simulate(elapsed);
+    // Keep the chase camera following the car between slow GPU frames.
+    if (session && screen === "race" && !cameraLocked && cameraMode === "chase" && now - last > 100) {
+      placeCamera(session.telemetry(), elapsed);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/webgl|context/i.test(message)) {
