@@ -134,6 +134,26 @@ describe("postfx autofocus", () => {
     expect(focus).toBeLessThan(140);
   });
 
+  it("keeps skyline focus on nearby facades when the center ray slips through a gap", () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4200);
+    camera.position.set(0, 18, 40);
+    camera.lookAt(0, 18, 0);
+    camera.updateMatrixWorld();
+    const near = new THREE.MeshStandardMaterial({ color: 0x6688aa });
+    const left = new THREE.Mesh(new THREE.BoxGeometry(16, 28, 2), near);
+    left.position.set(-8, 18, 8);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(16, 28, 2), near);
+    right.position.set(8, 18, 8);
+    const far = new THREE.Mesh(new THREE.BoxGeometry(8, 20, 2), near);
+    far.position.set(0, 18, -80);
+    scene.add(left, right, far);
+    scene.updateMatrixWorld(true);
+    const focus = estimateFocusDistance(scene, camera, { cameraMode: "look", inMenu: false, inReplay: false });
+    expect(focus).toBeGreaterThan(20);
+    expect(focus).toBeLessThan(50);
+  });
+
   it("focuses overhead cameras on the city below", () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4200);

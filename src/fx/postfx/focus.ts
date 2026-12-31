@@ -103,16 +103,36 @@ function carNearCenter(camera: THREE.PerspectiveCamera, object: THREE.Object3D):
   return Math.abs(projected.x) < 0.55 && Math.abs(projected.y) < 0.72 && projected.z < 1;
 }
 
-function viewFocusDistance(scene: THREE.Scene, camera: THREE.PerspectiveCamera): number | null {
-  camera.updateMatrixWorld();
+function castFocusRay(scene: THREE.Scene, camera: THREE.PerspectiveCamera, x: number, y: number): number | null {
   const raycaster = new THREE.Raycaster();
-  raycaster.setFromCamera(new THREE.Vector2(0, -0.04), camera);
+  raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
   raycaster.near = Math.max(camera.near, 0.2);
   raycaster.far = Math.min(Math.max(camera.far, 8), 2400);
   const hits = raycaster.intersectObjects(scene.children, true);
   for (const hit of hits) {
     if (!hit.object.visible) continue;
     if (hit.distance > camera.near + 0.35 && Number.isFinite(hit.distance)) return hit.distance;
+  }
+  return null;
+}
+
+function viewFocusDistance(scene: THREE.Scene, camera: THREE.PerspectiveCamera): number | null {
+  camera.updateMatrixWorld();
+  const samples: Array<[number, number]> = [
+    [0, -0.04],
+    [0, 0.14],
+    [0, -0.2],
+    [-0.32, -0.04],
+    [0.32, -0.04],
+  ];
+  const hits: number[] = [];
+  for (const [x, y] of samples) {
+    const distance = castFocusRay(scene, camera, x, y);
+    if (distance != null) hits.push(distance);
+  }
+  if (hits.length > 0) {
+    hits.sort((a, b) => a - b);
+    return hits[Math.floor(hits.length / 2)] ?? hits[0] ?? null;
   }
   const forward = new THREE.Vector3();
   camera.getWorldDirection(forward);
@@ -190,14 +210,17 @@ export function estimateFocus(
   const tagged = collectTaggedCars(scene);
   const subject = pickSubject(camera, tagged.length > 0 ? tagged : collectCarLike(scene));
   const view = viewFocusDistance(scene, camera);
-  const carSubject = Boolean(query.inMenu || query.inReplay || (subject && carNearCenter(camera, subject)));
-  if (subject && carSubject) {
+  if (subject) {
     const dist = worldDistance(camera, subject);
     if (Number.isFinite(dist) && dist > 0.05) {
-      if (view != null && view + 2.5 < dist && !carNearCenter(camera, subject) && !query.inMenu && !query.inReplay) {
-        return { distance: adjustedFocus(view, camera, query), scenic: true };
+      if (query.inMenu || query.inReplay) {
+        return { distance: adjustedFocus(dist, camera, query), scenic: false };
       }
-      return { distance: adjustedFocus(dist, camera, query), scenic: false };
+      const viewHitsCarBody = view != null && Math.abs(view - dist) < 8;
+      const carInFrontOfView = view == null || dist <= view + 6 || viewHitsCarBody;
+      if (carNearCenter(camera, subject) && carInFrontOfView) {
+        return { distance: adjustedFocus(dist, camera, query), scenic: false };
+      }
     }
   }
   if (view != null) return { distance: adjustedFocus(view, camera, query), scenic: true };
