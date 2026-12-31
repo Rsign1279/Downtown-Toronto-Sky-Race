@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { ShaderUniforms, Surface } from "./types";
 import { SURFACE_KIND } from "./types";
+import { wearMaps } from "./wearMaps";
 
 const PATCH_KEY = "toronto-fx-materials-v1";
 
@@ -22,6 +23,7 @@ export function createUniforms(): ShaderUniforms {
     uDirt: { value: 0 },
     uImperfection: { value: 1 },
     uSss: { value: 0 },
+    uSssGate: { value: 1 },
     uThickness: { value: 0.35 },
     uFacadeGrime: { value: 0 },
     uDetailFade: { value: 1 },
@@ -30,6 +32,11 @@ export function createUniforms(): ShaderUniforms {
     uHasDetail: { value: 0 },
     uTileMeters: { value: 2 },
     uDetailMap: { value: fallbackDetail() },
+    uHasWear: { value: 0 },
+    uAsphaltMap: { value: wearMaps().asphalt },
+    uAsphaltRough: { value: wearMaps().asphaltRough },
+    uDamageMap: { value: wearMaps().damage },
+    uDamageOpacity: { value: wearMaps().damageOpacity },
   };
 }
 
@@ -71,6 +78,7 @@ uniform float uSnow;
 uniform float uDirt;
 uniform float uImperfection;
 uniform float uSss;
+uniform float uSssGate;
 uniform float uThickness;
 uniform float uFacadeGrime;
 uniform float uDetailFade;
@@ -79,6 +87,11 @@ uniform float uSurfaceKind;
 uniform float uHasDetail;
 uniform float uTileMeters;
 uniform sampler2D uDetailMap;
+uniform float uHasWear;
+uniform sampler2D uAsphaltMap;
+uniform sampler2D uAsphaltRough;
+uniform sampler2D uDamageMap;
+uniform sampler2D uDamageOpacity;
 
 float fxHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -98,12 +111,43 @@ float fxNoise(vec2 p) {
 float fxFbm(vec2 p) {
   float s = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < 3; i++) {
     s += fxNoise(p) * a;
     p *= 2.03;
     a *= 0.5;
   }
   return s;
+}
+
+vec2 fxWarp(vec2 p) {
+  vec2 warp = vec2(fxNoise(p * 0.027 + vec2(3.1, 8.4)), fxNoise(p * 0.027 + vec2(14.7, 1.9)));
+  return p + (warp - 0.5) * 9.5;
+}
+
+float fxCrack(vec2 w) {
+  float crackA = fxFbm(w * 0.37 + 2.4);
+  float crackB = fxNoise(vec2(w.x * 0.21 + w.y * 0.33, w.y * 0.19 - w.x * 0.28) + 11.6);
+  float ridgeA = 1.0 - abs(crackA * 2.0 - 1.0);
+  float ridgeB = 1.0 - abs(crackB * 2.0 - 1.0);
+  float crackMask = smoothstep(0.38, 0.62, fxNoise(w * 0.068 + 5.8));
+  float cracks = max(smoothstep(0.78, 0.93, ridgeA), smoothstep(0.80, 0.94, ridgeB) * 0.85);
+  float lip = max(smoothstep(0.80, 0.88, ridgeA), smoothstep(0.82, 0.90, ridgeB) * 0.7) * crackMask;
+  return clamp(cracks * crackMask * 1.25 + lip * 0.15, 0.0, 1.0);
+}
+
+float fxPatch(vec2 w) {
+  return smoothstep(0.54, 0.64, fxNoise(w * 0.048 + vec2(3.1, 7.4)));
+}
+
+float fxOil(vec2 w) {
+  return smoothstep(0.48, 0.66, fxFbm(w * 0.09 + vec2(9.4, 2.2)));
+}
+
+float fxPolish(vec2 w) {
+  float streakX = fxNoise(vec2(w.x * 0.032, w.y * 0.26) + 4.6);
+  float streakZ = fxNoise(vec2(w.x * 0.26, w.y * 0.032) + 9.1);
+  float tire = smoothstep(0.60, 0.79, max(streakX, streakZ));
+  return tire * (0.55 + 0.45 * fxNoise(w * 0.055 + 1.7));
 }
 `;
 
@@ -121,41 +165,81 @@ const FRAGMENT_ALBEDO = `
     diffuseColor.rgb *= mix(vec3(1.0), detail, 0.55 + 0.45 * distFade);
   }
   vec2 xz = vFxWorldPos.xz;
-  float n1 = fxFbm(xz * 0.085);
-  float n2 = fxFbm(xz * 0.41 + 17.2);
-  float cracks = smoothstep(0.62, 0.78, fxFbm(xz * 0.55)) * distFade;
-  float patches = smoothstep(0.58, 0.72, fxNoise(xz * 0.07 + 3.1));
-  float oil = smoothstep(0.7, 0.86, fxFbm(xz * 0.19 + 9.4)) * distFade;
-  float rubberLine = exp(-pow(abs(fract(xz.x * 0.035) - 0.5) * 6.0, 2.0)) * 0.35;
-  float streak = smoothstep(0.55, 0.9, fxFbm(vec2(xz.x * 0.12, vFxWorldPos.y * 0.35)));
-  float edge = pow(1.0 - abs(nWorld.y), 1.6);
+  vec2 wxz = fxWarp(xz);
+  float wetNow = clamp(uWetness, 0.0, 1.0);
+  float hfFade = distFade * (1.0 - smoothstep(22.0, 78.0, dist));
+  float midFade = distFade * (1.0 - smoothstep(48.0, 130.0, dist));
+  float cracks = fxCrack(wxz) * hfFade;
+  float patches = fxPatch(wxz);
+  float patchSeam = max(0.0, patches - smoothstep(0.76, 0.82, fxNoise(wxz * 0.048 + vec2(3.1, 7.4))));
+  float patchTone = fxHash(floor(wxz * 0.048 + vec2(3.1, 7.4)));
+  float oil = fxOil(wxz) * mix(0.40, 1.0, midFade);
+  float polish = fxPolish(wxz) * midFade;
+  float streak = smoothstep(0.55, 0.9, fxFbm(vec2(wxz.x * 0.12, vFxWorldPos.y * 0.35)));
+  float edge = pow(1.0 - abs(nWorld.y), 1.45);
+  float edgeDirt = edge * (0.42 + 0.58 * fxFbm(wxz * 0.19 + 12.8));
 
   if (uImperfection > 0.001) {
     if (uSurfaceKind < 1.5) {
-      float grain = fxFbm(xz * 3.6);
-      diffuseColor.rgb *= 0.86 + grain * 0.22 * distFade;
-      diffuseColor.rgb *= 0.7;
-      diffuseColor.rgb *= 1.0 - cracks * 0.22 * uImperfection;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.82, 0.8, 0.76), patches * 0.35 * uImperfection);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.045, 0.04), oil * 0.45 * uImperfection);
-      diffuseColor.rgb *= 1.0 - rubberLine * 0.18 * uImperfection;
+      float grain = fxFbm(wxz * 3.4);
+      diffuseColor.rgb *= 0.90 + grain * 0.16 * hfFade;
+      diffuseColor.rgb *= 0.72;
+      diffuseColor.rgb *= 1.0 - cracks * (0.78 + wetNow * 0.12) * uImperfection;
+      diffuseColor.rgb *= 1.0 + cracks * 0.08 * uImperfection;
+      vec3 patchCol = diffuseColor.rgb * mix(vec3(1.34, 1.26, 1.12), vec3(0.58, 0.56, 0.52), patchTone);
+      diffuseColor.rgb = mix(diffuseColor.rgb, patchCol, patches * 0.88 * uImperfection);
+      diffuseColor.rgb *= 1.0 - patchSeam * 0.36 * uImperfection;
+      vec3 oilCol = mix(vec3(0.03, 0.026, 0.022), vec3(0.012, 0.011, 0.01), wetNow * up);
+      diffuseColor.rgb = mix(diffuseColor.rgb, oilCol, oil * mix(0.74, 0.9, wetNow * up) * uImperfection);
+      diffuseColor.rgb *= 1.0 - polish * 0.34 * uImperfection;
+      if (uHasWear > 0.5) {
+        vec3 photo = texture2D(uAsphaltMap, wxz / 2.5).rgb;
+        photo = pow(max(photo, vec3(0.001)), vec3(1.35)) * 1.85;
+        diffuseColor.rgb *= mix(vec3(1.0), photo, 0.78 * max(hfFade, 0.45) * uImperfection);
+        vec2 cell = floor(wxz / 8.5);
+        float pick = fxHash(cell);
+        if (pick > 0.34) {
+          vec2 local = fract(wxz / 8.5);
+          float angle = fxHash(cell + 4.7) * 6.28318;
+          float cs = cos(angle);
+          float sn = sin(angle);
+          local = vec2(local.x * cs - local.y * sn, local.x * sn + local.y * cs) * 0.5 + 0.5;
+          float mask = texture2D(uDamageOpacity, local).r;
+          vec3 damage = texture2D(uDamageMap, local).rgb * vec3(0.34, 0.33, 0.31);
+          float place = smoothstep(0.34, 0.55, pick) * max(midFade, 0.55);
+          diffuseColor.rgb = mix(diffuseColor.rgb, damage, mask * place * 0.86 * uImperfection);
+        }
+      }
     } else if (uSurfaceKind > 16.5 && uSurfaceKind < 17.5) {
-      float worn = smoothstep(0.45, 0.8, n2) * distFade;
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.55, worn * 0.55 * uImperfection);
-      diffuseColor.a *= 1.0 - worn * 0.25 * uImperfection;
-    } else if (uSurfaceKind > 1.5 && uSurfaceKind < 5.5) {
-      diffuseColor.rgb *= 1.0 - streak * 0.12 * uImperfection * (1.0 - up);
-      diffuseColor.rgb *= 1.0 - edge * 0.08 * uImperfection;
+      float worn = 0.22 + 0.78 * smoothstep(0.28, 0.62, fxFbm(wxz * 0.48 + 17.2));
+      worn = max(worn, smoothstep(0.40, 0.72, fxFbm(wxz * 1.35 + 6.4)) * 0.9);
+      worn *= max(hfFade, 0.7);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.10, 0.09), min(1.0, 0.35 + worn) * uImperfection);
+      diffuseColor.a *= 1.0 - worn * 0.35 * uImperfection;
+    } else if (uSurfaceKind > 1.5 && uSurfaceKind < 2.5) {
+      float pour = fxFbm(wxz * 0.11 + 4.2);
+      diffuseColor.rgb *= 0.95 + pour * 0.08 * midFade;
+      diffuseColor.rgb *= 1.0 - edgeDirt * 0.48 * uImperfection;
+      diffuseColor.rgb *= 1.0 - streak * 0.16 * uImperfection * (1.0 - up);
+      float joint = 1.0 - smoothstep(0.02, 0.08, abs(fract(wxz.x * 0.5) - 0.5));
+      diffuseColor.rgb *= 1.0 - joint * 0.12 * uImperfection * up;
+    } else if (uSurfaceKind > 2.5 && uSurfaceKind < 4.5) {
+      float baseDirt = (1.0 - smoothstep(0.0, 3.2, vFxWorldPos.y)) * 0.28;
+      diffuseColor.rgb *= 1.0 - streak * 0.28 * uImperfection * (1.0 - up);
+      diffuseColor.rgb *= 1.0 - edge * 0.16 * uImperfection;
+      diffuseColor.rgb *= 1.0 - baseDirt * uImperfection;
     }
     if (uSurfaceKind > 10.5 && uSurfaceKind < 11.5) {
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.66, 0.55), uDirt * 0.55);
+      float lower = 1.0 - smoothstep(0.15, 0.9, vFxWorldPos.y);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.36, 0.28), min(1.0, uDirt * 2.2) * (0.55 + lower * 0.45));
     }
   }
 
   if (uFacadeGrime > 0.001) {
     float grime = fxFbm(vec2(xz.x + xz.y, vFxWorldPos.y) * 0.035);
-    float baseDirt = (1.0 - smoothstep(0.0, 18.0, vFxWorldPos.y)) * 0.18;
-    diffuseColor.rgb *= 1.0 - (grime * 0.08 + baseDirt) * uFacadeGrime;
+    float rainStreak = smoothstep(0.48, 0.86, fxFbm(vec2((xz.x + xz.y) * 0.22, vFxWorldPos.y * 0.08)));
+    float baseDirt = (1.0 - smoothstep(0.0, 18.0, vFxWorldPos.y)) * 0.28;
+    diffuseColor.rgb *= 1.0 - (grime * 0.12 + rainStreak * 0.16 + baseDirt) * uFacadeGrime;
   }
 
   float wet = clamp(uWetness, 0.0, 1.0);
@@ -178,9 +262,38 @@ const FRAGMENT_ROUGHNESS = `
   roughnessFactor = mix(roughnessFactor, max(0.08, roughnessFactor * 0.28), wet);
   float snow = clamp(uSnow, 0.0, 1.0) * smoothstep(0.35, 0.85, up);
   roughnessFactor = mix(roughnessFactor, 0.62, snow);
-  if (uImperfection > 0.001 && uSurfaceKind < 1.5) {
-    float oil = smoothstep(0.7, 0.86, fxFbm(vFxWorldPos.xz * 0.19 + 9.4));
-    roughnessFactor = mix(roughnessFactor, 0.22, oil * 0.7 * uImperfection);
+  if (uImperfection > 0.001) {
+    vec2 xzR = vFxWorldPos.xz;
+    float distR = length(cameraPosition - vFxWorldPos);
+    float distFadeR = clamp(uDetailFade, 0.0, 1.0) * (1.0 - smoothstep(36.0, 150.0, distR));
+    float hfFadeR = distFadeR * (1.0 - smoothstep(22.0, 78.0, distR));
+    float midFadeR = distFadeR * (1.0 - smoothstep(48.0, 130.0, distR));
+    if (uSurfaceKind < 1.5) {
+      vec2 wxzR = fxWarp(xzR);
+      float cracksR = fxCrack(wxzR) * hfFadeR;
+      float patchesR = fxPatch(wxzR);
+      float oilR = fxOil(wxzR) * mix(0.40, 1.0, midFadeR);
+      float polishR = fxPolish(wxzR) * midFadeR;
+      roughnessFactor = mix(roughnessFactor, min(0.98, roughnessFactor + 0.08), cracksR * 0.7 * uImperfection);
+      roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.94, patchesR * 0.45 * uImperfection);
+      roughnessFactor = mix(roughnessFactor, max(0.18, roughnessFactor * 0.72), polishR * 0.55 * uImperfection);
+      if (uHasWear > 0.5) {
+        float photoRough = texture2D(uAsphaltRough, wxzR / 2.5).r;
+        roughnessFactor = mix(roughnessFactor, photoRough, 0.45 * uImperfection);
+      }
+      float oilRough = mix(0.26, 0.08, wet);
+      roughnessFactor = mix(roughnessFactor, oilRough, oilR * mix(0.72, 0.92, wet) * uImperfection);
+    } else if (uSurfaceKind > 16.5 && uSurfaceKind < 17.5) {
+      vec2 wornUv = fxWarp(xzR);
+      float wornR = smoothstep(0.42, 0.76, fxFbm(wornUv * 0.48 + 17.2));
+      wornR = max(wornR, smoothstep(0.58, 0.86, fxFbm(wornUv * 1.35 + 6.4)) * 0.72);
+      wornR *= hfFadeR;
+      roughnessFactor = mix(roughnessFactor, min(0.92, roughnessFactor + 0.18), wornR * 0.7 * uImperfection);
+    } else if (uSurfaceKind > 1.5 && uSurfaceKind < 2.5) {
+      float edgeR = pow(1.0 - abs(normalize(vFxWorldNormal).y), 1.45);
+      float dirtR = edgeR * (0.42 + 0.58 * fxFbm(fxWarp(xzR) * 0.19 + 12.8));
+      roughnessFactor = mix(roughnessFactor, min(0.96, roughnessFactor + 0.06), dirtR * 0.55 * uImperfection);
+    }
   }
 }
 `;
@@ -198,12 +311,13 @@ const FRAGMENT_METALNESS = `
 const FRAGMENT_SSS = `
 #if NUM_DIR_LIGHTS > 0
 {
-  if (uSss > 0.001) {
+  if (uSss > 0.001 && uSssGate > 0.001) {
     vec3 lightDir = normalize(directionalLights[0].direction);
-    float back = pow(clamp(dot(geometryViewDir, -lightDir), 0.0, 1.0), 1.35);
+    float back = pow(clamp(dot(geometryViewDir, -lightDir), 0.0, 1.0), 1.55);
     float wrap = clamp(dot(-geometryNormal, lightDir) * 0.5 + 0.5, 0.0, 1.0);
+    float fresnel = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.4);
     float thickness = max(0.04, uThickness);
-    float transmit = exp(-thickness * 2.4) * back * wrap;
+    float transmit = exp(-thickness * 2.8) * back * wrap * (0.55 + 0.45 * fresnel);
     float shadow = 1.0;
     #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
     if (receiveShadow) {
@@ -217,9 +331,11 @@ const FRAGMENT_SSS = `
       );
     }
     #endif
-    vec3 scatterCol = directionalLights[0].color * diffuseColor.rgb;
-    reflectedLight.indirectDiffuse += scatterCol * transmit * uSss * 0.85 * shadow;
-    reflectedLight.directDiffuse += scatterCol * transmit * uSss * 0.25 * shadow;
+    vec3 leaf = max(diffuseColor.rgb, vec3(0.16, 0.22, 0.10));
+    vec3 scatterCol = directionalLights[0].color * leaf;
+    float amount = transmit * uSss * uSssGate * shadow;
+    reflectedLight.indirectDiffuse += scatterCol * amount * 3.2;
+    reflectedLight.directDiffuse += scatterCol * amount * 1.1;
   }
 }
 #endif
@@ -262,7 +378,7 @@ export function patchMaterialShader(
       );
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|${surface}|detail`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|${surface}|detail|wear11|sss5`;
   std.needsUpdate = true;
   std.userData.fxUniforms = uniforms;
   std.userData.fxSurface = surface;

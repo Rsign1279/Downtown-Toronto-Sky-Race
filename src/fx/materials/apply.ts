@@ -4,6 +4,7 @@ import { inferCarPart, inferSurface } from "./infer";
 import { getMaterial } from "./library";
 import { getSurfaceMaps, tileMeters } from "./textures";
 import { createUniforms, patchMaterialShader, uniformsOf } from "./shader";
+import { wearMaps } from "./wearMaps";
 import { enableSss } from "./sss";
 import type { Quality } from "./types";
 
@@ -129,6 +130,8 @@ function upgradeMaterial(
   if (std.vertexColors) next.vertexColors = true;
   if (std.emissive) next.emissive.copy(std.emissive);
   next.emissiveIntensity = std.emissiveIntensity;
+  next.alphaTest = std.alphaTest;
+  next.side = std.side;
   mesh.userData.fxOriginalMaterial = std;
   return next;
 }
@@ -195,8 +198,20 @@ export function applyMaterials(
       uniforms.uImperfection.value = features.imperfections ? (quality === "low" ? 0.45 : 1) : 0;
       uniforms.uFacadeGrime.value = facade && features.imperfections ? 1 : 0;
       uniforms.uDetailFade.value = quality === "low" ? 0.35 : quality === "medium" ? 0.7 : 1;
+      const wear = wearMaps();
+      uniforms.uHasWear.value = wear.ready && features.imperfections && surface === "asphalt" ? 1 : 0;
+      uniforms.uAsphaltMap.value = wear.asphalt;
+      uniforms.uAsphaltRough.value = wear.asphaltRough;
+      uniforms.uDamageMap.value = wear.damage;
+      uniforms.uDamageOpacity.value = wear.damageOpacity;
       enableSss(material, surface, features.sss);
-      if (features.sss && uniforms.uSss.value > 0) stats.sss += 1;
+      if (features.sss && uniforms.uSss.value > 0) {
+        stats.sss += 1;
+        mesh.receiveShadow = true;
+        if ("shadowSide" in material) {
+          (material as THREE.MeshStandardMaterial).shadowSide = THREE.DoubleSide;
+        }
+      }
     }
 
     if (features.bevels && shouldBevelMesh(mesh, cameraPos, quality) && mesh.geometry.type === "BoxGeometry") {
@@ -217,7 +232,7 @@ export function applyMaterials(
   return stats;
 }
 
-export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: number, dirt: number, time: number): void {
+export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: number, dirt: number, time: number, sssGate = 1, sssEnabled = true): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -237,8 +252,14 @@ export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: n
       uniforms.uWetness.value = wetness;
       uniforms.uSnow.value = snow;
       uniforms.uTime.value = time;
+      uniforms.uSssGate.value = sssGate;
       if (mesh.userData.surface === "carpaint" || mesh.userData.kind === "car" || mesh.userData.fxCar) uniforms.uDirt.value = dirt;
-      if (snow > 0.2 && (mesh.userData.surface === "asphalt" || mesh.userData.surface === "concrete" || mesh.userData.surface === "snow")) {
+      if (!sssEnabled) {
+        uniforms.uSss.value = 0;
+      } else if (mesh.userData.surface === "grass") {
+        uniforms.uSss.value = snow > 0.2 ? 0.45 : 0;
+        if (snow > 0.2) uniforms.uThickness.value = 0.42;
+      } else if (snow > 0.2 && mesh.userData.surface === "snow") {
         uniforms.uSss.value = Math.max(uniforms.uSss.value, 0.55);
         uniforms.uThickness.value = 0.42;
       }

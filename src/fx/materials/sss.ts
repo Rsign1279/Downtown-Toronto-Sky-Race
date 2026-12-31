@@ -23,6 +23,12 @@ export function transmission(thickness: number, backlight: number, occluded: boo
   return Math.exp(-t * 2.4) * Math.min(1, backlight);
 }
 
+export function sssGate(sunIntensity: number, timeOfDay: "day" | "dusk" | "night"): number {
+  if (timeOfDay === "night" || sunIntensity < 0.4) return 0;
+  if (timeOfDay === "dusk") return Math.min(1, Math.max(0, (sunIntensity - 0.4) / 0.5)) * 0.72;
+  return Math.min(1, Math.max(0, (sunIntensity - 0.4) / 0.7));
+}
+
 export function enableSss(material: THREE.Material, surface: string, on: boolean): void {
   const uniforms = uniformsOf(material);
   if (!uniforms) return;

@@ -1,9 +1,12 @@
 import { applyMaterials, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
 import { bevelBox } from "./bevel";
 import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
+import { sssGate } from "./sss";
 import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
 import { mountPanel, loadToggles, saveToggles, type MaterialsToggles } from "./panel";
 import { disposeMaps, mapStats } from "./textures";
+import { disposeFoliage, ensureFoliage } from "./foliage";
+import { disposeWearMaps, loadWearMaps, wearMapBytes } from "./wearMaps";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
 export { getMaterial } from "./library";
@@ -52,11 +55,19 @@ export function createModule(ctx: FxContext): MaterialsModule {
 
   const apply = () => {
     ensureMaps(anisotropy, quality);
+    if (ctx.city) {
+      const existing = ctx.scene.getObjectByName("fx-foliage") as { instanceMatrix?: { array: ArrayLike<number> } } | undefined;
+      const matrix = existing?.instanceMatrix?.array;
+      const far = matrix ? Math.hypot((matrix[12] ?? 0) - ctx.camera.position.x, (matrix[14] ?? 0) - ctx.camera.position.z) > 180 : false;
+      if (far) disposeFoliage(ctx.scene);
+      ensureFoliage(ctx.scene, quality, ctx.camera.position.x, ctx.camera.position.z);
+    }
     lastStats = applyMaterials(ctx.scene, quality, ctx.camera, features());
     meshCount = countMeshes();
   };
 
   apply();
+  void loadWearMaps(anisotropy).then(() => apply());
   if (typeof document !== "undefined") {
     panel = mountPanel(toggles, () => apply());
   }
@@ -76,22 +87,26 @@ export function createModule(ctx: FxContext): MaterialsModule {
       apply();
     },
     update(dt: number, state: FxState) {
-      if (countMeshes() !== meshCount) apply();
+      const foliage = ctx.scene.getObjectByName("fx-foliage") as { instanceMatrix?: { array: ArrayLike<number> } } | undefined;
+      const matrix = foliage?.instanceMatrix?.array;
+      const foliageFar = Boolean(matrix) && Math.hypot((matrix?.[12] ?? 0) - ctx.camera.position.x, (matrix?.[14] ?? 0) - ctx.camera.position.z) > 180;
+      if (countMeshes() !== meshCount || foliageFar) apply();
       time += dt;
       wetness = state.wetness;
       snow = state.weather === "snow" ? Math.max(state.wetness * 0.35, 0.45) : 0;
-      if (state.inMenu || state.inReplay) {
-        if (state.inMenu) resetDirt(dirt);
-      } else {
+      if (state.inMenu) {
+        resetDirt(dirt);
+      } else if (!state.inReplay) {
         stepDirt(dirt, dt, state.speedKmh, state.weather, state.wetness, toggles.imperfections);
       }
-      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time);
+      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time, sssGate(ctx.sun.intensity, state.timeOfDay), toggles.sss);
     },
     resize(_w: number, _h: number) {
       /* materials are resolution independent */
     },
     dispose() {
       restoreScene(ctx.scene);
+      disposeFoliage(ctx.scene);
       panel?.remove();
       panel = null;
     },
@@ -103,8 +118,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
         library: librarySize(),
         wetness,
         snow,
-        textureBytes: maps.bytes,
-        textureCount: maps.count,
+        textureBytes: maps.bytes + wearMapBytes(),
+        textureCount: maps.count + (wearMapBytes() > 0 ? 4 : 0),
       };
     },
     resetRaceDirt() {
@@ -144,4 +159,5 @@ export function createModule(ctx: FxContext): MaterialsModule {
 export function disposeMaterialsRuntime(): void {
   disposeLibrary();
   disposeMaps();
+  disposeWearMaps();
 }

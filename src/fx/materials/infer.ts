@@ -32,10 +32,11 @@ export function inferSurface(mesh: THREE.Mesh): Surface | "skip" | "facade" {
   if (name.includes("lake") || name.includes("water") || name.includes("slip") || isWaterMaterial(first)) return "skip";
   if (first?.userData.windows || name.startsWith("buildings-")) return "facade";
   if (name === "roads" || name.includes("asphalt") || name.includes("proving")) return "asphalt";
+  if (!mesh.name && mesh.parent?.name === "toronto" && mesh.geometry?.type === "PlaneGeometry") return "grass";
   if (name.includes("sidewalk") || name.includes("curb") || name.includes("plaza") || name.includes("gardiner")) return "concrete";
   if (name.includes("lane-mark") || name.includes("mark")) return "paint";
   if (name.includes("rail") || name.includes("track") || name.includes("pole")) return "metal";
-  if (name.includes("barrier")) return "plastic";
+  if (name.includes("barrier") || name.includes("cone")) return "plastic";
   if (name.includes("lamp") || name.includes("light")) return "emissive";
   if (name.includes("sign")) return "metal";
   if (name.includes("grass") || name.includes("ground")) return "grass";

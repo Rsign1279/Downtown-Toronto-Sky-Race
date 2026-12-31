@@ -93,6 +93,7 @@ export interface ShaderUniforms {
   uDirt: { value: number };
   uImperfection: { value: number };
   uSss: { value: number };
+  uSssGate: { value: number };
   uThickness: { value: number };
   uFacadeGrime: { value: number };
   uDetailFade: { value: number };
@@ -101,6 +102,11 @@ export interface ShaderUniforms {
   uHasDetail: { value: number };
   uTileMeters: { value: number };
   uDetailMap: { value: THREE.Texture | null };
+  uHasWear: { value: number };
+  uAsphaltMap: { value: THREE.Texture | null };
+  uAsphaltRough: { value: THREE.Texture | null };
+  uDamageMap: { value: THREE.Texture | null };
+  uDamageOpacity: { value: THREE.Texture | null };
 }
 
 export const SURFACE_KIND: Record<string, number> = {

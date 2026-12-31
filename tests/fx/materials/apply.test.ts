@@ -30,6 +30,11 @@ describe("materials apply pass", () => {
     expect(inferSurface(slip)).toBe("skip");
     expect(inferSurface(lamp)).toBe("emissive");
     expect(inferSurface(plain)).not.toBe("emissive");
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0x6d675c }));
+    const city = new THREE.Group();
+    city.name = "toronto";
+    city.add(ground);
+    expect(inferSurface(ground)).toBe("grass");
   });
 
   it("upgrades tagged meshes and leaves water materials in place", () => {

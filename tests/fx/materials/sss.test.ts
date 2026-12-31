@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { enableSss, sssApplies, thicknessFor, transmission } from "../../../src/fx/materials/sss";
+import * as THREE from "three";
+import { ensureFoliage, sceneHasFoliage } from "../../../src/fx/materials/foliage";
+import { enableSss, sssApplies, sssGate, thicknessFor, transmission } from "../../../src/fx/materials/sss";
 import { getMaterial } from "../../../src/fx/materials/library";
 import { uniformsOf } from "../../../src/fx/materials/shader";
 
@@ -23,6 +25,24 @@ describe("subsurface scattering", () => {
     expect(transmission(0.1, 1, true)).toBe(0);
     expect(transmission(0.1, 0, false)).toBe(0);
     expect(transmission(0.08, 0.4, false)).toBeLessThan(transmission(0.08, 1, false));
+  });
+
+  it("cuts subsurface glow at night and keeps thin foliage above snow", () => {
+    expect(sssGate(0.28, "night")).toBe(0);
+    expect(sssGate(0.22, "night")).toBe(0);
+    expect(sssGate(1.35, "day")).toBeGreaterThan(0.8);
+    expect(sssGate(0.72, "dusk")).toBeGreaterThan(0);
+    expect(sssGate(0.72, "dusk")).toBeLessThan(sssGate(1.35, "day"));
+    expect(transmission(thicknessFor("foliage"), 1, false)).toBeGreaterThan(transmission(thicknessFor("plastic"), 1, false));
+  });
+
+  it("does not invent foliage when the scene already has some, and skips node canvas work", () => {
+    const scene = new THREE.Scene();
+    const leaf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial());
+    leaf.userData.surface = "foliage";
+    scene.add(leaf);
+    expect(sceneHasFoliage(scene)).toBe(true);
+    expect(ensureFoliage(scene, "high")).toBe(0);
   });
 
   it("sets shader uniforms only on eligible materials", () => {
