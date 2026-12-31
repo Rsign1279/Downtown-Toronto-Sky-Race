@@ -810,23 +810,21 @@ function drawFrame(now: number): void {
   requestAnimationFrame(frame);
 }
 
-// Moves the race up to the present and returns the seconds it covered.
-function catchUp(now: number): number {
+// Moves the race up to the present, and the camera with it.
+function catchUp(now: number): void {
   const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
   lastSim = now;
   simulate(elapsed);
-  return elapsed;
+  // Keep the chase camera following the car between slow GPU frames.
+  if (session && screen === "race" && !cameraLocked && cameraMode === "chase" && now - last > 100) {
+    placeCamera(session.telemetry(), elapsed);
+  }
 }
 
 function simLoop(): void {
   if (webglFailed) return;
   try {
-    const now = performance.now();
-    const elapsed = catchUp(now);
-    // Keep the chase camera following the car between slow GPU frames.
-    if (session && screen === "race" && !cameraLocked && cameraMode === "chase" && now - last > 100) {
-      placeCamera(session.telemetry(), elapsed);
-    }
+    catchUp(performance.now());
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/webgl|context/i.test(message)) {
