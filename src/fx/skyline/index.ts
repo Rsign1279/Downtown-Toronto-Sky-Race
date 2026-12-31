@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { VIEWPOINTS } from "./data";
+import { applyEnvMap, bindSkylineScene, ensureSkylineEnvMap } from "./env";
 import { hideCoreBuildings, buildMassing, updateMassingNight } from "./massing";
 import { buildLandmarks, hideStandIns } from "./landmarks";
 import { mountSkylinePanel, type SkylinePanelState } from "./panel";
-import { applyViewpoint, flyoverPose, viewpointById } from "./viewpoints";
+import { alignNorthPhoto, applyViewpoint, flyoverPose, northPhotoMirrored, syncMirroredSides, viewpointById } from "./viewpoints";
 import type { FxModule, SkylineContext, SkylineQuality, SkylineState } from "./types";
 
 const STORAGE_KEY = "toronto-fx-skyline";
@@ -43,7 +44,9 @@ function extendView(ctx: SkylineContext, quality: SkylineQuality): void {
   const fog = ctx.scene.fog;
   if (fog && "far" in fog) {
     const fogFar = quality === "low" ? 4200 : quality === "medium" ? 6800 : 8600;
+    const fogNear = quality === "low" ? 900 : quality === "medium" ? 1400 : 1800;
     if (fog.far < fogFar) fog.far = fogFar;
+    if (fog.near < fogNear) fog.near = fogNear;
   }
 }
 
@@ -64,6 +67,19 @@ export function createModule(ctx: SkylineContext): FxModule {
   root.add(massingBuild.group);
   root.add(landmarkBuild.group);
   ctx.scene.add(root);
+  bindSkylineScene(ctx.scene);
+  ensureSkylineEnvMap(ctx.renderer);
+  const dressMaterials = () => {
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      const material = mesh.material;
+      const list = Array.isArray(material) ? material : material ? [material] : [];
+      for (const item of list) {
+        applyEnvMap(item, ctx.scene);
+      }
+    });
+  };
+  dressMaterials();
 
   const applyVisibility = () => {
     massingBuild.group.visible = massing;
@@ -71,7 +87,12 @@ export function createModule(ctx: SkylineContext): FxModule {
     hideCoreBuildings(ctx.city, massing);
     hideStandIns(ctx.city, landmarks);
     for (const material of massingBuild.materials) {
-      material.vertexColors = facades;
+      const mapped = Boolean(material.userData.mapped);
+      material.vertexColors = facades && !mapped;
+      if (mapped) {
+        material.map = facades ? (material.userData.facadeMap as THREE.Texture | undefined) ?? material.map : null;
+        material.emissiveMap = facades ? (material.userData.facadeGlow as THREE.Texture | undefined) ?? material.emissiveMap : null;
+      }
       material.needsUpdate = true;
     }
   };
@@ -91,6 +112,7 @@ export function createModule(ctx: SkylineContext): FxModule {
     landmarkBuild = buildLandmarks(quality);
     root.add(massingBuild.group);
     root.add(landmarkBuild.group);
+    dressMaterials();
     applyVisibility();
   };
 
@@ -101,11 +123,13 @@ export function createModule(ctx: SkylineContext): FxModule {
     mountSkylinePanel(
       panelState(),
       (next) => {
+        const leavingFlyover = flyover && !next.flyover;
         massing = next.massing;
         landmarks = next.landmarks;
         facades = next.facades;
         viewpoints = next.viewpoints;
         flyover = next.flyover;
+        if (leavingFlyover) viewpointId = null;
         persist();
         applyVisibility();
       },
@@ -145,16 +169,29 @@ export function createModule(ctx: SkylineContext): FxModule {
       flyTime += dt;
       extendView(ctx, quality);
       if (facades) updateMassingNight(massingBuild.materials, state.timeOfDay);
-      if (!viewpoints) return;
+      if (!viewpoints) {
+        ctx.camera.updateProjectionMatrix();
+        syncMirroredSides(ctx.scene, false);
+        return;
+      }
       if (flyover) {
         const pose = flyoverPose(flyTime);
         ctx.camera.position.copy(pose.position);
         ctx.camera.lookAt(pose.target);
         ctx.camera.fov = pose.fov;
         ctx.camera.updateProjectionMatrix();
+        alignNorthPhoto(ctx.camera, pose.position.z, pose.target.z);
+        syncMirroredSides(ctx.scene, northPhotoMirrored(pose.position.z, pose.target.z));
         return;
       }
-      if (viewpointId) applyViewpoint(ctx.camera, viewpointById(viewpointId));
+      if (viewpointId) {
+        const viewpoint = viewpointById(viewpointId);
+        applyViewpoint(ctx.camera, viewpoint);
+        syncMirroredSides(ctx.scene, northPhotoMirrored(viewpoint.position[2], viewpoint.target[2]));
+        return;
+      }
+      ctx.camera.updateProjectionMatrix();
+      syncMirroredSides(ctx.scene, false);
     },
     resize(_w: number, _h: number) {
       ctx.camera.updateProjectionMatrix();
@@ -186,6 +223,7 @@ export function createModule(ctx: SkylineContext): FxModule {
     },
     setFlyover(on: boolean) {
       flyover = on;
+      if (!on) viewpointId = null;
       persist();
     },
   };

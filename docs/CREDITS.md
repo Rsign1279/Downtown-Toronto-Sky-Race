@@ -17,6 +17,14 @@ Downtown streets, buildings, the harbour shoreline, and street names come from O
 
 Map data (c) OpenStreetMap contributors. The data is available under the Open Database License (ODbL): https://www.openstreetmap.org/copyright
 
+Building heights and unmatched downtown footprints also use the City of Toronto 3D Massing 2026 extract. Contains information licensed under the Open Government Licence - Toronto: https://open.toronto.ca/open-data-licence/
+
+The downtown ground image is the City of Toronto 2025 orthophoto, exported for the downtown extent. Contains information licensed under the Open Government Licence - Toronto.
+
+Facade photographs are CC0 from ambientCG: Facade006, Facade018A, Bricks097, and Concrete034. https://ambientcg.com/
+
+Glass reflections use the CC0 HDRI Syferfontein 18d Clear (Pure Sky) from Poly Haven. https://polyhaven.com/a/syferfontein_18d_clear_puresky
+
 The repository stores a baked local extract in `data/toronto/city.json`. The game does not call a live map service. Raw OSM tiles are not committed.
 
 Landmark checks use independent published coordinates for the CN Tower, Rogers Centre, Union Station, Toronto City Hall, Nathan Phillips Square, and the Gooderham Building. Those checks do not reuse the baked landmark table as the reference.

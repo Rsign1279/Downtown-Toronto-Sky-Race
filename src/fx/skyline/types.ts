@@ -86,6 +86,8 @@ export interface SkylineData {
     projection: string;
   };
   buildings: SkylineBuilding[];
+  parts?: Array<SkylineBuilding & { minHeight?: number }>;
+  heightOverrides?: Record<string, number>;
   heroes: SkylineHero[];
   construction: SkylineSite[];
   cranes: SkylineCrane[];

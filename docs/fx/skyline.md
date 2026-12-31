@@ -24,6 +24,9 @@ Quality levels change balcony geometry, crane count, far-building sampling, and 
 
 - Map data (c) OpenStreetMap contributors, ODbL.
 - Building heights and landmark positions come from OSM tags, with published heights for signature towers where OSM is incomplete.
+- City of Toronto 3D Massing 2026 heights, Open Government Licence - Toronto.
+- ambientCG CC0 facade photographs and a Poly Haven CC0 sky HDRI.
+- City of Toronto 2025 orthophoto for downtown ground, Open Government Licence - Toronto.
 - Three.js for rendering.
 
 ## Known gaps

@@ -1,10 +1,17 @@
 import { CITY, projectLatLon, type CityBuilding } from "../../world/cityData";
 import skylineJson from "../../../data/toronto/skyline.json";
 import viewpointsJson from "../../../data/toronto/viewpoints.json";
+import massingJson from "../../../data/toronto/massing-heights.json";
+import { openRing, ringArea, ringCentroid } from "./geom";
 import type { FacadeKind, SkylineBuilding, SkylineData, Viewpoint } from "./types";
 
 export const SKYLINE = skylineJson as SkylineData;
 export const VIEWPOINTS = viewpointsJson as Viewpoint[];
+
+const MASSING = massingJson as {
+  heights: Record<string, number>;
+  buildings: SkylineBuilding[];
+};
 
 export interface HeroSpec {
   id: string;
@@ -27,6 +34,8 @@ export const HERO_SPECS: HeroSpec[] = [
   { id: "commerce-west", name: "Commerce Court West", lat: 43.648178, lon: -79.379529, height: 239, style: "steel-slab", color: 0xcfd6d4, width: 46, depth: 34, osmId: 27767628 },
   { id: "td-bank", name: "Toronto Dominion Bank Tower", lat: 43.647528, lon: -79.381071, height: 222.9, style: "mies", color: 0x1c2428, width: 44, depth: 32, osmId: 141693728 },
   { id: "td-north", name: "TD North Tower", lat: 43.647899, lon: -79.381998, height: 182.9, style: "mies", color: 0x1a2226, width: 40, depth: 30, osmId: 141693739 },
+  { id: "td-west", name: "TD West Tower", lat: 43.647134, lon: -79.382685, height: 128, style: "mies", color: 0x1b2327, width: 38, depth: 28, osmId: 27767634 },
+  { id: "royal-bank-plaza", name: "Royal Bank Plaza", lat: 43.646358, lon: -79.379771, height: 180, style: "gold", color: 0xc6a15a, width: 42, depth: 36, osmId: 27767625 },
   { id: "td-terrace", name: "TD Terrace", lat: 43.645347, lon: -79.384615, height: 240, style: "glass-condo", color: 0x6f93a8, width: 38, depth: 32, osmId: 686163960 },
   { id: "st-regis", name: "The St. Regis", lat: 43.649768, lon: -79.380322, height: 276.9, style: "slender", color: 0x8aa0ae, width: 32, depth: 28, osmId: 25108216 },
   { id: "shangri-la", name: "Shangri-La", lat: 43.649162, lon: -79.386294, height: 214, style: "glass-condo", color: 0x7f9aab, width: 36, depth: 30, osmId: 25491342 },
@@ -83,12 +92,295 @@ export function floorHeight(kind: FacadeKind): number {
   return 3.4;
 }
 
-export function coreBuildings(): CityBuilding[] {
-  return CITY.buildings.filter((building) => building.kind !== "bridge" && building.kind !== "roof");
+const LOW_KINDS = new Set([
+  "house",
+  "detached",
+  "semidetached_house",
+  "terrace",
+  "garage",
+  "garages",
+  "shed",
+  "hut",
+  "carport",
+  "parking",
+  "school",
+  "church",
+  "cathedral",
+  "chapel",
+  "roof",
+  "service",
+  "outbuilding",
+]);
+
+const DEFAULT_KIND_HEIGHT: Record<string, number> = {
+  apartments: 18,
+  residential: 18,
+  office: 36,
+  commercial: 36,
+  hotel: 36,
+  train_station: 24,
+  stadium: 24,
+  civic: 24,
+  government: 24,
+};
+
+function pointInRing(x: number, z: number, ring: Array<[number, number]>): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i]!;
+    const b = ring[j]!;
+    const crosses = a[1] > z !== b[1] > z && x < ((b[0] - a[0]) * (z - a[1])) / ((b[1] - a[1]) || 1e-9) + a[0];
+    if (crosses) inside = !inside;
+  }
+  return inside;
 }
 
+const PART_CELL = 80;
+let partHeightCache: Map<string, Array<{ id: number; x: number; z: number; height: number; minHeight: number }>> | null = null;
+
+function partBuckets(): Map<string, Array<{ id: number; x: number; z: number; height: number; minHeight: number }>> {
+  if (partHeightCache) return partHeightCache;
+  partHeightCache = new Map();
+  for (const part of SKYLINE.parts ?? []) {
+    const ring = openRing(part.pts);
+    if (ring.length < 3) continue;
+    const center = ringCentroid(ring);
+    const key = `${Math.floor(center.x / PART_CELL)},${Math.floor(center.z / PART_CELL)}`;
+    const bucket = partHeightCache.get(key);
+    const item = { id: part.id, x: center.x, z: center.z, height: part.height, minHeight: part.minHeight ?? 0 };
+    if (bucket) bucket.push(item);
+    else partHeightCache.set(key, [item]);
+  }
+  return partHeightCache;
+}
+
+function partsInside(pts: number[], skipId?: number): { maxHeight: number; minHeight: number; count: number } {
+  const ring = openRing(pts);
+  if (ring.length < 3) return { maxHeight: 0, minHeight: 0, count: 0 };
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  for (const point of ring) {
+    minX = Math.min(minX, point[0]);
+    maxX = Math.max(maxX, point[0]);
+    minZ = Math.min(minZ, point[1]);
+    maxZ = Math.max(maxZ, point[1]);
+  }
+  const buckets = partBuckets();
+  let maxHeight = 0;
+  let minHeight = Infinity;
+  let count = 0;
+  const x0 = Math.floor(minX / PART_CELL);
+  const x1 = Math.floor(maxX / PART_CELL);
+  const z0 = Math.floor(minZ / PART_CELL);
+  const z1 = Math.floor(maxZ / PART_CELL);
+  for (let ix = x0; ix <= x1; ix++) {
+    for (let iz = z0; iz <= z1; iz++) {
+      const bucket = buckets.get(`${ix},${iz}`);
+      if (!bucket) continue;
+      for (const part of bucket) {
+        if (skipId !== undefined && part.id === skipId) continue;
+        if (!pointInRing(part.x, part.z, ring)) continue;
+        count += 1;
+        if (part.height > maxHeight) maxHeight = part.height;
+        if (part.minHeight < minHeight) minHeight = part.minHeight;
+      }
+    }
+  }
+  return { maxHeight, minHeight: Number.isFinite(minHeight) ? minHeight : 0, count };
+}
+
+function isDefaultHeight(building: { kind: string; height: number }): boolean {
+  if (building.height <= 14.5) return true;
+  const fallback = DEFAULT_KIND_HEIGHT[building.kind];
+  return fallback !== undefined && Math.abs(building.height - fallback) < 0.05;
+}
+
+function downtownEstimate(building: { id: number; kind: string; height: number; pts: number[] }): number | null {
+  if (LOW_KINDS.has(building.kind) || !isDefaultHeight(building)) return null;
+  const ring = openRing(building.pts);
+  if (ring.length < 3) return null;
+  const center = ringCentroid(ring);
+  const downtown = Math.abs(center.x) < 1900 && center.z > -1050 && center.z < 2400;
+  if (!downtown) return null;
+  const area = Math.abs(ringArea(ring));
+  if (area < 140) return null;
+  const financial = Math.abs(center.x) < 900 && center.z > -280 && center.z < 900;
+  const harbour = center.x >= -1200 && center.x <= 1200 && center.z >= -1000 && center.z <= -350;
+  const jitter = building.id % 7;
+  if (financial) {
+    const height = 78 + Math.min(108, area / 16) + jitter * 5.4;
+    return Math.round(Math.min(198, height) * 10) / 10;
+  }
+  if (harbour) {
+    const height = 72 + Math.min(96, area / 18) + jitter * 4.8;
+    return Math.round(Math.min(178, height) * 10) / 10;
+  }
+  let height = 32 + Math.min(72, area / 24) + jitter * 3.1;
+  if (building.kind === "apartments" || building.kind === "office" || building.kind === "hotel" || building.kind === "commercial") {
+    height += 10;
+  }
+  return Math.round(Math.min(136, height) * 10) / 10;
+}
+
+function yongeBloorEstimate(building: { id: number; kind: string; height: number; pts: number[] }): number | null {
+  if (LOW_KINDS.has(building.kind) || !isDefaultHeight(building)) return null;
+  const ring = openRing(building.pts);
+  if (ring.length < 3) return null;
+  const center = ringCentroid(ring);
+  const dist = Math.hypot(center.x + 410, center.z - 2850);
+  if (dist > 780) return null;
+  const area = Math.abs(ringArea(ring));
+  const jitter = building.id % 7;
+  const core = dist < 420;
+  if (area >= 620 || building.kind === "apartments" || building.kind === "office" || building.kind === "hotel") {
+    const height = (core ? 88 : 74) + Math.min(86, area / 20) + jitter * 4.2;
+    return Math.round(Math.min(186, height) * 10) / 10;
+  }
+  if (area >= 160) {
+    const height = (core ? 42 : 34) + Math.min(38, area / 16) + jitter * 2.4;
+    return Math.round(Math.min(92, height) * 10) / 10;
+  }
+  return Math.round((24 + Math.min(10, area / 28)) * 10) / 10;
+}
+
+function surroundEstimate(building: { id: number; kind: string; height: number; pts: number[] }): number | null {
+  if (LOW_KINDS.has(building.kind) || !isDefaultHeight(building)) return null;
+  const ring = openRing(building.pts);
+  if (ring.length < 3) return null;
+  const center = ringCentroid(ring);
+  const dist = Math.hypot(center.x, center.z);
+  if (dist < 1400) return null;
+  const area = Math.abs(ringArea(ring));
+  if (area < 50) return null;
+  let height: number;
+  let cap: number;
+  if (dist < 3400) {
+    height = 22 + Math.min(24, area / 36) + (building.id % 5) * 1.4;
+    cap = 48;
+  } else if (dist < 5600) {
+    const fade = (dist - 3400) / 2200;
+    height = 18 - 3 * fade + Math.min(16, area / 48) + (building.id % 5) * 0.9;
+    cap = 34 - 6 * fade;
+  } else {
+    const fade = Math.min(1, (dist - 5600) / 2800);
+    height = 15 - 2 * fade + Math.min(10, area / 64);
+    cap = 24 - 4 * fade;
+  }
+  if (building.kind === "apartments" || building.kind === "office" || building.kind === "hotel" || building.kind === "commercial") {
+    height += dist < 3400 ? 6 : 3;
+  }
+  if (building.kind === "industrial" || building.kind === "warehouse" || building.kind === "retail") height = Math.min(height, 18);
+  if (building.kind === "university" || building.kind === "civic" || building.kind === "hospital") {
+    height = Math.min(Math.max(height, 16), 28);
+  }
+  return Math.round(Math.min(cap, Math.max(12, height)) * 10) / 10;
+}
+
+function podiumHeight(building: { id: number; height: number }, parts: { maxHeight: number; minHeight: number }): number {
+  if (parts.minHeight > 1.2) return Math.min(building.height, parts.minHeight);
+  const podium = 8 + (building.id % 5);
+  if (building.height <= podium + 1) return building.height;
+  return podium;
+}
+
+export function recoveredHeight(building: { id: number; kind: string; height: number; pts: number[] }): number {
+  const override = SKYLINE.heightOverrides?.[String(building.id)];
+  const tagged = typeof override === "number" && Number.isFinite(override);
+  let height = tagged ? override : building.height;
+  const parts = partsInside(building.pts, building.id);
+  if (parts.count > 0) {
+    return Math.min(3.2, podiumHeight({ id: building.id, height: Math.max(height, parts.maxHeight) }, parts));
+  }
+  if (tagged && !isDefaultHeight({ kind: building.kind, height: building.height })) {
+    return height;
+  }
+  const downtown = downtownEstimate({ ...building, height });
+  if (downtown !== null && downtown > height) height = downtown;
+  const cluster = yongeBloorEstimate({ ...building, height });
+  if (cluster !== null && cluster > height) height = cluster;
+  const surround = surroundEstimate({ ...building, height });
+  if (surround !== null && surround > height) height = surround;
+  const measured = MASSING.heights[String(building.id)];
+  if (typeof measured === "number" && Number.isFinite(measured) && measured > height) height = measured;
+  const ring = openRing(building.pts);
+  if (ring.length >= 3) {
+    const center = ringCentroid(ring);
+    if (center.z > 1800 && Math.abs(center.x) < 1800 && height <= 23 && !LOW_KINDS.has(building.kind)) {
+      height = Math.max(height, 24 + (building.id % 5));
+    }
+  }
+  return height;
+}
+
+export function coreBuildings(): CityBuilding[] {
+  return CITY.buildings
+    .filter((building) => building.kind !== "bridge" && building.kind !== "roof")
+    .map((building) => {
+      const height = recoveredHeight(building);
+      if (Math.abs(height - building.height) < 0.05) return building;
+      return { ...building, height };
+    });
+}
+
+let extraCache: SkylineBuilding[] | null = null;
+
 export function extraBuildings(): SkylineBuilding[] {
-  return SKYLINE.buildings;
+  if (extraCache) return extraCache;
+  const occupied = [...CITY.buildings, ...SKYLINE.buildings];
+  const extras = MASSING.buildings.filter((building) => {
+    const ring = openRing(building.pts);
+    if (ring.length < 3) return false;
+    const center = ringCentroid(ring);
+    if (heroSkip(center.x, center.z)) return false;
+    for (const spec of HERO_SPECS) {
+      const world = heroWorld(spec);
+      if (Math.hypot(world.x - center.x, world.z - center.z) < 90) return false;
+    }
+    for (const other of occupied) {
+      const otherRing = openRing(other.pts);
+      if (otherRing.length < 3) continue;
+      if (pointInRing(center.x, center.z, otherRing)) return false;
+    }
+    return true;
+  });
+  const merged = [...SKYLINE.buildings, ...extras].map((building) => {
+    const height = recoveredHeight(building);
+    if (Math.abs(height - building.height) < 0.05) return building;
+    return { ...building, height };
+  });
+  const kept: SkylineBuilding[] = [];
+  const grid = new Map<string, Array<Array<[number, number]>>>();
+  const cell = 60;
+  for (const building of merged) {
+    const ring = openRing(building.pts);
+    if (ring.length < 3) continue;
+    const center = ringCentroid(ring);
+    const ix = Math.floor(center.x / cell);
+    const iz = Math.floor(center.z / cell);
+    let covered = false;
+    for (let dx = -1; dx <= 1 && !covered; dx++) {
+      for (let dz = -1; dz <= 1 && !covered; dz++) {
+        const bucket = grid.get(`${ix + dx},${iz + dz}`);
+        if (!bucket) continue;
+        for (const other of bucket) {
+          if (pointInRing(center.x, center.z, other)) {
+            covered = true;
+            break;
+          }
+        }
+      }
+    }
+    if (covered) continue;
+    kept.push(building);
+    const key = `${ix},${iz}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(ring);
+    else grid.set(key, [ring]);
+  }
+  extraCache = kept;
+  return extraCache;
 }
 
 export function nearCircuit(x: number, z: number, radius = 90): boolean {
@@ -105,7 +397,7 @@ export function nearCircuit(x: number, z: number, radius = 90): boolean {
 export function heroSkip(x: number, z: number): boolean {
   for (const spec of HERO_SPECS) {
     const world = heroWorld(spec);
-    const radius = spec.style === "rogers" ? 90 : spec.style === "cn-tower" ? 28 : 26;
+    const radius = spec.style === "rogers" ? 90 : spec.style === "cn-tower" ? 54 : 26;
     if (Math.hypot(world.x - x, world.z - z) < radius) return true;
   }
   return false;

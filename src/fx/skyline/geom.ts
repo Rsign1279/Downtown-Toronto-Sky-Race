@@ -117,7 +117,8 @@ export function extrudeFootprint(accum: MeshAccum, pts: number[], height: number
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!;
     const b = ring[(i + 1) % ring.length]!;
-    accum.quad(a[0], 0, a[1], b[0], 0, b[1], b[0], height, b[1], a[0], height, a[1], wall);
+    // Positive shoelace rings run counter-clockwise in x/z, so this order faces outward.
+    accum.quad(b[0], 0, b[1], a[0], 0, a[1], a[0], height, a[1], b[0], height, b[1], wall);
   }
   const shape = ring.map(([x, z]) => new THREE.Vector2(x, z));
   const faces = THREE.ShapeUtils.triangulateShape(shape, []);
@@ -125,7 +126,64 @@ export function extrudeFootprint(accum: MeshAccum, pts: number[], height: number
     const a = ring[face[0]!]!;
     const b = ring[face[1]!]!;
     const c = ring[face[2]!]!;
-    accum.tri(a[0], height, a[1], b[0], height, b[1], c[0], height, c[1], roof);
+    accum.tri(a[0], height, a[1], c[0], height, c[1], b[0], height, b[1], roof);
+  }
+}
+
+export function mergeMeshesByMaterial(root: THREE.Group): void {
+  const buckets = new Map<THREE.Material, THREE.Mesh[]>();
+  const keep: THREE.Object3D[] = [];
+  root.updateMatrixWorld(true);
+  for (const child of [...root.children]) {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || Array.isArray(mesh.material) || (mesh as THREE.InstancedMesh).isInstancedMesh) {
+      keep.push(child);
+      continue;
+    }
+    const list = buckets.get(mesh.material) ?? [];
+    list.push(mesh);
+    buckets.set(mesh.material, list);
+  }
+  for (const child of [...root.children]) root.remove(child);
+  for (const child of keep) root.add(child);
+  for (const [material, meshes] of buckets) {
+    if (meshes.length === 1) {
+      root.add(meshes[0]!);
+      continue;
+    }
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    let vertexBase = 0;
+    for (const mesh of meshes) {
+      const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+      geometry.applyMatrix4(mesh.matrixWorld);
+      const position = geometry.getAttribute("position");
+      const normal = geometry.getAttribute("normal");
+      const uv = geometry.getAttribute("uv");
+      for (let i = 0; i < position.count; i++) {
+        positions.push(position.getX(i), position.getY(i), position.getZ(i));
+        if (normal) normals.push(normal.getX(i), normal.getY(i), normal.getZ(i));
+        else normals.push(0, 1, 0);
+        if (uv) uvs.push(uv.getX(i), uv.getY(i));
+        else uvs.push(0, 0);
+        indices.push(vertexBase + i);
+      }
+      vertexBase += position.count;
+      if (geometry !== mesh.geometry) geometry.dispose();
+      mesh.geometry.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    merged.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    merged.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    merged.setIndex(indices);
+    merged.computeBoundingSphere();
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.name = "skyline-landmark-merged";
+    mesh.userData.kind = "landmark";
+    root.add(mesh);
   }
 }
 
