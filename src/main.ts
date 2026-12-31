@@ -9,7 +9,7 @@ import { bindControls, sampleControls, setControlSettings } from "./input/contro
 import { createCarView, type CarView } from "./render/carMesh";
 import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
-import { softwareRenderer } from "./render/software";
+import { finishDrawing, softwareRenderer } from "./render/software";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { createModule as createMaterialsModule, type MaterialsModule } from "./fx/materials";
@@ -760,6 +760,12 @@ function frame(now: number): void {
   try {
     drawFrame(now);
     resting = softwareRenderer(view.renderer);
+    if (resting) {
+      // The browser would otherwise wait for a CPU rasterizer after this callback, with the simulation
+      // timer held up. Wait here instead, then make up the time before anything reads the race.
+      finishDrawing(view.renderer);
+      catchUp(performance.now());
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/webgl|context/i.test(message)) {
@@ -804,13 +810,19 @@ function drawFrame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+// Moves the race up to the present and returns the seconds it covered.
+function catchUp(now: number): number {
+  const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
+  lastSim = now;
+  simulate(elapsed);
+  return elapsed;
+}
+
 function simLoop(): void {
   if (webglFailed) return;
   try {
     const now = performance.now();
-    const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
-    lastSim = now;
-    simulate(elapsed);
+    const elapsed = catchUp(now);
     // Keep the chase camera following the car between slow GPU frames.
     if (session && screen === "race" && !cameraLocked && cameraMode === "chase" && now - last > 100) {
       placeCamera(session.telemetry(), elapsed);

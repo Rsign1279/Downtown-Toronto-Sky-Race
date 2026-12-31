@@ -40,3 +40,12 @@ export function blendTransmission(material: Material): void {
   glass.transparent = true;
   glass.needsUpdate = true;
 }
+
+const lastPixel = new Uint8Array(4);
+
+/** Blocks until everything drawn so far is on the canvas. Browsers treat gl.finish as a flush, so read a pixel. */
+export function finishDrawing(renderer: WebGLRenderer): void {
+  const gl = renderer.getContext();
+  renderer.setRenderTarget(null);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, lastPixel);
+}
