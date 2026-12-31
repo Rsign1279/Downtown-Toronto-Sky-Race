@@ -2,8 +2,19 @@ import * as THREE from "three";
 import type { CarDefinition } from "../sim/types";
 import type { VehicleTelemetry } from "../sim/types";
 
+export interface CarRig {
+  def: CarDefinition;
+  wheels: THREE.Group[];
+  paint: THREE.MeshStandardMaterial;
+  lamp: THREE.MeshStandardMaterial;
+  tail: THREE.MeshStandardMaterial;
+  damagePanel: THREE.Mesh;
+  cabinParts: THREE.Object3D[];
+}
+
 export interface CarView {
   group: THREE.Group;
+  rig: CarRig;
   sync(telemetry: VehicleTelemetry, dt: number, headlight: number): void;
   setCabinVisible(visible: boolean): void;
 }
@@ -125,6 +136,7 @@ export function createCarView(def: CarDefinition, withBeam = false): CarView {
 
   return {
     group,
+    rig: { def, wheels, paint, lamp, tail, damagePanel, cabinParts },
     sync,
     setCabinVisible(visible: boolean) {
       for (const part of cabinParts) part.visible = visible;
