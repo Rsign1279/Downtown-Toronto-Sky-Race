@@ -61,7 +61,8 @@ export function createModule(ctx: SkylineContext): FxModule {
   let flyover = stored.flyover;
   let viewpointId = stored.viewpoint;
   let flyTime = 0;
-  let massingBuild = buildMassing(quality, true);
+  const compact = softwareRenderer(ctx.renderer);
+  let massingBuild = buildMassing(quality, true, compact);
   let landmarkBuild = buildLandmarks(quality);
   const root = new THREE.Group();
   root.name = "skyline-fx";
@@ -109,7 +110,7 @@ export function createModule(ctx: SkylineContext): FxModule {
       const mesh = object as THREE.Mesh;
       mesh.geometry?.dispose();
     });
-    massingBuild = buildMassing(quality, true);
+    massingBuild = buildMassing(quality, true, compact);
     landmarkBuild = buildLandmarks(quality);
     root.add(massingBuild.group);
     root.add(landmarkBuild.group);
@@ -168,10 +169,15 @@ export function createModule(ctx: SkylineContext): FxModule {
     },
     update(dt: number, state: SkylineState) {
       flyTime += dt;
-      if (softwareRenderer(ctx.renderer)) {
+      if (compact) {
         const panoramic = ctx.camera.position.y > 25 || ctx.camera.position.z < -700 || flyover || viewpointId;
         for (const mesh of massingBuild.group.children) {
           if (mesh.userData.distant) mesh.visible = Boolean(panoramic);
+          else if (mesh instanceof THREE.Mesh && mesh.name.startsWith("skyline-buildings-")) {
+            const box = mesh.geometry.boundingBox;
+            const range = panoramic ? 2200 : 750;
+            mesh.visible = box.max.y > 100 || box.distanceToPoint(ctx.camera.position) < range;
+          }
         }
       }
       if (facades) updateMassingNight(massingBuild.materials, state.timeOfDay);

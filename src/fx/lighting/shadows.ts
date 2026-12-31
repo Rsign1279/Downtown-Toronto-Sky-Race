@@ -119,6 +119,10 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
   const originalShadowChunk = THREE.ShaderChunk.shadowmap_pars_fragment;
   const originalLightsFragment = THREE.ShaderChunk.lights_fragment_begin;
   const originalLightsPars = THREE.ShaderChunk.lights_pars_begin;
+  const compact = softwareRenderer(ctx.renderer);
+  const lastPosition = new THREE.Vector3();
+  const lastRotation = new THREE.Quaternion();
+  const lastSun = new THREE.Vector3();
   const originalType = ctx.renderer.shadowMap.type;
   const travel = new THREE.Vector3();
   const playerPoint = new THREE.Vector3(PLAYER_SPAWN.x, PLAYER_SPAWN.y, PLAYER_SPAWN.z);
@@ -362,6 +366,18 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
         light.shadow.normalBias = 0.018 + cascade.lights.indexOf(light) * 0.006;
         light.shadow.radius = (quality === "high" ? 1.15 : 0.95) * softness;
         light.shadow.intensity = 1;
+      }
+      // Reuse the depth maps while stationary, refreshing moving props periodically.
+      if (compact) {
+        const refresh = !cascadeMapsReady || scanAge % 6 === 0 ||
+          lastPosition.distanceToSquared(ctx.camera.position) > 0.01 ||
+          lastRotation.angleTo(ctx.camera.quaternion) > 0.002 || !lastSun.equals(sunDirection);
+        for (const light of cascade.lights) light.shadow.autoUpdate = refresh;
+        if (refresh) {
+          lastPosition.copy(ctx.camera.position);
+          lastRotation.copy(ctx.camera.quaternion);
+          lastSun.copy(sunDirection);
+        }
       }
       cascade.updateFrustums();
       cascade.update();

@@ -31,8 +31,17 @@ test("plays from the menu through each mode and back", async ({ page }) => {
   expect(driven.finite).toBe(true);
   await page.keyboard.down("KeyA");
   await page.waitForFunction(() => Math.abs(window.__RACE_TEST__!.getState().steerAngle) > 0.02, null, { polling: 50 });
+  // Sample on keyup, before a delayed Playwright round trip lets steering self-center.
+  const steering = await page.evaluateHandle(() => {
+    const result = { steerAngle: 0 };
+    window.addEventListener("keyup", () => {
+      result.steerAngle = window.__RACE_TEST__!.getState().steerAngle;
+    }, { once: true });
+    return result;
+  });
   await page.keyboard.up("KeyA");
-  const turned = await page.evaluate(() => window.__RACE_TEST__!.getState());
+  const turned = await steering.jsonValue();
+  await steering.dispose();
   expect(Math.abs(turned.steerAngle)).toBeGreaterThan(0.02);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("pause-menu")).toBeVisible();

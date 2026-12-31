@@ -103,12 +103,12 @@ function carNearCenter(camera: THREE.PerspectiveCamera, object: THREE.Object3D):
   return Math.abs(projected.x) < 0.55 && Math.abs(projected.y) < 0.72 && projected.z < 1;
 }
 
-function castFocusRay(scene: THREE.Scene, camera: THREE.PerspectiveCamera, x: number, y: number): number | null {
+function castFocusRay(subjects: THREE.Object3D[], camera: THREE.PerspectiveCamera, x: number, y: number): number | null {
   const raycaster = new THREE.Raycaster();
   raycaster.setFromCamera(new THREE.Vector2(x, y), camera);
   raycaster.near = Math.max(camera.near, 0.2);
   raycaster.far = Math.min(Math.max(camera.far, 8), 2400);
-  const hits = raycaster.intersectObjects(scene.children, true);
+  const hits = raycaster.intersectObjects(subjects, false);
   for (const hit of hits) {
     if (!hit.object.visible) continue;
     if (hit.distance > camera.near + 0.35 && Number.isFinite(hit.distance)) return hit.distance;
@@ -125,9 +125,14 @@ function viewFocusDistance(scene: THREE.Scene, camera: THREE.PerspectiveCamera):
     [-0.32, -0.04],
     [0.32, -0.04],
   ];
+  // Raycaster traverses hidden LODs and instanced props unless filtered first.
+  const subjects: THREE.Object3D[] = [];
+  scene.traverseVisible((object) => {
+    if ((object as THREE.Mesh).isMesh) subjects.push(object);
+  });
   const hits: number[] = [];
   for (const [x, y] of samples) {
-    const distance = castFocusRay(scene, camera, x, y);
+    const distance = castFocusRay(subjects, camera, x, y);
     if (distance != null) hits.push(distance);
   }
   if (hits.length > 0) {

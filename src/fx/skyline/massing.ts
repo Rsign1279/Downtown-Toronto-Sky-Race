@@ -169,7 +169,8 @@ function readSkylineParts(): MassingItem[] {
   return parts;
 }
 
-export function buildMassing(quality: SkylineQuality, includeCore: boolean): MassingBuild {
+export function buildMassing(quality: SkylineQuality, includeCore: boolean, compact = false): MassingBuild {
+  const chunkSize = compact ? 500 : CHUNK_NEAR;
   const group = new THREE.Group();
   group.name = "skyline-massing";
   const materials: THREE.MeshStandardMaterial[] = [];
@@ -188,6 +189,8 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
     if (building.kind === "bridge" || building.kind === "roof") return;
     if (drawn.has(building.id)) return;
     drawn.add(building.id);
+    // Small, distant buildings cover less than one pixel on software WebGL.
+    if (compact && far && building.height < 45) return;
     const ring = openRing(building.pts);
     if (ring.length < 3) return;
     const center = ringCentroid(ring);
@@ -197,7 +200,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
     const facadeKey = kind === "glass" ? `glass-${tint}` : kind;
     const key = far
       ? `far,${facadeKey}`
-      : `${Math.floor(center.x / CHUNK_NEAR)},${Math.floor(center.z / CHUNK_NEAR)},${facadeKey},near`;
+      : `${Math.floor(center.x / chunkSize)},${Math.floor(center.z / chunkSize)},${facadeKey},near`;
     let accum = chunks.get(key);
     if (!accum) {
       accum = new MeshAccum();
@@ -212,7 +215,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
       const podiumH = 6 + (building.id % 5);
       const grow = 0.7 + (building.id % 3) * 0.12;
       const podiumPts = expandFootprint(building.pts, grow);
-      const podiumKey = far ? "far,concrete" : `${Math.floor(center.x / CHUNK_NEAR)},${Math.floor(center.z / CHUNK_NEAR)},concrete,near`;
+      const podiumKey = far ? "far,concrete" : `${Math.floor(center.x / chunkSize)},${Math.floor(center.z / chunkSize)},concrete,near`;
       let podiumAccum = chunks.get(podiumKey);
       if (!podiumAccum) {
         podiumAccum = new MeshAccum();
@@ -225,11 +228,11 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
     }
     buildings += 1;
     const near = !far && nearCircuit(center.x, center.z, quality === "high" ? 120 : 80);
-    if (kind === "condo" && height >= 28 && quality !== "low" && (!far || near)) {
+    if ((!compact || near) && kind === "condo" && height >= 28 && quality !== "low" && (!far || near)) {
       addBalconies(balcony, building.pts, height, balconyTint);
       if (near) nearDetail += 1;
     }
-    if (!far && height >= 18 && quality !== "low" && building.id % 2 === 0) {
+    if ((!compact || near) && !far && height >= 18 && quality !== "low" && building.id % 2 === 0) {
       const w = 3.4 + (building.id % 4);
       const d = 2.6 + (building.id % 3);
       const y = height + 0.05;
@@ -265,6 +268,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
     const mesh = meshFrom(accum, mats.get(kind) ?? mats.get("concrete")!, `skyline-buildings-${key}`);
     if (!mesh) continue;
     if (tokens[0] === "far") mesh.userData.distant = true;
+    else if (compact) mesh.geometry.computeBoundingBox();
     tag(mesh, kind === "glass" || kind === "condo" ? "glass" : kind === "brick" ? "brick" : "concrete", "building");
     group.add(mesh);
   }

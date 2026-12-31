@@ -120,7 +120,7 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
         vec3 viewDir = normalize(cameraPosition - vWorld);
         float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
         float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
-        float alpha = (water > 0.5 ? mix(0.55, 0.94, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
+        float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
         if (alpha < 0.03) discard;
         gl_FragColor = vec4(refl, alpha);
       }

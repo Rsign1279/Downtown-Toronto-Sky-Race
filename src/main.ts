@@ -329,6 +329,7 @@ function rebuildScene(next: RaceSession): void {
   view.scene.add(effects.group);
   for (const racer of next.allTelemetry()) {
     const carView = createCarView(getCar(racer.carId), carViews.length === 0);
+    carView.group.userData.player = carViews.length === 0;
     view.scene.add(carView.group);
     carViews.push(carView);
   }
@@ -370,6 +371,7 @@ function showMenuWorld(): void {
   view.scene.add(effects.group);
   const carView = createCarView(getCar(selection.carId), true);
   view.scene.add(carView.group);
+  carView.group.userData.player = true;
   carViews = [carView];
   const light = lightingFor(settings.timeOfDay, settings.weather);
   const pose = preview.telemetry();
@@ -553,7 +555,6 @@ function applyGraphicsChoice(quality: GraphicsQuality): void {
     menuWorldReady = false;
     showMenuWorld();
   }
-  postfx?.setQuality(quality);
 }
 
 function placeCamera(telemetry: VehicleTelemetry, dt: number): void {
@@ -864,8 +865,8 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
-    skyline?.update(1 / 60, skylineState(!session));
     lighting?.update(1 / 60, lightingState());
+    skyline?.update(1 / 60, skylineState(!session));
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
     presentScene();
   },

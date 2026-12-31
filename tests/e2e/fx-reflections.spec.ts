@@ -42,8 +42,9 @@ interface RegionDelta {
 }
 
 const CN_TOWER = { x: -525.21, z: -304.45 };
-const LAKE_POSE = { x: -420, y: 14, z: -1480, tx: -480, ty: 40, tz: -280 };
-const GRAZING_POSE = { x: -420, y: 2.4, z: -1420, tx: -500, ty: 1.2, tz: -980 };
+// Aim across open water north of the islands added by the skyline stream.
+const LAKE_POSE = { x: -420, y: 14, z: -1280, tx: -480, ty: 40, tz: -280 };
+const GRAZING_POSE = { x: -420, y: 2.4, z: -1280, tx: -500, ty: 1.2, tz: -980 };
 const STEEP_POSE = { x: -420, y: 70, z: -1300, tx: -420, ty: 0.2, tz: -1180 };
 
 async function waitReady(page: Page): Promise<void> {
