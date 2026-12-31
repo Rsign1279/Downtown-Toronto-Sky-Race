@@ -1,0 +1,137 @@
+[
+  {
+    "id": "harbour-panorama",
+    "label": "Harbour panorama",
+    "frame": "0:30",
+    "timeOfDay": "day",
+    "position": [-40, 16, -1720],
+    "target": [-240, 108, -280],
+    "fov": 44
+  },
+  {
+    "id": "aerial-core-lake",
+    "label": "Aerial core toward the lake",
+    "frame": "1:20",
+    "timeOfDay": "day",
+    "position": [-70, 390, 760],
+    "target": [-240, 50, -380],
+    "fov": 46
+  },
+  {
+    "id": "high-aerial-wide",
+    "label": "High aerial wide",
+    "frame": "2:18",
+    "timeOfDay": "day",
+    "position": [10, 860, 1280],
+    "target": [-80, 20, -620],
+    "fov": 50
+  },
+  {
+    "id": "east-cluster",
+    "label": "Eastern waterfront cluster",
+    "frame": "8:50",
+    "timeOfDay": "day",
+    "position": [780, 28, -1280],
+    "target": [460, 120, -200],
+    "fov": 46
+  },
+  {
+    "id": "full-silhouette",
+    "label": "Full skyline silhouette",
+    "frame": "9:30",
+    "timeOfDay": "dusk",
+    "position": [-40, 24, -1380],
+    "target": [-220, 100, -240],
+    "fov": 50
+  },
+  {
+    "id": "cn-rogers",
+    "label": "CN Tower and Rogers Centre",
+    "frame": "8:32",
+    "timeOfDay": "day",
+    "position": [-300, 26, -1280],
+    "target": [-600, 150, -360],
+    "fov": 44
+  },
+  {
+    "id": "rogers-dome",
+    "label": "Rogers Centre dome among towers",
+    "frame": "7:21",
+    "timeOfDay": "day",
+    "position": [-709, 180, -780],
+    "target": [-709, 55, -434],
+    "fov": 42
+  },
+  {
+    "id": "supertall-construction",
+    "label": "Supertall under construction",
+    "frame": "1:54",
+    "timeOfDay": "day",
+    "position": [-430, 118, 2940],
+    "target": [-515, 170, 2736],
+    "fov": 42
+  },
+  {
+    "id": "financial-wall",
+    "label": "Financial District wall",
+    "frame": "2:06",
+    "timeOfDay": "day",
+    "position": [-188, 92, 118],
+    "target": [-70, 150, 360],
+    "fov": 46
+  },
+  {
+    "id": "queens-park",
+    "label": "Queen's Park and campus",
+    "frame": "6:05",
+    "timeOfDay": "day",
+    "position": [-860, 118, 1688],
+    "target": [-894, 32, 1930],
+    "fov": 44
+  },
+  {
+    "id": "rom-crystal",
+    "label": "ROM crystal roof",
+    "frame": "5:00",
+    "timeOfDay": "day",
+    "position": [-1228, 62, 2368],
+    "target": [-1138, 24, 2496],
+    "fov": 42
+  },
+  {
+    "id": "crane-steel",
+    "label": "Crane and exposed steel",
+    "frame": "6:30",
+    "timeOfDay": "day",
+    "position": [-372, 304, 2548],
+    "target": [-515, 286, 2736],
+    "fov": 40
+  },
+  {
+    "id": "balcony-diagrid",
+    "label": "Balcony and diagrid facade",
+    "frame": "8:21",
+    "timeOfDay": "day",
+    "position": [62, 52, -168],
+    "target": [165, 118, -84],
+    "fov": 42
+  },
+  {
+    "id": "waterfront-condos",
+    "label": "Waterfront condo facades",
+    "frame": "9:20",
+    "timeOfDay": "day",
+    "position": [20, 24, -1180],
+    "target": [80, 90, -420],
+    "fov": 44
+  },
+  {
+    "id": "rooftop-detail",
+    "label": "Rooftop mechanical detail",
+    "frame": "5:20",
+    "timeOfDay": "day",
+    "position": [-198, 136, -28],
+    "target": [-120, 78, 80],
+    "fov": 42
+  }
+]

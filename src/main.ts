@@ -1,3 +1,4 @@
+import { createModule as createSkylineModule, type FxModule as SkylineModule } from "./fx/skyline";
 import { createModule as createLighting, type LightingModule } from "./fx/lighting";
 import type { LightingFrameState } from "./fx/lighting/types";
 import * as THREE from "three";
@@ -88,6 +89,36 @@ let dressing: DressingModule | null = null;
 let postfx: PostfxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
 const audio = new RaceAudio();
+
+let skyline: SkylineModule | null = null;
+
+function skylineState(inMenu: boolean) {
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: 0,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu,
+  };
+}
+
+function attachSkyline(): void {
+  skyline?.dispose();
+  skyline = null;
+  if (!view) return;
+  skyline = createSkylineModule({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
 
 bindControls();
 
@@ -231,6 +262,8 @@ function replaceView(world: RaceSession["world"]): void {
   dressing?.dispose();
   lighting?.dispose();
   lighting = null;
+  skyline?.dispose();
+  skyline = null;
   dressing = null;
   materialsFx?.dispose();
   materialsFx = null;
@@ -238,6 +271,7 @@ function replaceView(world: RaceSession["world"]): void {
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
   attachDressing(world);
+  attachSkyline();
 }
 
 function bindMaterials(): void {
@@ -697,6 +731,7 @@ function drawFrame(now: number): void {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
+    skyline?.update(dt, skylineState(!session));
     lighting?.update(dt, lightingState());
     postfx?.update(dt, currentFxState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
@@ -714,6 +749,7 @@ function drawFrame(now: number): void {
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
   dressing?.update(dt, dressingState());
+  skyline?.update(dt, skylineState(!session));
   lighting?.update(dt, lightingState());
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
@@ -802,6 +838,7 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
+    skyline?.update(1 / 60, skylineState(!session));
     lighting?.update(1 / 60, lightingState());
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
     presentScene();
@@ -920,6 +957,7 @@ declare global {
 window.__RACE_TEST__ = hook;
 window.addEventListener("resize", () => {
   if (view) resizeScene(view);
+  skyline?.resize(window.innerWidth, window.innerHeight);
   lighting?.resize(window.innerWidth, window.innerHeight);
   dressing?.resize(window.innerWidth, window.innerHeight);
   postfx?.resize(window.innerWidth, window.innerHeight);
