@@ -4,7 +4,7 @@ import { BloomPass } from "./bloom";
 import { DofPass } from "./dof";
 import { EmitterBoost } from "./emitters";
 import { estimateFocus } from "./focus";
-import { drawingSize, makeColorTarget, makeHdrTarget, resizeTarget } from "./gpu";
+import { drawingSize, FullscreenPass, makeColorTarget, makeHdrTarget, makeShader, resizeTarget } from "./gpu";
 import { GradePass } from "./grading";
 import { finiteOr } from "./math";
 import { VolumePass } from "./volumetrics";
@@ -18,6 +18,14 @@ import {
   type PostfxToggles,
   type Quality,
 } from "./types";
+
+const STRETCH_FRAG = /* glsl */ `
+uniform sampler2D tColor;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = texture2D(tColor, vUv);
+}
+`;
 
 export class PostfxPipeline {
   readonly bloom: BloomPass;
@@ -47,6 +55,8 @@ export class PostfxPipeline {
   private lastCinematic = true;
   private readonly lastCameraPosition = new THREE.Vector3();
   private frameDt = 1 / 60;
+  private graded: THREE.WebGLRenderTarget | null = null;
+  private stretch: { pass: FullscreenPass; material: THREE.ShaderMaterial } | null = null;
   private cameraPrimed = false;
   private disposed = false;
   private previousToneMapping: THREE.ToneMapping;
@@ -166,7 +176,7 @@ export class PostfxPipeline {
     let input: THREE.Texture = this.hdr.texture;
     const depth = this.hdr.depthTexture;
     if (!depth) {
-      this.grade.apply(renderer, input, null, this.frameDt);
+      this.present(input);
       renderer.setRenderTarget(previousTarget);
       this.lastFrameMs = performance.now() - t0;
       return;
@@ -178,9 +188,25 @@ export class PostfxPipeline {
     input = this.pong.texture;
     this.bloom.apply(renderer, input, this.ping);
     input = this.ping.texture;
-    this.grade.apply(renderer, input, null, this.frameDt);
+    this.present(input);
     renderer.setRenderTarget(previousTarget);
     this.lastFrameMs = performance.now() - t0;
+  }
+
+  // Grading every window pixel buys nothing when the picture was drawn smaller, so it is graded
+  // at its own size and then stretched.
+  private present(input: THREE.Texture): void {
+    const { renderer } = this.ctx;
+    if (renderScale(renderer) >= 1) {
+      this.grade.apply(renderer, input, null, this.frameDt);
+      return;
+    }
+    this.graded ??= makeColorTarget(this.width, this.height, THREE.UnsignedByteType);
+    this.stretch ??= { pass: new FullscreenPass(), material: makeShader(STRETCH_FRAG, { tColor: { value: null } }) };
+    resizeTarget(this.graded, this.width, this.height);
+    this.grade.apply(renderer, input, this.graded, this.frameDt);
+    this.stretch.material.uniforms.tColor!.value = this.graded.texture;
+    this.stretch.pass.draw(renderer, this.stretch.material, null);
   }
 
   stats(): PostfxStats {
@@ -211,6 +237,9 @@ export class PostfxPipeline {
     this.emitters.dispose();
     this.bloom.dispose();
     this.grade.dispose();
+    this.graded?.dispose();
+    this.stretch?.pass.dispose();
+    this.stretch?.material.dispose();
     this.dof.dispose();
     this.volume.dispose();
     this.hdr.dispose();

@@ -35,6 +35,14 @@ export function snapTexel(value: number, texel: number): number {
   return Math.round(value / texel) * texel;
 }
 
+/** Golden angle sample offsets, written out as constants so no pixel has to work out sines. */
+function spiral(count: number, radius: (index: number) => number): string[] {
+  return Array.from({ length: count }, (_, i) => {
+    const angle = i * 2.399963;
+    return `vec2( ${(Math.cos(angle) * radius(i)).toFixed(7)}, ${(Math.sin(angle) * radius(i)).toFixed(7)} )`;
+  });
+}
+
 function pcssChunk(source: string, compact: boolean): string {
   const marker = "float getShadow( sampler2D shadowMap, vec2 shadowMapSize, float shadowIntensity, float shadowBias, float shadowRadius, vec4 shadowCoord )";
   const start = source.lastIndexOf(marker);
@@ -52,26 +60,19 @@ function pcssChunk(source: string, compact: boolean): string {
 			float blockerSum = 0.0;
 			float blockerCount = 0.0;
 			float search = max( shadowRadius, 1.0 ) * 1.75;
-			for ( int i = 0; i < ${searchSamples}; i ++ ) {
-				float ang = float( i ) * 2.399963;
-				vec2 offset = vec2( cos( ang ), sin( ang ) ) * texel * search * ( 0.35 + 0.65 * float( i ) / ${searchSamples - 1}.0 );
-				float depth = textureLod( shadowMap, shadowCoord.xy + offset, 0.0 ).r;
-				if ( depth < shadowCoord.z ) {
-					blockerSum += depth;
-					blockerCount += 1.0;
-				}
-			}
+			float depth;
+			${spiral(searchSamples, (i) => 0.35 + (0.65 * i) / (searchSamples - 1))
+        .map((offset) => `depth = textureLod( shadowMap, shadowCoord.xy + ${offset} * texel * search, 0.0 ).r;
+			if ( depth < shadowCoord.z ) { blockerSum += depth; blockerCount += 1.0; }`)
+        .join("\n\t\t\t")}
 			float shadow = 1.0;
 			if ( blockerCount >= 0.5 ) {
 				float avgBlocker = blockerSum / blockerCount;
 				float penumbra = max( 1.0, shadowRadius ) * clamp( ( shadowCoord.z - avgBlocker ) / max( avgBlocker, 1e-3 ), 0.35, 6.0 );
 				float lit = 0.0;
-				for ( int i = 0; i < ${filterSamples}; i ++ ) {
-					float ang = float( i ) * 2.399963;
-					vec2 offset = vec2( cos( ang ), sin( ang ) ) * texel * penumbra * sqrt( ( float( i ) + 0.5 ) / ${filterSamples}.0 );
-					float depth = textureLod( shadowMap, shadowCoord.xy + offset, 0.0 ).r;
-					lit += step( shadowCoord.z, depth );
-				}
+				${spiral(filterSamples, (i) => Math.sqrt((i + 0.5) / filterSamples))
+          .map((offset) => `lit += step( shadowCoord.z, textureLod( shadowMap, shadowCoord.xy + ${offset} * texel * penumbra, 0.0 ).r );`)
+          .join("\n\t\t\t\t")}
 				shadow = lit / ${filterSamples}.0;
 			}
 			return mix( 1.0, shadow, shadowIntensity );

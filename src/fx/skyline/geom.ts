@@ -130,8 +130,23 @@ export function extrudeFootprint(accum: MeshAccum, pts: number[], height: number
   }
 }
 
+/** Equal for two materials that would draw the same. Builders often make a fresh material per part. */
+function materialLook(material: THREE.Material): string {
+  const look: unknown[] = [material.type, material.customProgramCacheKey()];
+  for (const key of Object.keys(material).sort()) {
+    if (key === "uuid" || key === "name" || key === "version" || key === "_listeners") continue;
+    const value = (material as unknown as Record<string, unknown>)[key];
+    if (typeof value === "function") return material.uuid;
+    if (value instanceof THREE.Texture) look.push(key, value.uuid);
+    else if (value instanceof THREE.Color) look.push(key, value.toArray());
+    else look.push(key, value);
+  }
+  return JSON.stringify(look);
+}
+
 export function mergeMeshesByMaterial(root: THREE.Group): void {
-  const buckets = new Map<THREE.Material, THREE.Mesh[]>();
+  const looks = new Map<THREE.Material, string>();
+  const buckets = new Map<string, THREE.Mesh[]>();
   const keep: THREE.Object3D[] = [];
   root.updateMatrixWorld(true);
   for (const child of [...root.children]) {
@@ -140,15 +155,20 @@ export function mergeMeshesByMaterial(root: THREE.Group): void {
       keep.push(child);
       continue;
     }
-    const list = buckets.get(mesh.material) ?? [];
+    let look = looks.get(mesh.material);
+    if (look === undefined) looks.set(mesh.material, (look = materialLook(mesh.material)));
+    const key = `${String(mesh.userData.surface)}|${mesh.castShadow}|${mesh.receiveShadow}|${look}`;
+    const list = buckets.get(key) ?? [];
     list.push(mesh);
-    buckets.set(mesh.material, list);
+    buckets.set(key, list);
   }
   for (const child of [...root.children]) root.remove(child);
   for (const child of keep) root.add(child);
-  for (const [material, meshes] of buckets) {
+  for (const meshes of buckets.values()) {
+    const first = meshes[0]!;
+    const material = first.material as THREE.Material;
     if (meshes.length === 1) {
-      root.add(meshes[0]!);
+      root.add(first);
       continue;
     }
     const positions: number[] = [];
@@ -183,6 +203,10 @@ export function mergeMeshesByMaterial(root: THREE.Group): void {
     const mesh = new THREE.Mesh(merged, material);
     mesh.name = "skyline-landmark-merged";
     mesh.userData.kind = "landmark";
+    if (first.userData.surface !== undefined) mesh.userData.surface = first.userData.surface;
+    mesh.castShadow = first.castShadow;
+    mesh.receiveShadow = first.receiveShadow;
+    for (const source of meshes) if (source.material !== material) (source.material as THREE.Material).dispose();
     root.add(mesh);
   }
 }

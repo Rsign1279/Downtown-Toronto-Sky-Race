@@ -2,13 +2,26 @@ import type { Material, MeshPhysicalMaterial, WebGLRenderer } from "three";
 
 const software = new WeakMap<WebGLRenderer, boolean>();
 
+type Gl = WebGLRenderingContext | WebGL2RenderingContext;
+
+function rasterizesOnCpu(gl: Gl | null | undefined): boolean {
+  const debug = gl?.getExtension?.("WEBGL_debug_renderer_info");
+  const name = debug && gl ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "";
+  return /llvmpipe|swiftshader|softpipe/i.test(name);
+}
+
+/** The same question before the game canvas has a context, since some options are fixed at creation. */
+export function softwareWebgl(): boolean {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  const software = rasterizesOnCpu(gl);
+  gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  return software;
+}
+
 // CPU rasterizers pay for every sample across all HDR and reflection passes.
 export function softwareRenderer(renderer: WebGLRenderer): boolean {
   if (!software.has(renderer)) {
-    const gl = renderer.getContext?.();
-    const debug = gl?.getExtension?.("WEBGL_debug_renderer_info");
-    const name = debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "";
-    software.set(renderer, /llvmpipe|swiftshader|softpipe/i.test(name));
+    software.set(renderer, rasterizesOnCpu(renderer.getContext?.()));
   }
   return software.get(renderer)!;
 }

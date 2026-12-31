@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { softwareWebgl } from "./software";
 import type { World } from "../sim/world";
 import { buildCityGroup } from "./cityScene";
 import { qualityBudget } from "./quality";
@@ -97,7 +98,8 @@ export function createScene(world: World, quality: GraphicsQuality = "high", exi
   const canvas = document.querySelector<HTMLCanvasElement>("#view");
   if (!canvas) throw new Error("Missing canvas");
   // Postfx owns MSAA on the HDR target. The final canvas only receives a fullscreen pass.
-  const renderer = existing ?? new THREE.WebGLRenderer({ canvas, antialias: false });
+  // CPU rasterizers skip animation frames between draws, so their canvas has to hold its picture.
+  const renderer = existing ?? new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: softwareWebgl() });
   renderer.setPixelRatio(pixelRatioFor(quality));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = quality === "high" || world.kind !== "toronto";

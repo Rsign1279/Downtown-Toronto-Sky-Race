@@ -9,6 +9,7 @@ import { bindControls, sampleControls, setControlSettings } from "./input/contro
 import { createCarView, type CarView } from "./render/carMesh";
 import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
+import { softwareRenderer } from "./render/software";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { createModule as createMaterialsModule, type MaterialsModule } from "./fx/materials";
@@ -745,10 +746,20 @@ function simulate(dt: number): void {
   }
 }
 
+// A CPU rasterizer can take half a second per draw. Leaving the next animation frame free costs the
+// view 16 ms and lets input, menus, and the browser's own compositing through in between.
+let resting = false;
+
 function frame(now: number): void {
   if (webglFailed) return;
+  if (resting) {
+    resting = false;
+    requestAnimationFrame(frame);
+    return;
+  }
   try {
     drawFrame(now);
+    resting = softwareRenderer(view.renderer);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/webgl|context/i.test(message)) {
