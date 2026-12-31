@@ -217,7 +217,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
   };
 
   const syncLocals = (state: LightingFrameState, shadowsOn: boolean): void => {
-    const want = shadowsOn && state.timeOfDay === "night" ? budget.localShadowLights : 0;
+    const want = shadowsOn ? budget.localShadowLights : 0;
     while (localGroup.children.length < want * 2) {
       const spot = new THREE.SpotLight(0xffd7a1, 0, 42, Math.PI / 5, 0.45, 1.4);
       spot.castShadow = quality !== "low";
@@ -249,7 +249,9 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
         child.position.set(cam.x + Math.cos(angle) * 10, 7.2, cam.z + Math.sin(angle) * 10);
         child.target.position.set(cam.x + Math.cos(angle) * 4, 0, cam.z + Math.sin(angle) * 4);
       }
-      child.intensity = 11;
+      const lit = state.timeOfDay === "night";
+      child.intensity = lit ? 11 : 0;
+      child.shadow.autoUpdate = lit;
       child.visible = true;
       index += 1;
     }

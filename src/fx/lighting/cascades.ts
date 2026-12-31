@@ -7,11 +7,7 @@ export const PLAYER_SPAWN = { x: -1230, y: 1.2, z: -340 };
 const CASCADE_FLAG = "torontoCsmCascade";
 
 interface CascadeMaterialState {
-  previousCompile: THREE.Material["onBeforeCompile"];
-  previousKey: () => string;
-  wrappedCompile: THREE.Material["onBeforeCompile"];
-  wrappedKey: () => string;
-  latestCsmCompile: THREE.Material["onBeforeCompile"];
+  csmCompile: THREE.Material["onBeforeCompile"] | null;
 }
 
 const materialState = new WeakMap<THREE.Material, CascadeMaterialState>();
@@ -78,53 +74,39 @@ function definesMatch(csm: CSM, material: THREE.Material): boolean {
 
 export function setupCascadeMaterial(csm: CSM, material: THREE.Material): void {
   if (!isLitMaterial(material)) return;
-  const existing = materialState.get(material);
-  const currentCompile = material.onBeforeCompile;
-  const alreadyReady = Boolean(existing) && definesMatch(csm, material) && currentCompile === existing?.wrappedCompile;
+  let state = materialState.get(material);
+  if (state?.csmCompile && csm.shaders.has(material) && definesMatch(csm, material)) return;
+  const previousCompile = material.onBeforeCompile;
   csm.setupMaterial(material);
-  const latestCsmCompile = material.onBeforeCompile;
+  const csmCompile = material.onBeforeCompile;
+  material.onBeforeCompile = previousCompile;
   applyCsmDefines(csm, material);
-
-  if (existing) {
-    existing.latestCsmCompile = latestCsmCompile;
-    if (currentCompile !== latestCsmCompile) material.onBeforeCompile = currentCompile;
-    else material.onBeforeCompile = existing.wrappedCompile;
-    material.userData[CASCADE_FLAG] = csm.cascades;
-    if (!alreadyReady) material.needsUpdate = true;
-    return;
-  }
-
-  const previousCompile = currentCompile;
-  const previousKey = material.customProgramCacheKey.bind(material);
-  const state: CascadeMaterialState = {
-    previousCompile,
-    previousKey,
-    latestCsmCompile,
-    wrappedCompile: (shader, renderer) => {
+  if (state) state.csmCompile = csmCompile;
+  else {
+    const previousKey = material.customProgramCacheKey.bind(material);
+    const created: CascadeMaterialState = { csmCompile };
+    state = created;
+    // Other passes may wrap this hook later, so it stays in place and goes quiet instead of being unwound.
+    material.onBeforeCompile = (shader, renderer) => {
       previousCompile?.call(material, shader, renderer);
-      state.latestCsmCompile.call(material, shader, renderer);
-    },
-    wrappedKey: () => `${previousKey()}|toronto-csm-${csm.cascades}|fade`,
-  };
-  material.onBeforeCompile = state.wrappedCompile;
-  material.customProgramCacheKey = state.wrappedKey;
+      created.csmCompile?.call(material, shader, renderer);
+    };
+    material.customProgramCacheKey = () => (created.csmCompile ? `${previousKey()}|toronto-csm|fade` : previousKey());
+    materialState.set(material, created);
+  }
   material.userData[CASCADE_FLAG] = csm.cascades;
-  materialState.set(material, state);
   material.needsUpdate = true;
 }
 
 export function releaseCascadeMaterial(material: THREE.Material): void {
   const state = materialState.get(material);
+  if (!state?.csmCompile) return;
+  state.csmCompile = null;
   if (material.defines) {
     delete material.defines.USE_CSM;
     delete material.defines.CSM_CASCADES;
     delete material.defines.CSM_FADE;
   }
-  if (state && material.onBeforeCompile === state.wrappedCompile) {
-    material.onBeforeCompile = state.previousCompile;
-    material.customProgramCacheKey = state.previousKey;
-  }
-  materialState.delete(material);
   delete material.userData[CASCADE_FLAG];
   material.needsUpdate = true;
 }

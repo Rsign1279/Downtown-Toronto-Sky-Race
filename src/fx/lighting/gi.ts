@@ -245,7 +245,6 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
     giEnabled: { value: 1 },
   };
   let lastKey = "";
-  let scanAge = 0;
   getHeightfield();
 
   const apply = (): void => {
@@ -269,8 +268,7 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
     },
     update(_dt, state) {
       if (!enabled) return;
-      scanAge += 1;
-      if (scanAge === 1 || scanAge % 45 === 0) apply();
+      apply();
       const p = ctx.camera.position;
       const vis = skyVisibilityAt(p.x, Math.max(1.2, p.y * 0.15), p.z);
       const bounce = bounceAt(p.x, p.z);

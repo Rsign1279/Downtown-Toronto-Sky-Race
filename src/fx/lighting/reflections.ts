@@ -1,4 +1,4 @@
-import { renderScale } from "../../render/software";
+import { renderScale, softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { lightingBudget } from "./budgets";
 import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
@@ -68,6 +68,10 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // The mirror sits a few centimetres above the surface, too close for the depth buffer at a distance.
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -32,
     uniforms: {
       tDiffuse: { value: null },
       textureMatrix: { value: new THREE.Matrix4() },
@@ -150,12 +154,18 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
   overlays.name = "lighting-planar-reflections";
   ctx.scene.add(overlays);
   const reflectCam = ctx.camera.clone();
+  // CPU rasterizers reuse the mirror while the view is still, refreshing moving props like the shadow maps do.
+  const compact = softwareRenderer(ctx.renderer);
+  const lastMatrix = new THREE.Matrix4();
+  let heldFrames = Infinity;
+  let heldLook = "";
 
   const rebuildSize = (): void => {
     const size = ctx.renderer.getSize(new THREE.Vector2()).multiplyScalar(renderScale(ctx.renderer));
     const nextWidth = Math.max(64, Math.floor(size.x * budget.reflectionScale));
     const nextHeight = Math.max(64, Math.floor(size.y * budget.reflectionScale));
     if (nextWidth === width && nextHeight === height && target.width === width) return;
+    heldFrames = Infinity;
     width = nextWidth;
     height = nextHeight;
     target.setSize(width, height);
@@ -209,6 +219,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
 
   return {
     setEnabled(on) {
+      if (enabled !== on) heldFrames = Infinity;
       enabled = on;
       overlays.visible = on;
       if (!on) skipped = true;
@@ -268,6 +279,15 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       roadMat.uniforms.textureMatrix!.value.copy(textureMatrix);
       lakeMat.uniforms.tDiffuse!.value = target.texture;
       roadMat.uniforms.tDiffuse!.value = target.texture;
+      const mirror = overlays.getObjectByName("lighting-lake-reflector");
+      if (mirror) mirror.visible = true;
+      const look2 = `${state.timeOfDay}|${state.weather}`;
+      heldFrames += 1;
+      if (compact && heldFrames < 6 && heldLook === look2 &&
+        textureMatrix.elements.every((value, i) => Math.abs(value - lastMatrix.elements[i]!) < 1e-3)) return;
+      heldFrames = 0;
+      heldLook = look2;
+      lastMatrix.copy(textureMatrix);
 
       overlays.visible = false;
       const current = ctx.renderer.getRenderTarget();
