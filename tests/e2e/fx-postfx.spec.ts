@@ -160,4 +160,5 @@ test("replay and menu keep the HUD readable with depth of field available", asyn
   });
   expect(focus.dof).toBe(true);
   expect(focus.focusDistance).toBeGreaterThan(1);
+  expect(focus.focusDistance).toBeLessThan(80);
 });

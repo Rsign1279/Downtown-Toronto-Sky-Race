@@ -2,8 +2,10 @@ import * as THREE from "three";
 import { BloomPass } from "./bloom";
 import { DofPass } from "./dof";
 import { EmitterBoost } from "./emitters";
+import { estimateFocusDistance } from "./focus";
 import { drawingSize, makeColorTarget, makeHdrTarget, resizeTarget } from "./gpu";
 import { GradePass } from "./grading";
+import { finiteOr } from "./math";
 import { VolumePass } from "./volumetrics";
 import {
   qualityBudget,
@@ -40,6 +42,10 @@ export class PostfxPipeline {
     inMenu: true,
   };
   private lastFrameMs = 0;
+  private lastCameraMode = "chase";
+  private lastCinematic = true;
+  private readonly lastCameraPosition = new THREE.Vector3();
+  private cameraPrimed = false;
   private disposed = false;
   private previousToneMapping: THREE.ToneMapping;
   private previousExposure: number;
@@ -110,10 +116,21 @@ export class PostfxPipeline {
     this.volume.setConditions(state.timeOfDay, state.weather, state.wetness);
     const cinematic = state.inReplay || state.inMenu;
     const driving = !cinematic;
-    this.dof.setUsage(driving, cinematic || this.toggles.dofMode === "cinematic");
+    const closeCamera = state.cameraMode === "hood" || state.cameraMode === "cockpit" || state.cameraMode === "bumper";
+    this.dof.setUsage(driving, cinematic || this.toggles.dofMode === "cinematic", closeCamera);
     this.dof.setMode(this.toggles.dofMode);
     const focus = this.estimateFocus();
-    this.dof.setFocus(focus, dt);
+    const cameraJump = this.cameraPrimed ? this.ctx.camera.position.distanceTo(this.lastCameraPosition) : 0;
+    const cut =
+      state.cameraMode !== this.lastCameraMode ||
+      cinematic !== this.lastCinematic ||
+      cameraJump > 3.5 ||
+      Math.abs(focus - this.dof.focusDistance) > 8;
+    this.dof.setFocus(focus, finiteOr(dt, 0), cut);
+    this.lastCameraMode = state.cameraMode;
+    this.lastCinematic = cinematic;
+    this.lastCameraPosition.copy(this.ctx.camera.position);
+    this.cameraPrimed = true;
   }
 
   resize(width: number, height: number): void {
@@ -238,24 +255,10 @@ export class PostfxPipeline {
   }
 
   private estimateFocus(): number {
-    const camera = this.ctx.camera;
-    const scene = this.ctx.scene;
-    let nearest = 18;
-    let found = false;
-    scene.traverse((object) => {
-      if (found) return;
-      const group = object as THREE.Group;
-      if (!group.isGroup || group.children.length < 4) return;
-      const mesh = group.children.find((child) => (child as THREE.Mesh).isMesh) as THREE.Mesh | undefined;
-      if (!mesh) return;
-      const material = mesh.material as THREE.MeshStandardMaterial;
-      if (!material || material.metalness === undefined) return;
-      if (material.metalness < 0.5) return;
-      nearest = camera.position.distanceTo(group.position);
-      found = true;
+    return estimateFocusDistance(this.ctx.scene, this.ctx.camera, {
+      cameraMode: this.lastState.cameraMode,
+      inMenu: this.lastState.inMenu,
+      inReplay: this.lastState.inReplay,
     });
-    if (this.lastState.inMenu) return Math.max(8, nearest);
-    if (this.lastState.cameraMode === "overhead") return Math.max(40, camera.position.y * 0.85);
-    return Math.max(4, nearest);
   }
 }

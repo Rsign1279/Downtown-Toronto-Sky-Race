@@ -67,6 +67,29 @@ export function targetExposure(avgLuma: number, key = 0.18): number {
   return clamp(key / luma, 0.62, 1.55);
 }
 
+export const DOF_FILM_SIZE = 0.036;
+
+export function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback;
+}
+
+export function signedCircleOfConfusion(
+  depth: number,
+  focus: number,
+  focalLength: number,
+  fStop: number,
+  filmSize: number,
+): number {
+  const s1 = Math.max(finiteOr(depth, 1e-3), 1e-3);
+  const s2 = Math.max(finiteOr(focus, 1e-3), 1e-3);
+  const f = Math.max(finiteOr(focalLength, 1e-4), 1e-4);
+  const n = Math.max(finiteOr(fStop, 0.7), 0.7);
+  const film = Math.max(finiteOr(filmSize, DOF_FILM_SIZE), 1e-4);
+  const coc = ((s1 - s2) / s2) * ((f * f) / (n * Math.max(s1 - f, 1e-3)));
+  const signed = coc / film;
+  return Number.isFinite(signed) ? signed : 0;
+}
+
 export function circleOfConfusion(
   depth: number,
   focus: number,
@@ -74,12 +97,22 @@ export function circleOfConfusion(
   fStop: number,
   filmSize: number,
 ): number {
-  const s1 = Math.max(depth, 1e-3);
-  const s2 = Math.max(focus, 1e-3);
-  const f = Math.max(focalLength, 1e-4);
-  const n = Math.max(fStop, 0.7);
-  const coc = (Math.abs(s2 - s1) / s2) * ((f * f) / (n * Math.max(s1 - f, 1e-3)));
-  return coc / Math.max(filmSize, 1e-4);
+  return Math.abs(signedCircleOfConfusion(depth, focus, focalLength, fStop, filmSize));
+}
+
+export function cocBlurPixels(
+  depth: number,
+  focus: number,
+  focalLength: number,
+  fStop: number,
+  filmSize: number,
+  screenHeight: number,
+  maxRadius: number,
+): number {
+  const coc = circleOfConfusion(depth, focus, focalLength, fStop, filmSize);
+  const pixels = coc * Math.max(finiteOr(screenHeight, 1), 1);
+  if (!Number.isFinite(pixels)) return 0;
+  return clamp(pixels, 0, Math.max(finiteOr(maxRadius, 0), 0));
 }
 
 export function heightFogDensity(height: number, base: number, falloff: number): number {
@@ -329,8 +362,49 @@ export function volumeTune(time: TimeOfDay, weather: Weather, wetness: number): 
   return { fog: 0.0016, shafts: 0.28, cones: 0.02, aerial: 0.16 };
 }
 
-export function dofTune(quality: Quality, driving: boolean, cinematic: boolean): { fStop: number; focal: number } {
-  if (!cinematic && driving) return { fStop: 11, focal: 0.035 };
-  if (quality === "low") return { fStop: cinematic ? 2.8 : 5.6, focal: 0.04 };
-  return { fStop: cinematic ? 1.8 : 4.0, focal: 0.045 };
+export function dofTune(
+  quality: Quality,
+  driving: boolean,
+  cinematic: boolean,
+  focusDistance = 12,
+  closeCamera = false,
+): { fStop: number; focal: number } {
+  const focus = Math.max(finiteOr(focusDistance, 12), 1.2);
+  if (focus > 72) return { fStop: 11, focal: 0.04 };
+  if (driving && !cinematic) return { fStop: 14, focal: 0.035 };
+  if (cinematic && closeCamera) return { fStop: 5.6, focal: 0.04 };
+  if (cinematic) {
+    if (quality === "low") return { fStop: 2.8, focal: 0.055 };
+    if (quality === "medium") return { fStop: 2.4, focal: 0.06 };
+    return { fStop: 2.2, focal: 0.062 };
+  }
+  if (quality === "low") return { fStop: 5.6, focal: 0.04 };
+  return { fStop: 4.0, focal: 0.045 };
+}
+
+export function dofMaxBlurPixels(
+  quality: Quality,
+  driving: boolean,
+  cinematic: boolean,
+  screenHeight: number,
+  focusDistance = 12,
+  closeCamera = false,
+): number {
+  const height = Math.max(finiteOr(screenHeight, 1080), 1);
+  const scale = height / 1080;
+  const focus = Math.max(finiteOr(focusDistance, 12), 1.2);
+  if (focus > 72) return Math.max(1.2, 2.4 * scale);
+  if (driving && !cinematic) return Math.max(1.15, 2.1 * scale);
+  if (cinematic && closeCamera) return Math.max(4, 7 * scale);
+  if (cinematic) {
+    if (quality === "low") return Math.max(8, 14 * scale);
+    if (quality === "medium") return Math.max(11, 16 * scale);
+    return Math.max(12, 16 * scale);
+  }
+  return Math.max(4, 8 * scale);
+}
+
+export function focusSlabMeters(focusDistance: number): number {
+  const focus = Math.max(finiteOr(focusDistance, 12), 1.2);
+  return Math.max(2.45, focus * 0.2);
 }

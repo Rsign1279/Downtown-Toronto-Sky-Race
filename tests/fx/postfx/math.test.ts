@@ -8,12 +8,15 @@ import {
   preserveHue,
   buildLut,
   circleOfConfusion,
+  cocBlurPixels,
+  dofTune,
   gradeFor,
   heightFogDensity,
   volumeTune,
   identityLutIndex,
   luminance,
   sampleLut,
+  signedCircleOfConfusion,
   softThreshold,
   targetExposure,
 } from "../../../src/fx/postfx/math";
@@ -72,6 +75,49 @@ describe("postfx math", () => {
     expect(focused).toBeLessThan(0.02);
     expect(far).toBeGreaterThan(focused);
     expect(near).toBeGreaterThan(focused);
+  });
+
+  it("signs circle of confusion negative near, positive far, and near zero on the focus plane", () => {
+    const focused = signedCircleOfConfusion(12, 12, 0.045, 1.8, 0.036);
+    const near = signedCircleOfConfusion(4, 12, 0.045, 1.8, 0.036);
+    const far = signedCircleOfConfusion(40, 12, 0.045, 1.8, 0.036);
+    expect(Math.abs(focused)).toBeLessThan(1e-6);
+    expect(near).toBeLessThan(0);
+    expect(far).toBeGreaterThan(0);
+    expect(Math.abs(near)).toBeGreaterThan(Math.abs(focused));
+    expect(far).toBeGreaterThan(focused);
+  });
+
+  it("increases blur radius with distance from the focus plane", () => {
+    const focused = cocBlurPixels(8.6, 8.6, 0.07, 1.5, 0.036, 1080, 26);
+    const mid = cocBlurPixels(18, 8.6, 0.07, 1.5, 0.036, 1080, 26);
+    const far = cocBlurPixels(48, 8.6, 0.07, 1.5, 0.036, 1080, 26);
+    const nearer = cocBlurPixels(3.2, 8.6, 0.07, 1.5, 0.036, 1080, 26);
+    expect(focused).toBeLessThan(0.05);
+    expect(mid).toBeGreaterThan(focused);
+    expect(far).toBeGreaterThan(mid);
+    expect(nearer).toBeGreaterThan(focused);
+    expect(cocBlurPixels(Number.NaN, 8.6, 0.07, 0.7, 0.036, 1080, 26)).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(cocBlurPixels(40, 8.6, 0.07, 0.7, 0.036, 1080, 26))).toBe(true);
+  });
+
+  it("keeps driving DoF sharper than cinematic DoF", () => {
+    const drive = dofTune("high", true, false);
+    const cinema = dofTune("high", false, true);
+    const driveCinema = dofTune("high", true, true);
+    expect(drive.fStop).toBeGreaterThan(cinema.fStop);
+    expect(drive.focal).toBeLessThan(cinema.focal);
+    expect(driveCinema.fStop).toBeLessThan(drive.fStop);
+    expect(cinema.fStop).toBeLessThan(3);
+    const driveBlur = cocBlurPixels(40, 8.6, drive.focal, drive.fStop, 0.036, 1080, 26);
+    const cinemaBlur = cocBlurPixels(40, 8.6, cinema.focal, cinema.fStop, 0.036, 1080, 26);
+    expect(driveBlur).toBeLessThan(1.2);
+    expect(cinemaBlur).toBeGreaterThan(driveBlur * 4);
+    expect(cinemaBlur).toBeGreaterThan(4);
+    const skyline = dofTune("high", false, true, 220);
+    const skylineBlur = cocBlurPixels(260, 220, skyline.focal, skyline.fStop, 0.036, 1080, 26);
+    expect(skyline.fStop).toBeGreaterThan(8);
+    expect(skylineBlur).toBeLessThan(1.5);
   });
 
   it("drops height fog with altitude and retunes bloom by time of day", () => {
