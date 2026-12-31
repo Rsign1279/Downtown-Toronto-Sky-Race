@@ -5,6 +5,10 @@ import { CITY } from "../../../src/world/cityData";
 import { createTorontoWorld } from "../../../src/world/cityWorld";
 import { buildFixture, triangleCount, type Lod } from "../../../src/fx/streetlamps/fixtures";
 import { createModule, PRESETS, STORAGE_KEY, type FxContext, type FxState, type Quality } from "../../../src/fx/streetlamps";
+import { planDressing } from "../../../src/fx/dressing/place";
+import { applyShadowFlags } from "../../../src/fx/lighting/scan";
+import { applyMaterials } from "../../../src/fx/materials/apply";
+import { EmitterBoost } from "../../../src/fx/postfx/emitters";
 import { CIRCUIT_CLEARANCE, CURB_CLEARANCE, LAMP_HEAD, LAMP_TYPES, computeLampPlan, lampPlan, type LampSpot } from "../../../src/fx/streetlamps/placement";
 
 const plan = computeLampPlan();
@@ -49,6 +53,22 @@ describe("street lamp placement", () => {
     const solid = CITY.buildings.filter((b) => b.kind !== "bridge" && b.kind !== "roof");
     expect(plan.filter((s) => solid.some((b) => insideRing(s.x, s.z, b.pts))).map(describeSpot)).toEqual([]);
     expect(plan.filter((s) => CITY.circuits.some((c) => toLine(s.x, s.z, c.line) < CIRCUIT_CLEARANCE - 0.01)).map(describeSpot)).toEqual([]);
+  });
+
+  it("never stands a pole inside the concrete blocks the dressing stream lines each circuit with", () => {
+    for (const circuit of CITY.circuits) {
+      const { barriers } = planDressing("high", circuit.id);
+      expect(barriers.length).toBeGreaterThan(100);
+      const hit = plan.filter((s) =>
+        barriers.some((b) => {
+          const dx = s.x - b.x;
+          const dz = s.z - b.z;
+          // A block is 2 m long and 0.6 m deep, turned by its yaw.
+          return Math.abs(dx * Math.sin(b.yaw) + dz * Math.cos(b.yaw)) < 1.1 && Math.abs(dx * Math.cos(b.yaw) - dz * Math.sin(b.yaw)) < 0.42;
+        }),
+      );
+      expect(hit.map(describeSpot), circuit.id).toEqual([]);
+    }
   });
 
   it("points each arm over the asphalt of its own street", () => {
@@ -338,5 +358,242 @@ describe("street lamp module", () => {
     expect(fx.stats().total).toBe(0);
     expect(r.scene.getObjectByName("fx-streetlamps")).toBeUndefined();
     fx.dispose();
+  });
+});
+
+/** Stands in for the dressing stream: it owns two light layers and the base lamps, and writes `visible` on all of them. */
+function dressingRig(r: ReturnType<typeof rig>) {
+  const root = new THREE.Group();
+  root.name = "fx-dressing";
+  r.scene.add(root);
+  let instancing = true;
+  const make = (name: string) => {
+    const group = new THREE.Group();
+    group.name = name;
+    group.add(new THREE.Mesh());
+    root.add(group);
+    return group;
+  };
+  const layers = ["dressing-streetlights", "dressing-lamps"].map(make);
+  const apply = () => {
+    r.lamps.visible = !instancing;
+    r.poles.visible = !instancing;
+    for (const layer of layers) layer.visible = instancing;
+  };
+  apply();
+  return {
+    root,
+    layers,
+    toggle: (on: boolean) => ((instancing = on), apply()),
+    /** Scanned props arriving: the old group leaves and a new visible one takes its place. */
+    replace: () => {
+      root.remove(layers[0]!);
+      layers[0] = make("dressing-streetlights");
+      apply();
+    },
+  };
+}
+
+/** Which sets of street lights any camera would draw. */
+function drawnSets(r: ReturnType<typeof rig>): string[] {
+  const names = ["street-lamps", "streetlight-poles", "dressing-streetlights", "dressing-lamps", "fx-streetlamps"];
+  const seen: string[] = [];
+  r.scene.traverseVisible((node) => void (names.includes(node.name) && seen.push(node.name)));
+  return seen.sort();
+}
+
+describe("street lamps next to the other streams", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const OURS = ["fx-streetlamps"];
+  const DRESSING = ["dressing-lamps", "dressing-streetlights"];
+  const BASE = ["street-lamps", "streetlight-poles"];
+
+  it("draws exactly one set of lamps for every order of the two toggles", () => {
+    const r = rig();
+    const dressing = dressingRig(r);
+    const fx = createModule(r.ctx);
+    let ours = true;
+    let theirs = true;
+    // Each step flips one toggle; the walk visits every combination from every side.
+    for (const step of "dfdffddfdfdd") {
+      if (step === "f") fx.setEnabled("fixtures", (ours = !ours));
+      else dressing.toggle((theirs = !theirs));
+      const want = ours ? OURS : theirs ? DRESSING : BASE;
+      expect(drawnSets(r), "before the next update").toEqual(want);
+      fx.update(0.016, NIGHT);
+      expect(drawnSets(r), "after it").toEqual(want);
+    }
+    fx.dispose();
+    expect(drawnSets(r)).toEqual(theirs ? DRESSING : BASE);
+  });
+
+  it("hides scanned lamps in the first frame after they load, and lets go of the group they replaced", () => {
+    const r = rig();
+    const dressing = dressingRig(r);
+    const fx = createModule(r.ctx);
+    fx.update(0.016, NIGHT);
+    const old = dressing.layers[0]!;
+    dressing.replace();
+    fx.update(0.016, NIGHT);
+    expect(drawnSets(r)).toEqual(OURS);
+    expect(old.visible).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(old, "visible")!.get).toBeUndefined();
+    fx.setEnabled("fixtures", false);
+    expect(drawnSets(r)).toEqual(DRESSING);
+    fx.dispose();
+  });
+
+  it("turns off the post-processing glow balls only while its own lenses stand there", () => {
+    const r = rig();
+    const fx = createModule(r.ctx);
+    const boost = new EmitterBoost();
+    boost.attach(r.scene, null);
+    const cores = () => {
+      boost.update("night", "dry", r.camera.position);
+      let n = 0;
+      r.scene.traverseVisible((node) => void (node.name === "postfx-lamp-core" && (n += 1)));
+      return n;
+    };
+    expect(cores()).toBe(0);
+    fx.setEnabled("fixtures", false);
+    expect(cores()).toBe(18);
+    fx.setEnabled("fixtures", true);
+    expect(cores()).toBe(0);
+    fx.dispose();
+    expect(cores()).toBe(18);
+    expect(r.lamps.userData.lampCores).toBeUndefined();
+    boost.dispose();
+  });
+
+  it("boosts its lens like a street lamp, and reads the unboosted street level however long the menu idles", () => {
+    const r = rig();
+    const fx = createModule(r.ctx);
+    const boost = new EmitterBoost();
+    boost.attach(r.scene, null);
+    const lens = (r.scene.getObjectByName("fx-streetlamps-cobra-high-lens") as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    const settle = (level: number, time: "day" | "dusk" | "night", weather: "dry" | "rain" | "snow") => {
+      // The menu writes the level once, then only post-processing touches it.
+      r.lens.emissiveIntensity = level;
+      for (let i = 0; i < 6; i++) {
+        fx.update(0.016, { ...NIGHT, timeOfDay: time, weather, inMenu: true });
+        boost.update(time, weather, r.camera.position);
+      }
+      fx.update(0.016, { ...NIGHT, timeOfDay: time, weather, inMenu: true });
+      const { glow } = fx.stats();
+      boost.update(time, weather, r.camera.position);
+      return { glow, lens: lens.emissiveIntensity };
+    };
+    for (const weather of ["dry", "rain", "snow"] as const) {
+      const day = settle(0.08, "day", weather);
+      expect(day.glow, weather).toBe(0);
+      expect(day.lens, weather).toBeLessThan(0.1);
+      const dusk = settle(0.55, "dusk", weather);
+      expect(dusk.glow, weather).toBeCloseTo(0.614, 2);
+      const night = settle(1, "night", weather);
+      expect(night.glow, weather).toBe(1);
+      // Bloom starts above 1, so dusk has to clear it and night has to be brighter still.
+      expect(dusk.lens, weather).toBeGreaterThan(1.6);
+      expect(night.lens, weather).toBeGreaterThan(dusk.lens * 1.5);
+    }
+    boost.dispose();
+    fx.dispose();
+  });
+
+  it("trusts the level the atmosphere reports over a lamp material that another module reset", () => {
+    const r = rig();
+    const fx = createModule(r.ctx);
+    r.lens.emissiveIntensity = 0.08;
+    fx.update(0.016, { ...NIGHT, streetGlow: 1 });
+    expect(fx.stats().glow).toBe(1);
+    r.lens.emissiveIntensity = 1;
+    fx.update(0.016, { ...NIGHT, streetGlow: 0.08 });
+    expect(fx.stats().glow).toBe(0);
+    const copy = r.lens.clone();
+    copy.emissiveIntensity = 5;
+    r.lamps.userData.fxOriginalMaterial = r.lens;
+    r.lamps.material = copy;
+    r.lens.emissiveIntensity = 0.55;
+    fx.update(0.016, NIGHT);
+    expect(fx.stats().glow).toBeCloseTo(0.614, 2);
+    fx.dispose();
+  });
+
+  it("keeps its own paint and lens shader when the materials module goes over the scene", () => {
+    const r = rig();
+    const fx = createModule(r.ctx);
+    const root = r.scene.getObjectByName("fx-streetlamps")!;
+    const before = (root.children as THREE.Mesh[]).map((mesh) => mesh.material);
+    applyMaterials(root, "high", r.camera, { software: true, pbr: true, imperfections: true, sss: true, bevels: true });
+    expect((root.children as THREE.Mesh[]).map((mesh) => mesh.material)).toEqual(before);
+    const steel = (r.scene.getObjectByName("fx-streetlamps-cobra-high-post") as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    // A metallic pole mirrors the sky and reads navy.
+    expect(steel.metalness).toBeLessThan(0.1);
+    expect(steel.roughness).toBeGreaterThan(0.6);
+    fx.dispose();
+  });
+
+  it("casts shadows from the detailed posts alone, whatever the lighting scan decides", () => {
+    for (const quality of ["high", "medium", "low"] as const) {
+      const r = rig(quality);
+      const fx = createModule(r.ctx);
+      const root = r.scene.getObjectByName("fx-streetlamps")!;
+      applyShadowFlags(root);
+      const casting = (root.children as THREE.Mesh[]).filter((mesh) => mesh.castShadow).map((mesh) => mesh.name);
+      expect(casting, quality).toEqual(quality === "high" ? LAMP_TYPES.map((type) => `fx-streetlamps-${type}-high-post`) : []);
+      fx.dispose();
+    }
+  });
+
+  it("gives stray lights a fixture nearby and leaves distant ones alone", () => {
+    const r = rig();
+    const fx = createModule(r.ctx);
+    fx.update(0.016, NIGHT);
+    const group = new THREE.Group();
+    group.name = "local-streetlights";
+    r.scene.add(group);
+    const at = r.camera.position;
+    const lights = [0, 1, 2].map((i) => {
+      const light = new THREE.PointLight(0xffe0a8, 55, 36, 1.35);
+      light.position.set(at.x + Math.cos(i * 2.1) * 14, 5.2, at.z + Math.sin(i * 2.1) * 14);
+      group.add(light);
+      return light;
+    });
+    const far = new THREE.PointLight(0xffe0a8, 55, 36, 1.35);
+    far.position.set(at.x, 5.2, at.z - 4000);
+    group.add(far);
+    const home = lights.map((light) => light.position.toArray());
+    for (let i = 0; i < 3; i++) fx.update(0.016, NIGHT);
+    const heads = lights.map((light) => fx.nearest(1, light.position.x, light.position.z)[0]!);
+    heads.forEach((head, i) => {
+      expect(head.distance).toBeLessThan(0.01);
+      expect(lights[i]!.position.y).toBeLessThanOrEqual(head.headY);
+      expect(head.headY - lights[i]!.position.y).toBeLessThan(0.4);
+      // The atmosphere keeps its lights within 40 m of the car.
+      expect(Math.hypot(lights[i]!.position.x - at.x, lights[i]!.position.z - at.z)).toBeLessThan(36);
+    });
+    expect(new Set(heads.map((head) => `${head.x},${head.z}`)).size).toBe(3);
+    expect(far.position.toArray()).toEqual([at.x, 5.2, at.z - 4000]);
+    fx.setEnabled("fixtures", false);
+    expect(lights.map((light) => light.position.toArray())).toEqual(home);
+    expect(lights.map((light) => light.intensity)).toEqual([55, 55, 55]);
+    fx.dispose();
+  });
+
+  it("can be rebuilt over and over on one city without leaving anything behind", () => {
+    const r = rig();
+    const dressing = dressingRig(r);
+    const matrix = r.lamps.instanceMatrix;
+    const userData = { ...r.lamps.userData };
+    for (let i = 0; i < 4; i++) {
+      const fx = createModule({ ...r.ctx, quality: (["high", "low", "medium"] as const)[i % 3]! });
+      fx.update(0.016, NIGHT);
+      dressing.replace();
+      fx.update(0.016, NIGHT);
+      fx.dispose();
+      expect(drawnSets(r)).toEqual(DRESSING);
+      expect(r.lamps.instanceMatrix).toBe(matrix);
+      expect(r.lamps.userData).toEqual(userData);
+      for (const node of [r.lamps, r.poles, ...dressing.layers]) expect(Object.getOwnPropertyDescriptor(node, "visible")!.writable).toBe(true);
+    }
   });
 });

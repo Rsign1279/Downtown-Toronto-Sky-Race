@@ -80,7 +80,7 @@ export function poolMaterial(): GlowMaterial {
       void main() {
         float r2 = dot(vAt, vAt);
         float edge = max(0.0, 1.0 - r2);
-        float light = edge * edge / pow(1.0 + 2.6 * r2, 1.5);
+        float light = edge * edge / pow(1.0 + 5.0 * r2, 1.5);
         float far = 1.0 - smoothstep(uReach * 0.7, uReach, vDepth);
         gl_FragColor = vec4(vTint * light * uStrength * far * lampFog(vDepth), 0.0);
         #include <colorspace_fragment>

@@ -33,11 +33,11 @@ export const LAMP_HEAD: Record<LampType, { y: number; reach: number }> = {
 
 /** Clear distance from any asphalt edge to the middle of a pole. */
 export const CURB_CLEARANCE = 0.55;
-const SETBACKS = [0.75, 1.15, 1.6, 2.0];
+const SETBACKS = [0.75, 1.15, 1.6, 2.0, 2.5];
 const CORNER_CLEARANCE = 2.6;
 const BUILDING_CLEARANCE = 0.55;
-/** Barriers sit up to 6.15 m from the racing line; poles stay behind them. */
-export const CIRCUIT_CLEARANCE = 6.6;
+/** Barriers sit up to 6.15 m from the racing line and the dressing stream's concrete blocks reach 0.5 m further out. */
+export const CIRCUIT_CLEARANCE = 7.1;
 const DECK_HALF = 9.4;
 const WALK_STEP = 1.5;
 

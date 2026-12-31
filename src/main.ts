@@ -184,6 +184,7 @@ function updateCarsAndLamps(dt: number): void {
     speedKmh: session?.telemetry().speedKmh ?? 0,
     inReplay: screen === "replay",
     inMenu: screen === "menu" || screen === "settings",
+    streetGlow: atmosphere?.streetGlow,
   };
   carsFx?.update(dt, state);
   streetlampsFx?.update(dt, state);
