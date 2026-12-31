@@ -1,3 +1,4 @@
+import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { ChunkedLayer } from "./instancing";
 import {
@@ -78,7 +79,7 @@ function treeLayer(species: number): ChunkedLayer {
   });
 }
 
-export function createModule(ctx: DressingContext): DressingModule {
+export function createModule(ctx: DressingContext, initialCircuit: string | null = null): DressingModule {
   const root = new THREE.Group();
   root.name = "fx-dressing";
   ctx.scene.add(root);
@@ -95,9 +96,9 @@ export function createModule(ctx: DressingContext): DressingModule {
   root.add(ground);
 
   let quality: Quality = ctx.quality;
-  let circuitId: string | null = null;
+  let circuitId = initialCircuit;
   let toggles: DressingToggles = loadToggles();
-  let plan = planDressing(quality, circuitId);
+  let plan: DressingPlan;
   let time = 0;
   let trains: TrainAgent[] = [];
   let trainMesh: THREE.InstancedMesh | null = null;
@@ -293,6 +294,9 @@ export function createModule(ctx: DressingContext): DressingModule {
     trainMesh = railBuild.mesh;
     bridges = buildRailBridges();
     const waterBuild = buildWaterfront(quality);
+    // The shared lake already covers the slips and marinas.
+    const marina = waterBuild.group.getObjectByName("waterfront-marinas");
+    if (marina && ctx.city?.getObjectByName("lake-ontario")) marina.visible = false;
     water = waterBuild.group;
     boats = waterBuild.boats;
     boatMesh = waterBuild.mesh;
@@ -312,6 +316,11 @@ export function createModule(ctx: DressingContext): DressingModule {
   function applyVisibility(): void {
     const instancing = toggles.enabled.instancing;
     const vegetation = toggles.enabled.vegetation;
+    // Keep the city lamp positions for lighting, but draw only one set of posts.
+    for (const name of ["street-lamps", "streetlight-poles"]) {
+      const standIn = ctx.city?.getObjectByName(name);
+      if (standIn) standIn.visible = !instancing;
+    }
     for (const [name, layer] of Object.entries(layers)) {
       layer.setQuality(quality);
       layer.setEnabled(name.startsWith("tree") ? vegetation : instancing);
@@ -455,7 +464,7 @@ export function createModule(ctx: DressingContext): DressingModule {
     },
     update(dt, state: DressingState) {
       time += dt;
-      for (const layer of Object.values(layers)) layer.update(ctx.camera);
+      for (const layer of Object.values(layers)) layer.update(ctx.camera, softwareRenderer(ctx.renderer) ? 200 : Infinity);
       if (toggles.enabled.rail) updateTrains(trains, trainMesh, dt);
       if (toggles.enabled.waterfront) updateBoats(boats, boatMesh ?? sailMesh, time);
       if (toggles.enabled.traffic) updateTraffic(traffic, trafficMesh, dt, ctx.camera);

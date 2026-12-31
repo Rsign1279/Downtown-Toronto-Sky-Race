@@ -163,4 +163,22 @@ describe("postfx autofocus", () => {
     const focus = estimateFocusDistance(scene, camera, { cameraMode: "overhead", inMenu: false, inReplay: true });
     expect(focus).toBeGreaterThan(300);
   });
+
+  it("ignores instanced traffic and hidden ghosts when picking a car to focus", () => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 4200);
+    camera.position.set(0, 2.8, 20);
+    const traffic = new THREE.InstancedMesh(new THREE.BoxGeometry(2, 1, 4), new THREE.MeshStandardMaterial(), 1);
+    traffic.userData.kind = "car";
+    traffic.setMatrixAt(0, new THREE.Matrix4().makeTranslation(400, 0, 400));
+    scene.add(traffic);
+    addCarLike(scene, new THREE.Vector3(0, 0.4, 10), true).visible = false;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(200, 80, 1), new THREE.MeshStandardMaterial());
+    wall.position.set(0, 0, -60);
+    scene.add(wall);
+    scene.updateMatrixWorld(true);
+    const focus = estimateFocusDistance(scene, camera, { cameraMode: "chase", inMenu: false, inReplay: true });
+    expect(focus).toBeGreaterThan(70);
+    expect(focus).toBeLessThan(90);
+  });
 });

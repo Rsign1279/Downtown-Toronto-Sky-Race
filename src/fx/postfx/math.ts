@@ -67,6 +67,13 @@ export function targetExposure(avgLuma: number, key = 0.18): number {
   return clamp(key / luma, 0.62, 1.55);
 }
 
+/** Limits for eye adaptation. Night may not be lifted until it reads like day. */
+export function exposureTune(time: TimeOfDay): { key: number; min: number; max: number } {
+  if (time === "night") return { key: 0.16, min: 0.6, max: 1 };
+  if (time === "dusk") return { key: 0.17, min: 0.7, max: 1.35 };
+  return { key: 0.18, min: 0.7, max: 1.72 };
+}
+
 export const DOF_FILM_SIZE = 0.036;
 
 export function finiteOr(value: number, fallback: number): number {

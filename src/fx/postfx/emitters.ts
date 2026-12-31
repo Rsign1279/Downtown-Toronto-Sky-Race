@@ -18,6 +18,7 @@ export class EmitterBoost {
   private signOriginal: THREE.Material | THREE.Material[] | null = null;
   private signMesh: THREE.Mesh | null = null;
   private lampCores: THREE.Mesh[] = [];
+  private lampGeometry: THREE.SphereGeometry | null = null;
   private lampMaterial: THREE.MeshBasicMaterial | null = null;
   private cameraPosition = new THREE.Vector3();
 
@@ -131,7 +132,6 @@ export class EmitterBoost {
       this.lampMaterial = new THREE.MeshBasicMaterial({
         color: new THREE.Color(4.8, 3.6, 1.8),
         toneMapped: false,
-        depthWrite: false,
       });
     }
     const glow = time === "night" ? (weather === "rain" ? 6.2 : 4.8) : time === "dusk" ? 3.2 : weather === "dry" ? 0.4 : 1.4;
@@ -148,8 +148,9 @@ export class EmitterBoost {
     ranked.sort((a, b) => a.d - b.d);
     const take = ranked.slice(0, 18);
     while (this.lampCores.length < take.length) {
-      const core = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), this.lampMaterial);
+      const core = new THREE.Mesh((this.lampGeometry ??= new THREE.SphereGeometry(0.22, 8, 8)), this.lampMaterial);
       core.name = "postfx-lamp-core";
+      core.userData.kind = "emitter";
       this.extras.add(core);
       this.lampCores.push(core);
     }
@@ -176,7 +177,6 @@ export class EmitterBoost {
     const mat = new THREE.MeshBasicMaterial({
       color: new THREE.Color(5.2, 4.4, 3.1),
       toneMapped: false,
-      depthWrite: false,
     });
     const bands = [168, 338, 352, 430, 520];
     for (const y of bands) {
@@ -184,11 +184,13 @@ export class EmitterBoost {
       ring.rotation.x = Math.PI / 2;
       ring.position.set(x, y, z);
       ring.name = "cn-tower-glow";
+      ring.userData.kind = "emitter";
       this.extras.add(ring);
     }
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 10), mat);
     beacon.position.set(x, 534, z);
     beacon.name = "cn-tower-glow";
+    beacon.userData.kind = "emitter";
     this.extras.add(beacon);
   }
 
@@ -209,6 +211,8 @@ export class EmitterBoost {
     this.lampCores = [];
     this.lampMaterial?.dispose();
     this.lampMaterial = null;
+    this.lampGeometry?.dispose();
+    this.lampGeometry = null;
     if (this.scene && this.attached) this.scene.remove(this.extras);
     const disposed = new Set<THREE.Material>();
     this.extras.traverse((object) => {

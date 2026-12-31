@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { softwareWebgl } from "./software";
 import type { World } from "../sim/world";
 import { buildCityGroup } from "./cityScene";
 import { qualityBudget } from "./quality";
@@ -93,26 +94,12 @@ export function applyGraphicsQuality(view: SceneView, quality: GraphicsQuality, 
   }
 }
 
-function antialiasOf(renderer: THREE.WebGLRenderer): boolean | undefined {
-  return renderer.getContext().getContextAttributes()?.antialias;
-}
-
 export function createScene(world: World, quality: GraphicsQuality = "high", existing?: THREE.WebGLRenderer): SceneView {
   const canvas = document.querySelector<HTMLCanvasElement>("#view");
   if (!canvas) throw new Error("Missing canvas");
-  const wantAntialias = qualityBudget(quality).antialias;
-  let renderer = existing;
-  if (renderer && antialiasOf(renderer) !== wantAntialias) {
-    renderer.dispose();
-    renderer.forceContextLoss();
-    renderer = undefined;
-    const next = document.createElement("canvas");
-    next.id = "view";
-    canvas.replaceWith(next);
-  }
-  const target = document.querySelector<HTMLCanvasElement>("#view");
-  if (!target) throw new Error("Missing canvas");
-  if (!renderer) renderer = new THREE.WebGLRenderer({ canvas: target, antialias: wantAntialias });
+  // Postfx owns MSAA on the HDR target. The final canvas only receives a fullscreen pass.
+  // CPU rasterizers skip animation frames between draws, so their canvas has to hold its picture.
+  const renderer = existing ?? new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: softwareWebgl() });
   renderer.setPixelRatio(pixelRatioFor(quality));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = quality === "high" || world.kind !== "toronto";

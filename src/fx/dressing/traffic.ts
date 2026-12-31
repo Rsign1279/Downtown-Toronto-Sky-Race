@@ -260,7 +260,11 @@ function makeInstanced(
       color.setHSL(agent.tint, 0.1, 0.9 + agent.tint * 0.08);
       mesh.setColorAt(index, color);
     });
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (mesh.instanceColor) {
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor.needsUpdate = true;
+      mesh.userData.agentColors = (mesh.instanceColor.array as Float32Array).slice();
+    }
   }
   return mesh;
 }
@@ -373,9 +377,18 @@ export function updateTraffic(
 ): void {
   if (!mesh) return;
   const dummy = new THREE.Object3D();
-  const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   const meshes = trafficMeshes(mesh);
   const cam = camera?.position;
+  // Each level of detail holds only the cars it draws, packed from the front.
+  const packed = new Map<THREE.InstancedMesh, number>();
+  const place = (item: THREE.InstancedMesh, agentIndex: number, matrix: THREE.Matrix4): void => {
+    const slot = packed.get(item) ?? 0;
+    packed.set(item, slot + 1);
+    item.setMatrixAt(slot, matrix);
+    const colors = item.userData.agentColors as Float32Array | undefined;
+    if (!colors || !item.instanceColor) return;
+    item.instanceColor.setXYZ(slot, colors[agentIndex * 3]!, colors[agentIndex * 3 + 1]!, colors[agentIndex * 3 + 2]!);
+  };
   agents.forEach((agent, index) => {
     agent.distance = (agent.distance + agent.speed * dt) % Math.max(8, agent.length);
     const sample = samplePolyline(agent.pts, agent.distance);
@@ -389,10 +402,16 @@ export function updateTraffic(
     for (const item of meshes) {
       if (!item.visible && item.name === "ambient-traffic") continue;
       const lod = item.userData.lod as string | undefined;
-      if (lod === "lod1") item.setMatrixAt(index, near ? dummy.matrix : hidden);
-      else if (lod === "lod2") item.setMatrixAt(index, near ? hidden : dummy.matrix);
-      else item.setMatrixAt(index, dummy.matrix);
+      if (!lod) item.setMatrixAt(index, dummy.matrix);
+      else if ((lod === "lod1") === near) place(item, index, dummy.matrix);
     }
   });
-  for (const item of meshes) item.instanceMatrix.needsUpdate = true;
+  for (const item of meshes) {
+    item.instanceMatrix.needsUpdate = true;
+    // The cars move, so the bounds used for culling have to follow them.
+    item.boundingSphere = null;
+    if (!item.userData.lod) continue;
+    item.count = packed.get(item) ?? 0;
+    if (item.instanceColor) item.instanceColor.needsUpdate = true;
+  }
 }

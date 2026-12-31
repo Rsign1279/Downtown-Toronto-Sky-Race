@@ -1,9 +1,10 @@
+import { renderScale, softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { BloomPass } from "./bloom";
 import { DofPass } from "./dof";
 import { EmitterBoost } from "./emitters";
 import { estimateFocus } from "./focus";
-import { drawingSize, makeColorTarget, makeHdrTarget, resizeTarget } from "./gpu";
+import { drawingSize, FullscreenPass, makeColorTarget, makeHdrTarget, makeShader, resizeTarget } from "./gpu";
 import { GradePass } from "./grading";
 import { finiteOr } from "./math";
 import { VolumePass } from "./volumetrics";
@@ -17,6 +18,14 @@ import {
   type PostfxToggles,
   type Quality,
 } from "./types";
+
+const STRETCH_FRAG = /* glsl */ `
+uniform sampler2D tColor;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = texture2D(tColor, vUv);
+}
+`;
 
 export class PostfxPipeline {
   readonly bloom: BloomPass;
@@ -45,6 +54,9 @@ export class PostfxPipeline {
   private lastCameraMode = "chase";
   private lastCinematic = true;
   private readonly lastCameraPosition = new THREE.Vector3();
+  private frameDt = 1 / 60;
+  private graded: THREE.WebGLRenderTarget | null = null;
+  private stretch: { pass: FullscreenPass; material: THREE.ShaderMaterial } | null = null;
   private cameraPrimed = false;
   private disposed = false;
   private previousToneMapping: THREE.ToneMapping;
@@ -74,7 +86,6 @@ export class PostfxPipeline {
     this.volume.resize(this.width, this.height);
     this.emitters.attach(ctx.scene, ctx.city);
     this.applyToggles();
-    this.warmup();
   }
 
   rebind(ctx: FxContext): void {
@@ -83,7 +94,6 @@ export class PostfxPipeline {
     ctx.renderer.toneMapping = THREE.NoToneMapping;
     this.emitters.attach(ctx.scene, ctx.city);
     this.resizeFromRenderer();
-    this.warmup();
   }
 
   setToggles(toggles: PostfxToggles): void {
@@ -112,6 +122,7 @@ export class PostfxPipeline {
 
   update(dt: number, state: FxState): void {
     this.lastState = state;
+    this.frameDt = finiteOr(dt, 0);
     this.emitters.update(state.timeOfDay, state.weather, this.ctx.camera.position);
     this.bloom.setConditions(state.timeOfDay, state.weather);
     this.grade.setConditions(state.timeOfDay, state.weather);
@@ -136,7 +147,7 @@ export class PostfxPipeline {
   }
 
   resize(width: number, height: number): void {
-    const pixelRatio = this.ctx.renderer.getPixelRatio();
+    const pixelRatio = this.ctx.renderer.getPixelRatio() * renderScale(this.ctx.renderer);
     this.width = Math.max(1, Math.floor(width * pixelRatio));
     this.height = Math.max(1, Math.floor(height * pixelRatio));
     this.hdr.setSize(this.width, this.height);
@@ -148,12 +159,6 @@ export class PostfxPipeline {
     this.volume.resize(this.width, this.height);
   }
 
-  private warmup(): void {
-    if (this.disposed) return;
-    const { renderer, scene, camera } = this.ctx;
-    renderer.compile(scene, camera);
-    this.render();
-  }
 
   render(): void {
     if (this.disposed) return;
@@ -171,7 +176,7 @@ export class PostfxPipeline {
     let input: THREE.Texture = this.hdr.texture;
     const depth = this.hdr.depthTexture;
     if (!depth) {
-      this.grade.apply(renderer, input, null, 1 / 60);
+      this.present(input);
       renderer.setRenderTarget(previousTarget);
       this.lastFrameMs = performance.now() - t0;
       return;
@@ -183,9 +188,25 @@ export class PostfxPipeline {
     input = this.pong.texture;
     this.bloom.apply(renderer, input, this.ping);
     input = this.ping.texture;
-    this.grade.apply(renderer, input, null, 1 / 60);
+    this.present(input);
     renderer.setRenderTarget(previousTarget);
     this.lastFrameMs = performance.now() - t0;
+  }
+
+  // Grading every window pixel buys nothing when the picture was drawn smaller, so it is graded
+  // at its own size and then stretched.
+  private present(input: THREE.Texture): void {
+    const { renderer } = this.ctx;
+    if (renderScale(renderer) >= 1) {
+      this.grade.apply(renderer, input, null, this.frameDt);
+      return;
+    }
+    this.graded ??= makeColorTarget(this.width, this.height, THREE.UnsignedByteType);
+    this.stretch ??= { pass: new FullscreenPass(), material: makeShader(STRETCH_FRAG, { tColor: { value: null } }) };
+    resizeTarget(this.graded, this.width, this.height);
+    this.grade.apply(renderer, input, this.graded, this.frameDt);
+    this.stretch.material.uniforms.tColor!.value = this.graded.texture;
+    this.stretch.pass.draw(renderer, this.stretch.material, null);
   }
 
   stats(): PostfxStats {
@@ -216,8 +237,12 @@ export class PostfxPipeline {
     this.emitters.dispose();
     this.bloom.dispose();
     this.grade.dispose();
+    this.graded?.dispose();
+    this.stretch?.pass.dispose();
+    this.stretch?.material.dispose();
     this.dof.dispose();
     this.volume.dispose();
+    delete this.ctx.scene.userData.haze;
     this.hdr.dispose();
     this.ping.dispose();
     this.pong.dispose();
@@ -235,6 +260,7 @@ export class PostfxPipeline {
   }
 
   private sampleCount(): number {
+    if (softwareRenderer(this.ctx.renderer)) return 0;
     const want = qualityBudget(this.quality).samples;
     const max = this.ctx.renderer.capabilities.maxSamples ?? 0;
     const canvasAA = this.ctx.renderer.getContext().getContextAttributes()?.antialias === true;

@@ -1,3 +1,4 @@
+import { renderScale } from "../../render/software";
 import * as THREE from "three";
 
 export const FULLSCREEN_VERT = /* glsl */ `
@@ -101,7 +102,7 @@ export function makeShader(fragment: string, uniforms: Record<string, THREE.IUni
 
 export function drawingSize(renderer: THREE.WebGLRenderer): { width: number; height: number } {
   const size = new THREE.Vector2();
-  renderer.getDrawingBufferSize(size);
+  renderer.getDrawingBufferSize(size).multiplyScalar(renderScale(renderer)).floor();
   return { width: Math.max(1, size.x), height: Math.max(1, size.y) };
 }
 
