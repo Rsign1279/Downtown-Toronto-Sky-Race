@@ -692,6 +692,34 @@ function paintImpostor(geometry: THREE.BufferGeometry): void {
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 }
 
+export const TREE_MIN_HEIGHT_M = 8;
+export const TREE_MAX_HEIGHT_M = 14;
+
+const treeHeightCache = new Map<string, number>();
+
+export function treeMeshHeight(species: number, detail: Detail): number {
+  const key = `${speciesIndex(species)}:${detail}`;
+  const cached = treeHeightCache.get(key);
+  if (cached !== undefined) return cached;
+  const geometry = broadleafTreeGeometry(species, detail);
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox;
+  const height = box ? box.max.y - box.min.y : TREE_MIN_HEIGHT_M;
+  treeHeightCache.set(key, height);
+  return height;
+}
+
+export function treeScaleLimits(species: number): { min: number; max: number } {
+  const high = treeMeshHeight(species, "high");
+  const low = treeMeshHeight(species, "low");
+  const tall = Math.max(high, low);
+  const short = Math.min(high, low);
+  return {
+    min: TREE_MIN_HEIGHT_M / Math.max(0.001, short),
+    max: TREE_MAX_HEIGHT_M / Math.max(0.001, tall),
+  };
+}
+
 export function broadleafTreeGeometry(species: number, detail: Detail): THREE.BufferGeometry {
   const index = speciesIndex(species);
   const spec = SPECIES[index];
