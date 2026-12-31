@@ -129,15 +129,16 @@ float skyFarKeep(float floorCoord, float bayCoord) {
   return (1.0 - smoothstep(0.95, 2.2, fw * 0.5)) * range;
 }
 vec3 skyGlassColor(float tint, vec3 vertexTint) {
-  vec3 blue = vec3(0.045, 0.12, 0.22);
-  vec3 teal = vec3(0.035, 0.14, 0.16);
-  vec3 dark = vec3(0.028, 0.036, 0.048);
+  vec3 blue = vec3(0.07, 0.28, 0.52);
+  vec3 teal = vec3(0.05, 0.34, 0.36);
+  vec3 dark = vec3(0.04, 0.07, 0.11);
   if (tint > 1.5) return dark;
   if (tint > 0.5) return teal;
   if (tint > -0.5) return blue;
   float pick = skyHash(vec2(vertexTint.r * 17.0 + vertexTint.b * 9.0, vertexTint.g * 23.0));
   if (uMapped > 0.5) pick = skyHash(floor(vSkyWorld.xz * 0.045));
   if (vertexTint.g > vertexTint.b * 1.02 && pick > 0.35) return teal;
+  if (pick > 0.86) return vec3(0.46, 0.30, 0.10);
   if (pick > 0.68) return teal;
   if (pick < 0.30) return dark;
   return blue;
@@ -189,7 +190,10 @@ const FACADE_SURFACE = `
     frame = max(mullion, spandrel) * wall;
     float paneVar = mix(0.5, skyHash(vec2(floor(bayCoord), floor(floorCoord))), max(fine, mid * 0.6));
     float opaque = step(0.86, skyHash(vec2(floor(bayCoord) + 2.4, floor(floorCoord) + 0.7))) * max(fine, mid * 0.45);
-    vec3 paneGlass = glass * (0.88 + 0.16 * paneVar);
+    float warm = skyHash(floor(vSkyWorld.xz / 72.0));
+    if (warm > 0.88) glass = vec3(0.48, 0.32, 0.11);
+    else if (warm < 0.12) glass = mix(glass, vec3(0.62, 0.66, 0.68), 0.35);
+    vec3 paneGlass = glass * (0.92 + 0.14 * paneVar);
     vec3 mullionCol = mix(vec3(0.16, 0.17, 0.18), glass * 0.42, 0.18);
     vec3 spandrelCol = mix(vec3(0.22, 0.24, 0.26), glass * 0.7, 0.25);
     vec3 avgGlass = mix(paneGlass, mullionCol, 0.18);
@@ -291,7 +295,7 @@ const FACADE_SURFACE = `
   albedo = mix(albedo, membrane, roofFace);
   albedo = mix(albedo, soffit, under);
 
-  if (uPhoto > 0.5) albedo = mix(albedo, diffuseColor.rgb, 0.18);
+  if (uPhoto > 0.5 && uKind > 0.5) albedo = mix(albedo, diffuseColor.rgb, 0.28);
   diffuseColor.rgb = albedo;
 }
 `;
@@ -553,7 +557,7 @@ export function createFacadeMaterial(
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 1.0 - uMapped;\n${FACADE_NIGHT}`);
     material.userData.shader = shader;
   };
-  material.customProgramCacheKey = () => `skyline-facade-v11-${kind}-${quality}-${glassTint}-${maps ? "map" : "proc"}`;
+  material.customProgramCacheKey = () => `skyline-facade-v12-${kind}-${quality}-${glassTint}-${maps ? "map" : "proc"}`;
   return material;
 }
 

@@ -44,7 +44,7 @@ function extendView(ctx: SkylineContext, quality: SkylineQuality): void {
   const fog = ctx.scene.fog;
   if (fog && "far" in fog) {
     const fogFar = quality === "low" ? 4200 : quality === "medium" ? 6800 : 8600;
-    const fogNear = quality === "low" ? 900 : quality === "medium" ? 1400 : 1800;
+    const fogNear = quality === "low" ? 1400 : quality === "medium" ? 2000 : 2400;
     if (fog.far < fogFar) fog.far = fogFar;
     if (fog.near < fogNear) fog.near = fogNear;
   }

@@ -148,7 +148,7 @@ export function buildUrbanGround(): THREE.Group {
 
   const harbour = new THREE.Mesh(
     new THREE.PlaneGeometry(11000, 5200),
-    new THREE.MeshStandardMaterial({ color: 0x1c7eaa, roughness: 0.28, metalness: 0.12, envMapIntensity: 0.7 }),
+    new THREE.MeshStandardMaterial({ color: 0x0d5eaa, roughness: 0.14, metalness: 0.32, envMapIntensity: 0.9 }),
   );
   harbour.rotation.x = -Math.PI / 2;
   harbour.position.set(-40, 0.03, -3180);
