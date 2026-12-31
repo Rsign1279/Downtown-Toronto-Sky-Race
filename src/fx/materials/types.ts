@@ -57,7 +57,7 @@ export interface PbrRange {
 }
 
 export interface FxState {
-  timeOfDay: "day" | "dusk" | "night";
+  timeOfDay: "morning" | "day" | "dusk" | "night";
   weather: "dry" | "rain" | "snow";
   wetness: number;
   cameraMode: string;

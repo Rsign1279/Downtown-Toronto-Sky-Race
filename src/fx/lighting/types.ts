@@ -1,7 +1,7 @@
 import type * as THREE from "three";
 
 export type LightingQuality = "low" | "medium" | "high";
-export type LightingTimeOfDay = "day" | "dusk" | "night";
+export type LightingTimeOfDay = "morning" | "day" | "dusk" | "night";
 export type LightingWeather = "dry" | "rain" | "snow";
 
 export interface LightingContext {

@@ -1,5 +1,5 @@
 export type Weather = "dry" | "rain" | "snow";
-export type TimeOfDay = "day" | "dusk" | "night";
+export type TimeOfDay = "morning" | "day" | "dusk" | "night";
 
 export interface SimFeatures {
   weather: boolean;
@@ -141,6 +141,11 @@ export function impactDamage(closingSpeed: number): number {
   return clamp01((closingSpeed - 5.5) / 28);
 }
 
+/** Morning and day are bright enough to drive without headlights unless the weather closes in. */
+export function headlightsNeeded(time: TimeOfDay, weather: Weather): boolean {
+  return time === "dusk" || time === "night" || weather !== "dry";
+}
+
 export interface LightingState {
   sky: number;
   fog: number;
@@ -181,6 +186,19 @@ export function lightingFor(time: TimeOfDay, weather: Weather): LightingState {
       headlight: 0.7,
     };
   }
+  if (time === "morning") {
+    return {
+      sky: weather === "snow" ? 0xd9dde2 : weather === "rain" ? 0x93a4b0 : 0xa9cce6,
+      fog: weather === "snow" ? 0xd9dde2 : weather === "rain" ? 0x93a4b0 : 0xc6d8e4,
+      sunColor: weather === "rain" ? 0xe9e6de : 0xffe2b8,
+      sunIntensity: 1.3 * overcast,
+      hemiIntensity: weather === "dry" ? 0.95 : 0.78,
+      sunHeight: 78,
+      windowGlow: 0.06,
+      streetGlow: 0.08,
+      headlight: weather === "dry" ? 0.15 : 0.45,
+    };
+  }
   return {
     sky: weather === "snow" ? 0xd5dde6 : weather === "rain" ? 0x8aa0b0 : 0x9ec4de,
     fog: weather === "snow" ? 0xd5dde6 : weather === "rain" ? 0x8aa0b0 : 0x9ec4de,
@@ -199,5 +217,5 @@ export function isWeather(value: unknown): value is Weather {
 }
 
 export function isTimeOfDay(value: unknown): value is TimeOfDay {
-  return value === "day" || value === "dusk" || value === "night";
+  return value === "morning" || value === "day" || value === "dusk" || value === "night";
 }

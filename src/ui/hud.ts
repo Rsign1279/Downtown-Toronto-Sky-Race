@@ -63,7 +63,7 @@ export function renderMenu(root: HTMLElement, selection: MenuSelection, settings
         ${["dry", "rain", "snow"].map((level) => `<option value="${level}" ${settings.weather === level ? "selected" : ""}>${level}</option>`).join("")}
       </select></label>
       <label>Time of day <select data-setting="timeOfDay">
-        ${["day", "dusk", "night"].map((level) => `<option value="${level}" ${settings.timeOfDay === level ? "selected" : ""}>${level}</option>`).join("")}
+        ${["morning", "day", "dusk", "night"].map((level) => `<option value="${level}" ${settings.timeOfDay === level ? "selected" : ""}>${level}</option>`).join("")}
       </select></label>
       <div class="menu-actions">
         <button class="primary" data-action="start">Start</button>
@@ -108,7 +108,7 @@ export function renderSettings(root: HTMLElement, settings: GameSettings): void 
       </label>
       <label>Time of day
         <select data-setting="timeOfDay">
-          ${["day", "dusk", "night"].map((level) => `<option value="${level}" ${settings.timeOfDay === level ? "selected" : ""}>${level}</option>`).join("")}
+          ${["morning", "day", "dusk", "night"].map((level) => `<option value="${level}" ${settings.timeOfDay === level ? "selected" : ""}>${level}</option>`).join("")}
         </select>
       </label>
       <label><input type="checkbox" data-setting="weatherEffects" ${settings.weatherEffects ? "checked" : ""}/> Weather effects</label>

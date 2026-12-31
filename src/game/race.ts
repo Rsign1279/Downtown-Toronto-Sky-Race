@@ -11,6 +11,7 @@ import {
   aiSpeedScale,
   defaultTrack,
   draftStrength,
+  headlightsNeeded,
   stepTrack,
   type SimFeatures,
   type TimeOfDay,
@@ -208,7 +209,7 @@ export class RaceSession {
     for (const racer of this.racers) {
       racer.vehicle.setFeatures(this.features);
       racer.vehicle.setTrack(this.track);
-      racer.vehicle.headlightsOn = timeOfDay !== "day" || weather !== "dry";
+      racer.vehicle.headlightsOn = headlightsNeeded(timeOfDay, weather);
     }
   }
 
@@ -260,7 +261,7 @@ export class RaceSession {
       vehicle.setAssists(assists);
       vehicle.setFeatures(this.features);
       vehicle.setTrack(this.track);
-      vehicle.headlightsOn = this.timeOfDay !== "day" || this.weather !== "dry";
+      vehicle.headlightsOn = headlightsNeeded(this.timeOfDay, this.weather);
       racers.push({
         id: isPlayer ? "player" : `ai-${i}`,
         name: isPlayer ? "You" : AI_NAMES[i - 1] ?? `Rival ${i}`,
@@ -400,7 +401,7 @@ export class RaceSession {
     if (this.features.weather) this.track = stepTrack(this.track, dt);
     for (const racer of this.racers) {
       racer.vehicle.setTrack(this.track);
-      racer.vehicle.headlightsOn = this.timeOfDay !== "day" || this.weather !== "dry";
+      racer.vehicle.headlightsOn = headlightsNeeded(this.timeOfDay, this.weather);
     }
     this.applyDraft();
 

@@ -1,7 +1,7 @@
 import type * as THREE from "three";
 
 export type Quality = "low" | "medium" | "high";
-export type TimeOfDay = "day" | "dusk" | "night";
+export type TimeOfDay = "morning" | "day" | "dusk" | "night";
 export type Weather = "dry" | "rain" | "snow";
 
 export interface DressingContext {

@@ -18,8 +18,8 @@ export interface Vec3 {
 }
 
 /**
- * Plausible Toronto sun angles for the three game times.
- * Day is late morning, dusk is golden hour in the west, night is a dim moon.
+ * Plausible Toronto sun angles for the game times.
+ * Morning is 07:31 EDT around the solstice, in the east-northeast. Day is late morning, dusk is golden hour in the west, night is a dim moon.
  * +x east, +y up, +z north.
  */
 export function sunAnglesFor(timeOfDay: LightingTimeOfDay): SunAngles {
@@ -28,6 +28,9 @@ export function sunAnglesFor(timeOfDay: LightingTimeOfDay): SunAngles {
   }
   if (timeOfDay === "night") {
     return { elevation: (-12 * Math.PI) / 180, azimuth: (310 * Math.PI) / 180 };
+  }
+  if (timeOfDay === "morning") {
+    return { elevation: (19 * Math.PI) / 180, azimuth: (78 * Math.PI) / 180 };
   }
   return { elevation: (52 * Math.PI) / 180, azimuth: (148 * Math.PI) / 180 };
 }

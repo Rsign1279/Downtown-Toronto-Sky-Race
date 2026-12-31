@@ -19,7 +19,7 @@ import { createModule as createDressing, type DressingModule } from "./fx/dressi
 import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
 import type { FxState } from "./fx/postfx/types";
 import { RaceAudio } from "./audio/raceAudio";
-import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
+import { defaultTrack, isTimeOfDay, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
 import { RaceSession, type RaceMode, type RaceSnapshot } from "./game/race";
 import {
   loadSave,
@@ -536,7 +536,7 @@ hud.addEventListener("change", (event) => {
     settings.weather = target.value;
     session?.setConditions(settings.weather, settings.timeOfDay, featureFlags());
     menuWorldReady = false;
-  } else if (setting === "timeOfDay" && (target.value === "day" || target.value === "dusk" || target.value === "night")) {
+  } else if (setting === "timeOfDay" && isTimeOfDay(target.value)) {
     settings.timeOfDay = target.value;
     session?.setConditions(settings.weather, settings.timeOfDay, featureFlags());
     menuWorldReady = false;
