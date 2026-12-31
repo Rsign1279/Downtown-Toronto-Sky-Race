@@ -205,6 +205,9 @@ export function createModule(ctx: SkylineContext): FxModule {
       ctx.camera.updateProjectionMatrix();
       syncMirroredSides(ctx.scene, false);
     },
+    alignCamera() {
+      if (viewpoints && (flyover || viewpointId)) alignNorthPhoto(ctx.camera, 0, 0);
+    },
     resize(_w: number, _h: number) {
       ctx.camera.updateProjectionMatrix();
     },

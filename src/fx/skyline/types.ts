@@ -36,6 +36,8 @@ export interface FxModule {
   setEnabled(featureId: string, on: boolean): void;
   setQuality(q: SkylineQuality): void;
   update(dt: number, state: SkylineState): void;
+  /** Restores the mirrored projection of a viewpoint after other modules have used the camera. */
+  alignCamera(): void;
   resize(w: number, h: number): void;
   dispose(): void;
 }

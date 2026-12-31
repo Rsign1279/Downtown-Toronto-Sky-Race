@@ -358,6 +358,26 @@ const FRAGMENT_SSS = `
 #endif
 `;
 
+// glTF packs roughness and metalness into one image, but three binds it once for each.
+// Reading it once keeps wear, shadows and packed maps within 16 texture units.
+const PACKED_METALNESS = `
+float metalnessFactor = metalness;
+#ifdef USE_METALNESSMAP
+  metalnessFactor *= texelRoughness.b;
+#endif
+`;
+
+export function sharesPackedMap(material: THREE.MeshStandardMaterial): boolean {
+  const { roughnessMap, metalnessMap } = material;
+  if (!roughnessMap || !metalnessMap) return false;
+  if (roughnessMap === metalnessMap) return true;
+  if (roughnessMap.matrixAutoUpdate) roughnessMap.updateMatrix();
+  if (metalnessMap.matrixAutoUpdate) metalnessMap.updateMatrix();
+  return roughnessMap.source === metalnessMap.source &&
+    roughnessMap.channel === metalnessMap.channel &&
+    roughnessMap.matrix.equals(metalnessMap.matrix);
+}
+
 export function patchMaterialShader(
   material: THREE.Material,
   uniforms: ShaderUniforms,
@@ -404,9 +424,11 @@ export function patchMaterialShader(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>\n${baked ? "roughnessFactor *= 1.0 - 0.65 * uWetness;" : FRAGMENT_ROUGHNESS}`,
       );
+      const packed = sharesPackedMap(std);
+      if (packed) shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_pars_fragment>", "");
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <metalnessmap_fragment>",
-        `#include <metalnessmap_fragment>\n${FRAGMENT_METALNESS}`,
+        `${packed ? PACKED_METALNESS : "#include <metalnessmap_fragment>"}\n${FRAGMENT_METALNESS}`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <lights_fragment_end>",
@@ -414,7 +436,7 @@ export function patchMaterialShader(
       );
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear11|sss5`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear11|sss5${sharesPackedMap(std) ? "|packed" : ""}`;
   std.needsUpdate = true;
   // Three clones userData via JSON. Keep live samplers out of that serialization.
   Object.defineProperty(std.userData, "fxUniforms", { value: uniforms, configurable: true });
