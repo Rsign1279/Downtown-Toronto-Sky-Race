@@ -4,9 +4,9 @@
     "label": "Harbour panorama",
     "frame": "0:30",
     "timeOfDay": "day",
-    "position": [-80, 26, -1320],
-    "target": [-260, 110, -280],
-    "fov": 48
+    "position": [-20, 14, -2140],
+    "target": [-250, 120, -260],
+    "fov": 42
   },
   {
     "id": "aerial-core-lake",

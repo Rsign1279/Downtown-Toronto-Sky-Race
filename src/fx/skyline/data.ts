@@ -303,7 +303,17 @@ export function recoveredHeight(building: { id: number; kind: string; height: nu
   const surround = surroundEstimate({ ...building, height });
   if (surround !== null && surround > height) height = surround;
   const measured = MASSING.heights[String(building.id)];
-  if (typeof measured === "number" && Number.isFinite(measured) && measured > height) height = measured;
+  if (typeof measured === "number" && Number.isFinite(measured) && measured >= 6) {
+    if (measured > height) height = measured;
+    else if (isDefaultHeight(building) && measured + 4 < height) {
+      const ring = openRing(building.pts);
+      const wide = ring.length >= 3 && Math.sqrt(Math.abs(ringArea(ring))) > 42;
+      if (measured >= 24 || wide || building.kind === "roundhouse" || building.kind === "industrial") height = measured;
+    }
+  }
+  if (building.kind === "roundhouse" || building.kind === "industrial") {
+    height = Math.min(height, typeof measured === "number" ? Math.max(measured, 12) : 18);
+  }
   const ring = openRing(building.pts);
   if (ring.length >= 3) {
     const center = ringCentroid(ring);

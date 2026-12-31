@@ -11,7 +11,7 @@ import {
 } from "./data";
 import { createFacadeMaterial, setFacadeNight } from "./facades";
 import { MeshAccum, meshFrom, openRing, ringArea, ringCentroid, tag } from "./geom";
-import { buildUrbanGround } from "./ground";
+import { buildUrbanGround, updateHarbourWater } from "./ground";
 import type { FacadeKind, SkylineQuality, TimeOfDay } from "./types";
 
 const CHUNK_NEAR = 1500;
@@ -39,8 +39,8 @@ function colorFrom(rgb: [number, number, number]): THREE.Color {
 function addBalconies(accum: MeshAccum, pts: number[], height: number, color: THREE.Color): void {
   const ring = openRing(pts);
   if (ring.length < 3 || height < 16) return;
-  const floors = Math.min(28, Math.floor(height / 3.05));
-  for (let floor = 2; floor < floors; floor += 2) {
+  const floors = Math.min(14, Math.floor(height / 3.05));
+  for (let floor = 2; floor < floors; floor += 3) {
     const y = floor * 3.05;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i]!;
@@ -81,6 +81,36 @@ function extrudeSpan(
     const c = ring[face[2]!]!;
     accum.tri(a[0], y1, a[1], c[0], y1, c[1], b[0], y1, b[1], roof);
     if (capBottom) accum.tri(a[0], y0, a[1], b[0], y0, b[1], c[0], y0, c[1], roof);
+  }
+}
+
+function extrudeTower(
+  accum: MeshAccum,
+  pts: number[],
+  y0: number,
+  height: number,
+  wall: THREE.Color,
+  roof: THREE.Color,
+  id: number,
+  kind: string,
+): void {
+  if (height - y0 < 28) {
+    extrudeSpan(accum, pts, y0, height, wall, roof, y0 > 0.4);
+    return;
+  }
+  const setbackAt = y0 + (height - y0) * (kind === "condo" ? 0.78 : 0.7);
+  const crown = 3.2 + (id % 3) * 0.6;
+  extrudeSpan(accum, pts, y0, setbackAt, wall, roof, y0 > 0.4);
+  const inset = expandFootprint(pts, -(1.3 + (id % 3) * 0.25));
+  extrudeSpan(accum, inset, setbackAt, height - crown, wall, roof, false);
+  const tip = expandFootprint(inset, -1.1);
+  extrudeSpan(accum, tip, height - crown, height, wall, roof, false);
+  const ring = openRing(tip);
+  if (ring.length >= 3) {
+    const center = ringCentroid(ring);
+    const pent = 2.4 + (id % 3) * 0.5;
+    accum.quad(center.x - 3.2, height + pent, center.z + 2.4, center.x + 3.2, height + pent, center.z + 2.4, center.x + 3.2, height + pent, center.z - 2.4, center.x - 3.2, height + pent, center.z - 2.4, roof);
+    accum.quad(center.x - 3.2, height, center.z + 2.4, center.x + 3.2, height, center.z + 2.4, center.x + 3.2, height + pent, center.z + 2.4, center.x - 3.2, height + pent, center.z + 2.4, wall);
   }
 }
 
@@ -180,7 +210,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
     const roof = colorFrom(palette.roof);
     if (height > 36 && minHeight < 1.2) {
       const podiumH = 6 + (building.id % 5);
-      const grow = 1.45 + (building.id % 3) * 0.22;
+      const grow = 0.7 + (building.id % 3) * 0.12;
       const podiumPts = expandFootprint(building.pts, grow);
       const podiumKey = far ? "far,concrete" : `${Math.floor(center.x / CHUNK_NEAR)},${Math.floor(center.z / CHUNK_NEAR)},concrete,near`;
       let podiumAccum = chunks.get(podiumKey);
@@ -189,15 +219,15 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
         chunks.set(podiumKey, podiumAccum);
       }
       extrudeSpan(podiumAccum, podiumPts, 0, podiumH, podiumWall, podiumRoof, false);
-      extrudeSpan(accum, building.pts, podiumH, height, wall, roof, false);
+      extrudeTower(accum, building.pts, podiumH, height, wall, roof, building.id, kind);
     } else {
-      extrudeSpan(accum, building.pts, minHeight, height, wall, roof, minHeight > 0.4);
+      extrudeTower(accum, building.pts, minHeight, height, wall, roof, building.id, kind);
     }
     buildings += 1;
     const near = !far && nearCircuit(center.x, center.z, quality === "high" ? 120 : 80);
-    if (near && kind === "condo" && quality !== "low") {
+    if (kind === "condo" && height >= 28 && quality !== "low" && (!far || near)) {
       addBalconies(balcony, building.pts, height, balconyTint);
-      nearDetail += 1;
+      if (near) nearDetail += 1;
     }
     if (!far && height >= 18 && quality !== "low" && building.id % 2 === 0) {
       const w = 3.4 + (building.id % 4);
@@ -251,6 +281,10 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean): Mas
   group.add(buildUrbanGround());
 
   return { group, materials, stats: { buildings, nearDetail } };
+}
+
+export function updateMassingWater(root: THREE.Object3D, dt: number): void {
+  updateHarbourWater(root, dt);
 }
 
 export function updateMassingNight(materials: THREE.MeshStandardMaterial[], timeOfDay: TimeOfDay): void {

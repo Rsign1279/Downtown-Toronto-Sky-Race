@@ -146,10 +146,40 @@ export function buildUrbanGround(): THREE.Group {
   group.add(ground);
   addOrthoGround(group);
 
-  const harbour = new THREE.Mesh(
-    new THREE.PlaneGeometry(11000, 5200),
-    new THREE.MeshStandardMaterial({ color: 0x0d5eaa, roughness: 0.14, metalness: 0.32, envMapIntensity: 0.9 }),
-  );
+  const waterMat = new THREE.MeshStandardMaterial({
+    color: 0x0d5eaa,
+    roughness: 0.18,
+    metalness: 0.22,
+    envMapIntensity: 0.8,
+  });
+  waterMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = { value: 0 };
+    waterMat.userData.shader = shader;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec3 vWaterWorld;")
+      .replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+         float wave = sin(position.x * 0.035 + uTime * 1.1) * 0.18 + cos(position.y * 0.028 + uTime * 0.8) * 0.12;
+         transformed.z += wave;
+         vWaterWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec3 vWaterWorld;")
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+         float ripple = sin(vWaterWorld.x * 0.11 + uTime * 1.4) * cos(vWaterWorld.z * 0.09 + uTime * 0.7);
+         vec3 viewDir = normalize(cameraPosition - vWaterWorld);
+         float fres = pow(1.0 - max(viewDir.y, 0.0), 3.0);
+         vec3 deep = vec3(0.015, 0.09, 0.22);
+         vec3 sky = vec3(0.45, 0.64, 0.78);
+         vec3 reflected = mix(deep, sky, 0.35 + 0.25 * ripple);
+         diffuseColor.rgb = mix(deep, reflected, 0.28 + fres * 0.55);
+         diffuseColor.rgb += vec3(0.08, 0.12, 0.14) * smoothstep(0.35, 0.9, ripple) * 0.25;`,
+      );
+  };
+  const harbour = new THREE.Mesh(new THREE.PlaneGeometry(11000, 5200, 16, 8), waterMat);
   harbour.rotation.x = -Math.PI / 2;
   harbour.position.set(-40, 0.03, -3180);
   harbour.name = "skyline-harbour-water";
@@ -157,23 +187,65 @@ export function buildUrbanGround(): THREE.Group {
   tag(harbour, "water", "water");
   group.add(harbour);
 
-  const islandMat = new THREE.MeshStandardMaterial({ color: 0x4f6844, roughness: 0.94 });
+  const shore = new THREE.Mesh(
+    new THREE.PlaneGeometry(2800, 70),
+    new THREE.MeshStandardMaterial({ color: 0x2a3034, roughness: 0.92 }),
+  );
+  shore.rotation.x = -Math.PI / 2;
+  shore.position.set(-80, 0.18, -640);
+  shore.name = "skyline-harbour-shore";
+  tag(shore, "asphalt", "ground");
+  group.add(shore);
+
+  const islandMat = new THREE.MeshStandardMaterial({ color: 0x3f5a38, roughness: 0.94 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 0.9 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f4a2c, roughness: 0.86 });
   const islands: Array<[number, number, number, number]> = [
+    [-620, -1680, 520, 180],
+    [-180, -1760, 280, 120],
+    [420, -1880, 340, 140],
     [180, -2480, 620, 280],
-    [-420, -2620, 340, 180],
-    [760, -2360, 260, 150],
-    [-80, -2780, 220, 120],
   ];
   islands.forEach(([x, z, sx, sz], index) => {
     const island = new THREE.Mesh(new THREE.CircleGeometry(1, 22), islandMat);
     island.rotation.x = -Math.PI / 2;
     island.scale.set(sx, sz, 1);
-    island.position.set(x, 0.04, z);
+    island.position.set(x, 0.06, z);
     island.name = index === 0 ? "skyline-island-ground" : `skyline-island-ground-${index}`;
     island.receiveShadow = true;
     tag(island, "grass", "ground");
     group.add(island);
   });
+  const treeCount = 36;
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 0.8, 4.5, 5), trunkMat, treeCount);
+  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(4.2, 9, 6), leafMat, treeCount);
+  trunks.name = "skyline-island-trunks";
+  crowns.name = "skyline-island-tree";
+  const dummy = new THREE.Object3D();
+  for (let t = 0; t < treeCount; t++) {
+    const island = islands[t % 3]!;
+    const ox = ((t * 47) % 17) / 17 - 0.5;
+    const oz = ((t * 29) % 13) / 13 - 0.5;
+    const tx = island[0] + ox * island[2] * 1.4;
+    const tz = island[1] + oz * island[3] * 1.3;
+    dummy.position.set(tx, 2.3, tz);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(t, dummy.matrix);
+    dummy.position.set(tx, 8.2, tz);
+    dummy.updateMatrix();
+    crowns.setMatrixAt(t, dummy.matrix);
+  }
+  group.add(trunks);
+  group.add(crowns);
 
   return group;
+}
+
+export function updateHarbourWater(root: THREE.Object3D, dt: number): void {
+  const water = root.getObjectByName("skyline-harbour-water") as THREE.Mesh | undefined;
+  const material = water?.material as THREE.MeshStandardMaterial | undefined;
+  if (!material) return;
+  material.userData.time = (material.userData.time ?? 0) + dt;
+  const shader = material.userData.shader as { uniforms?: { uTime?: { value: number } } } | undefined;
+  if (shader?.uniforms?.uTime) shader.uniforms.uTime.value = material.userData.time;
 }

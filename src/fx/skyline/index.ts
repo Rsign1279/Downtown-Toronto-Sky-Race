@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { VIEWPOINTS } from "./data";
 import { applyEnvMap, bindSkylineScene, ensureSkylineEnvMap } from "./env";
-import { hideCoreBuildings, buildMassing, updateMassingNight } from "./massing";
+import { hideCoreBuildings, buildMassing, updateMassingNight, updateMassingWater } from "./massing";
 import { buildLandmarks, hideStandIns } from "./landmarks";
 import { mountSkylinePanel, type SkylinePanelState } from "./panel";
 import { alignNorthPhoto, applyViewpoint, flyoverPose, northPhotoMirrored, syncMirroredSides, viewpointById } from "./viewpoints";
@@ -43,10 +43,10 @@ function extendView(ctx: SkylineContext, quality: SkylineQuality): void {
   }
   const fog = ctx.scene.fog;
   if (fog && "far" in fog) {
-    const fogFar = quality === "low" ? 4200 : quality === "medium" ? 6800 : 8600;
-    const fogNear = quality === "low" ? 1400 : quality === "medium" ? 2000 : 2400;
-    if (fog.far < fogFar) fog.far = fogFar;
-    if (fog.near < fogNear) fog.near = fogNear;
+    const fogFar = quality === "low" ? 3600 : quality === "medium" ? 5200 : 6800;
+    const fogNear = quality === "low" ? 700 : quality === "medium" ? 980 : 1200;
+    fog.far = fogFar;
+    fog.near = fogNear;
   }
 }
 
@@ -169,6 +169,7 @@ export function createModule(ctx: SkylineContext): FxModule {
       flyTime += dt;
       extendView(ctx, quality);
       if (facades) updateMassingNight(massingBuild.materials, state.timeOfDay);
+      if (massing) updateMassingWater(massingBuild.group, dt);
       if (!viewpoints) {
         ctx.camera.updateProjectionMatrix();
         syncMirroredSides(ctx.scene, false);

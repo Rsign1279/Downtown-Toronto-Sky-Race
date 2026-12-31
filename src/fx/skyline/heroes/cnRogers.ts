@@ -468,8 +468,8 @@ export function addCnTower(group: THREE.Group, spec: HeroSpec): number {
   const radomeMat = mat(0xf1f4f6, 0.4, 0.06);
   const mastMat = mat(0xd8dee2, 0.36, 0.28);
   const hexRot = Math.PI / 6;
-  const shaftR0 = 11.4;
-  const shaftR1 = 7.15;
+  const shaftR0 = 13.6;
+  const shaftR1 = 8.4;
 
   for (let i = 0; i < 3; i++) {
     const angle = hexRot + (i / 3) * Math.PI * 2;
@@ -687,13 +687,6 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
   const seamGap = 0.014;
   const panelSpan = (Math.PI * 2) / panelCount - seamGap;
 
-  const domeShell = new THREE.Mesh(
-    roofPanelGeometry(roofRx * 0.992, roofRz * 0.992, yRim, yPeak - 0.15, 0, Math.PI * 2, phiMax, 48, 16),
-    roofMat,
-  );
-  domeShell.position.set(x, 0, z);
-  addMesh(group, domeShell, "metal");
-
   const domeRim = new THREE.Mesh(
     ovalWall(roofRx * 1.015, roofRz * 1.015, roofRx * 0.995, roofRz * 0.995, yRim - 0.5, yRim + 1.6, segs),
     rimMat,
@@ -703,9 +696,11 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
 
   for (let i = 0; i < panelCount; i++) {
     const theta0 = i * ((Math.PI * 2) / panelCount) + seamGap * 0.5;
-    const theta1 = theta0 + panelSpan;
+    const open = i === 2 || i === 3 || i === 6;
+    const theta1 = theta0 + panelSpan * (open ? 0.42 : 1);
+    const panelPeak = open ? yRim + 10 : yPeak;
     const panel = new THREE.Mesh(
-      roofPanelGeometry(roofRx, roofRz, yRim, yPeak, theta0, theta1, phiMax, 10, 12),
+      roofPanelGeometry(roofRx, roofRz, yRim, panelPeak, theta0, theta1, open ? phiMax * 0.38 : phiMax, 10, 12),
       i % 2 === 0 ? roofMat : roofAlt,
     );
     panel.position.set(x, 0, z);
