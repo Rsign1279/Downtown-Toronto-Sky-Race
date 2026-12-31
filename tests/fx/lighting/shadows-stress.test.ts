@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import * as THREE from "three";
+import shadowsSource from "../../../src/fx/lighting/shadows.ts?raw";
 import { describe, expect, it } from "vitest";
 import { lightingBudget } from "../../../src/fx/lighting/budgets";
 import {
@@ -14,9 +12,6 @@ import {
 } from "../../../src/fx/lighting/cascades";
 import { overcastSoftness, penumbraRadius, snapTexel } from "../../../src/fx/lighting/shadows";
 import { sunDirectionFor } from "../../../src/fx/lighting/sun";
-
-const here = dirname(fileURLToPath(import.meta.url));
-const shadowsSource = readFileSync(resolve(here, "../../../src/fx/lighting/shadows.ts"), "utf8");
 
 describe("soft shadow stress", () => {
   it("grows the penumbra as caster-to-receiver distance grows", () => {

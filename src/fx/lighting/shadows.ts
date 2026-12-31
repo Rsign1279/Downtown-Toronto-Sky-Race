@@ -305,7 +305,7 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
     },
     update(_dt, state, sunDirection) {
       softness = overcastSoftness(state.weather);
-      const shadowsOn = enabled && !state.inMenu;
+      const shadowsOn = enabled && !state.inMenu && quality !== "low";
       applyPcss(shadowsOn);
       ctx.renderer.shadowMap.enabled = shadowsOn;
       const intensity = tuneSunIntensity(state);

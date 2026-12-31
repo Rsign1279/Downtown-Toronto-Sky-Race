@@ -27,11 +27,13 @@ export function createFog(ctx: LightingContext): FeatureRuntime {
       ctx.camera.far = budget.cameraFar;
       ctx.camera.updateProjectionMatrix();
       const look = lightingFor(state.timeOfDay, state.weather);
-      const near = quality === "low" ? 420 : quality === "medium" ? 700 : 980;
+      const near = quality === "low" ? 680 : quality === "medium" ? 1100 : 1500;
       let fogHex = look.fog;
-      if (state.timeOfDay === "dusk" && state.weather === "rain") fogHex = 0x5d7390;
-      else if (state.timeOfDay === "dusk") fogHex = 0xc48462;
-      else if (state.timeOfDay === "night") fogHex = 0x0a1018;
+      if (state.timeOfDay === "dusk" && state.weather === "rain") fogHex = 0x7a8ea0;
+      else if (state.timeOfDay === "dusk") fogHex = 0xe0b48a;
+      else if (state.timeOfDay === "night") fogHex = 0x0c1420;
+      else if (state.timeOfDay === "day" && state.weather === "dry") fogHex = 0xb7cfe0;
+      else if (state.timeOfDay === "day") fogHex = 0xc2ccd2;
       if (ctx.scene.fog && "far" in ctx.scene.fog) {
         ctx.scene.fog.near = near;
         ctx.scene.fog.far = budget.fogFar;
