@@ -1,0 +1,292 @@
+# Surfaces FX Module
+
+The surfaces module provides procedural noise functions for generating tile-free, deterministic surface effects including snow breakup, dirt masks, puddle shapes, wet patches, and ice patches.
+
+## Noise Library API
+
+### Core Noise Functions
+
+All noise functions are tile-free across the city (sampled in world metres with large periods) and deterministic (same seed + coords = identical values across runs).
+
+#### Hash Functions
+
+```typescript
+hash2(x: number, y: number): number
+hash3(x: number, y: number, z: number): number
+hashSeeded(x: number, y: number, seed: number): number
+```
+
+Basic pseudo-random hash functions. Returns values in [0, 1].
+
+#### Gradient Noise
+
+```typescript
+gradientNoise(x: number, y: number): number
+```
+
+Perlin-style gradient noise with no visible grid artifacts. Uses a permutation table for high quality. Returns values in [0, 1].
+
+#### Value Noise
+
+```typescript
+valueNoise(x: number, y: number): number
+valueNoiseSeeded(x: number, y: number, seed: number): number
+```
+
+Simple value noise for patterns where smoothness is less critical. Returns values in [0, 1].
+
+#### FBM (Fractal Brownian Motion)
+
+```typescript
+fbm(x: number, y: number, options?: FbmOptions): number
+
+interface FbmOptions {
+  octaves?: number;    // Default: 4
+  lacunarity?: number; // Default: 2.0
+  gain?: number;       // Default: 0.5
+  seed?: number;       // Optional seed for variation
+}
+```
+
+Multi-octave noise with configurable octaves and lacunarity. Returns values in [0, 1].
+
+#### Ridged Noise
+
+```typescript
+ridgedNoise(x: number, y: number, options?: FbmOptions): number
+```
+
+Creates sharp ridges by taking absolute value of signed noise. Useful for cracks and edges.
+
+#### Domain Warping
+
+```typescript
+domainWarp(x: number, y: number, strength?: number, options?: FbmOptions): { x: number; y: number }
+warpedFbm(x: number, y: number, warpStrength?: number, options?: FbmOptions): number
+```
+
+Warps input coordinates before sampling noise for organic shapes.
+
+#### Worley (Cellular) Noise
+
+```typescript
+worley(x: number, y: number, options?: {
+  scale?: number;
+  seed?: number;
+  jitter?: number;
+}): { f1: number; f2: number; cellId: number }
+
+worleyPuddle(x: number, y: number, options?: { scale?: number; seed?: number }): number
+worleySnow(x: number, y: number, options?: { scale?: number; seed?: number }): number
+```
+
+Cellular noise for puddle cells and snow clumps. Returns distance to closest and second-closest points.
+
+#### Curl Noise
+
+```typescript
+curlNoise(x: number, y: number, options?: FbmOptions): { x: number; y: number }
+snowStreak(x: number, y: number, windDir?: number, options?: FbmOptions): number
+```
+
+Divergence-free flow for wind-drifted snow streaks.
+
+### Seed Generation
+
+```typescript
+seedFromPosition(x: number, y: number, z: number): number
+seedFromInstanceMatrix(elements: number[]): number
+```
+
+Generate per-instance seeds from world position or instance matrix.
+
+### Quality Presets
+
+```typescript
+const NOISE_BUDGETS = {
+  low:    { octaves: 2, textureSize: 256 },
+  medium: { octaves: 3, textureSize: 512 },
+  high:   { octaves: 4, textureSize: 1024 },
+};
+```
+
+## Mask Contracts
+
+All masks return values in [0, 1] and are deterministic.
+
+### Snow Mask
+
+```typescript
+snowMask(x: number, y: number, z: number, snowCover: number, options?: MaskOptions): number
+```
+
+Coverage broken up by fbm, thicker in sheltered spots and along curbs.
+
+- Input: World coordinates (metres), snowCover (0-1)
+- Output: Snow coverage at point (0-1)
+- Increases monotonically with snowCover
+
+### Dirt Mask
+
+```typescript
+dirtMask(x: number, z: number, options?: MaskOptions): number
+```
+
+Grime patterns in gutters, near walls, behind wheels.
+
+- Input: World XZ coordinates (metres)
+- Output: Dirt intensity (0-1)
+
+### Puddle Mask
+
+```typescript
+puddleMask(x: number, z: number, wetness: number, options?: MaskOptions): number
+```
+
+Worley cells warped by fbm, filled as wetness rises.
+
+- Input: World XZ coordinates (metres), wetness (0-1)
+- Output: Puddle depth (0-1)
+- Returns 0 when wetness <= 0.05
+- Increases monotonically with wetness (on average)
+
+### Wet Patch Mask
+
+```typescript
+wetPatchMask(x: number, z: number, wetness: number, options?: MaskOptions): number
+```
+
+Damp areas that are not full puddles.
+
+- Input: World XZ coordinates (metres), wetness (0-1)
+- Output: Wetness at point (0-1)
+- Excludes areas that are full puddles
+
+### Ice Patch Mask
+
+```typescript
+icePatchMask(x: number, z: number, snowCover: number, wetness: number, options?: MaskOptions): number
+```
+
+Ice patches where snow is thin or packed.
+
+- Input: World XZ coordinates, snowCover and wetness (0-1)
+- Output: Ice coverage (0-1)
+- Returns 0 when both snowCover <= 0.05 and wetness <= 0.1
+
+### Combined State
+
+```typescript
+surfaceStateAt(x: number, y: number, z: number, wetness: number, snowCover: number, options?: MaskOptions): SurfaceState
+
+interface SurfaceState {
+  snow: number;
+  dirt: number;
+  puddle: number;
+  wetPatch: number;
+  ice: number;
+}
+```
+
+## Using Puddle Mask from Other Modules
+
+The puddle mask is published for Codex SSR and other modules to read.
+
+### In GLSL Shaders
+
+Include the noise and mask GLSL chunks:
+
+```glsl
+// In your shader
+#include <surfaces_noise>
+#include <surfaces_masks>
+
+uniform float uSurfaceWetness;
+uniform float uSurfaceSeed;
+uniform int uSurfaceOctaves;
+
+void main() {
+  vec2 worldXZ = vWorldPosition.xz;
+  float puddle = surfPuddleMask(worldXZ, uSurfaceWetness, uSurfaceOctaves, uSurfaceSeed);
+  
+  // Use puddle value for reflections, etc.
+}
+```
+
+### In TypeScript
+
+```typescript
+import { puddleMask, NOISE_BUDGETS } from '../surfaces';
+
+const wetness = 0.5;
+const quality = 'medium';
+const seed = 0;
+
+// Sample puddle mask at world coordinates
+const puddle = puddleMask(worldX, worldZ, wetness, {
+  quality,
+  seed,
+});
+```
+
+## GLSL Chunks
+
+The module exports GLSL string chunks that match the TypeScript functions:
+
+```typescript
+import { getNoiseGlsl, NOISE_GLSL_FULL } from '../surfaces';
+
+// Get quality-appropriate GLSL
+const glsl = getNoiseGlsl('medium'); // or 'low', 'high'
+
+// Or use the full set
+const fullGlsl = NOISE_GLSL_FULL;
+```
+
+Available chunks:
+- `NOISE_GLSL_COMMON` - Hash and fade functions
+- `NOISE_GLSL_VALUE` - Value noise
+- `NOISE_GLSL_GRADIENT` - Gradient noise
+- `NOISE_GLSL_FBM` - FBM with configurable octaves
+- `NOISE_GLSL_RIDGED` - Ridged noise
+- `NOISE_GLSL_DOMAIN_WARP` - Domain warping
+- `NOISE_GLSL_WORLEY` - Worley/cellular noise
+- `NOISE_GLSL_CURL` - Curl noise
+- `NOISE_GLSL_SNOW_BREAKUP` - Snow breakup pattern
+- `NOISE_GLSL_PUDDLE` - Puddle shape
+- `NOISE_GLSL_SEED` - Seed generation helpers
+
+## Toggle System
+
+The module exposes controls at `window.__fx.surfaces`:
+
+```typescript
+// Feature toggle
+window.__fx.surfaces.setEnabled('noise', true);
+
+// Get current toggles
+window.__fx.surfaces.toggles(); // { noise: boolean }
+
+// Get stats
+window.__fx.surfaces.stats();
+```
+
+Feature ID: `noise`
+Label: `Procedural noise`
+Storage key: `toronto-fx-surfaces`
+
+## Quality Presets
+
+| Preset | Texture Size | Octaves |
+|--------|-------------|---------|
+| low    | 256         | 2       |
+| medium | 512         | 3       |
+| high   | 1024        | 4       |
+
+## Acceptance Criteria
+
+1. **Snow breakup**: Luma std dev of snow-covered ground rises 25%+ over flat look, mean luma within 8%
+2. **Organic puddles**: Fewer than 5% of mask boundary pixels on the old 0.28 grid
+3. **Determinism**: CPU and GLSL agree within 1/255 at 64 sample points
+4. **No tiling**: No visible tiling within 150m of chase camera
+5. **Performance**: At most 2 draw calls added, at most 0.4ms GPU (or 4% frame)
