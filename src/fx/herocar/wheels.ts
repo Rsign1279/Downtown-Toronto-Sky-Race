@@ -71,8 +71,8 @@ export function applyHeroWheelPose(
     if (pivot.parent) pivot.parent.worldToLocal(local);
     else carGroup.worldToLocal(local);
     if (binding.restPhysicsY === null) binding.restPhysicsY = local.y;
-    // Keep the authored track and wheelbase. Physics hubs sit on a narrower, shorter stance.
-    pivot.position.set(binding.rest.x, binding.rest.y + (local.y - binding.restPhysicsY), binding.rest.z);
+    // Stance matches the physics hubs, so steer and spin stay inside the arches.
+    pivot.position.set(local.x, local.y, local.z);
     const steerAngle = index < 2 ? wheel.steer : 0;
     if (binding.steer) {
       binding.steer.rotation.order = "YXZ";

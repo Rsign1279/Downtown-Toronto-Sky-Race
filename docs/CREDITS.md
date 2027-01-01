@@ -31,7 +31,7 @@ Landmark checks use independent published coordinates for the CN Tower, Rogers C
 ## Original assets
 
 - Four fictional cars: Harbor GT, Lakeshore RS, Queen Compact, and Don Valley V8. Meshes are built in code from each car's dimensions and paint colors.
-- Hero chase car: adapted from CarConcept by Eric Chadwick, (c) 2024 Darmstadt Graphics Group GmbH, Creative Commons Attribution 4.0. Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept. Based on Concept Car 004 by Unity Fan, CC0. Khronos and 3D Commerce logos were removed. Studio proof lighting uses the CC0 HDRI studio_small_09 from Poly Haven.
+- Hero chase car: a cleaned and re-rigged CC-BY 4.0 base model. Source: CarConcept by Eric Chadwick, (c) 2024 Darmstadt Graphics Group GmbH, Creative Commons Attribution 4.0, https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept. Based on Concept Car 004 by Unity Fan, CC0. The mesh was cleaned, re-rigged with separate steer and spin pivots, and exported as game LODs. It is not a from-scratch build. Khronos and 3D Commerce logos were removed. Studio proof lighting uses the CC0 HDRI studio_small_09 from Poly Haven.
 - Proving ground surfaces, lane marks, and barriers are generated in code.
 - Toronto roads, sidewalks, curbs, lane markings, streetcar tracks, facades, signs, signals, barriers, and landmark meshes are generated in code from the baked extract.
 - HUD layout, menus, minimap, dashboard, and the favicon are original.

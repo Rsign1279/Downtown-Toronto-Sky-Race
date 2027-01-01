@@ -275,11 +275,11 @@ describe("herocar wheels", () => {
     expect(wheelFL.rotation.y).toBeCloseTo(0);
     expect(wheelRL.rotation.y).toBeCloseTo(0);
     expect(wheelRL.rotation.x).toBeCloseTo(0.8);
-    expect(steerFL.position.x).toBeCloseTo(-1.03);
-    expect(steerFL.position.z).toBeCloseTo(1.48);
-    expect(steerFL.position.y).toBeCloseTo(0.15);
-    expect(wheelRL.position.x).toBeCloseTo(-1.03);
-    expect(wheelRL.position.z).toBeCloseTo(-1.48);
+    expect(steerFL.position.x).toBeCloseTo(-0.8);
+    expect(steerFL.position.z).toBeCloseTo(1.2);
+    expect(steerFL.position.y).toBeCloseTo(-0.09);
+    expect(wheelRL.position.x).toBeCloseTo(-0.81);
+    expect(wheelRL.position.z).toBeCloseTo(-1.2);
 
     const compressed = telemetry({
       wheels: [
@@ -290,8 +290,8 @@ describe("herocar wheels", () => {
       ],
     });
     applyHeroWheelPose(group, bindings, compressed, spin);
-    expect(steerFL.position.x).toBeCloseTo(-1.03);
-    expect(steerFL.position.y).toBeCloseTo(0.1);
+    expect(steerFL.position.x).toBeCloseTo(-0.8);
+    expect(steerFL.position.y).toBeCloseTo(-0.14);
   });
 });
 
@@ -357,5 +357,8 @@ describe("herocar software glass", () => {
     const glass = root.getObjectByName("glass") as THREE.Mesh;
     expect(glass.userData.herocar).toBe(true);
     expect((glass.material as THREE.MeshPhysicalMaterial).transmission).toBeGreaterThan(0);
+    const body = root.getObjectByName("body") as THREE.Mesh;
+    expect((body.material as THREE.MeshPhysicalMaterial).clearcoat).toBe(1);
+    expect(body.layers.mask).toBe(1 << 1);
   });
 });

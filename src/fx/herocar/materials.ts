@@ -78,12 +78,13 @@ export function toHeroPhysicalMaterial(source: THREE.Material): THREE.MeshPhysic
   next.thickness = 0;
 
   if (kind === "paint") {
-    next.metalness = Math.max(next.metalness, 0.18);
-    next.roughness = Math.min(next.roughness || 0.3, 0.38);
+    next.metalness = 0.48;
+    next.roughness = 0.24;
     next.clearcoat = 1;
-    next.clearcoatRoughness = 0.08;
-    next.sheen = 0.12;
-    next.sheenRoughness = 0.4;
+    next.clearcoatRoughness = 0.045;
+    next.envMapIntensity = 1.85;
+    next.sheen = 0.08;
+    next.sheenRoughness = 0.35;
     next.sheenColor = next.color.clone();
   } else if (kind === "glass") {
     next.metalness = 0.04;
@@ -117,10 +118,11 @@ export function toHeroPhysicalMaterial(source: THREE.Material): THREE.MeshPhysic
     next.sheenRoughness = 0.7;
     next.sheenColor = new THREE.Color(0x222428);
   } else if (kind === "metal") {
-    next.metalness = Math.max(next.metalness, 0.72);
-    next.roughness = Math.min(next.roughness || 0.28, 0.4);
-    next.clearcoat = 0.25;
-    next.clearcoatRoughness = 0.18;
+    next.metalness = 0.96;
+    next.roughness = 0.16;
+    next.envMapIntensity = 1.7;
+    next.clearcoat = 0.35;
+    next.clearcoatRoughness = 0.12;
   } else if (kind === "trim") {
     next.sheen = 0.22;
     next.sheenRoughness = 0.55;
@@ -136,14 +138,18 @@ function materialsOf(mesh: THREE.Mesh): THREE.Material[] {
   return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 }
 
-export function upgradeHeroMaterials(root: THREE.Object3D, software: boolean): void {
+/** Layer seen by the main camera and the near sun cascade only. */
+export const HERO_SHADOW_LAYER = 1;
+
+export function upgradeHeroMaterials(root: THREE.Object3D, software: boolean, nearShadow = false): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.userData.herocar = true;
-    // Cascade shadow maps redraw every hero triangle. The chase budget cannot
-    // absorb LOD0 in each cascade, so the hero mesh receives shadows and skips casting.
-    mesh.castShadow = false;
+    mesh.userData.herocarNearShadow = nearShadow;
+    // LOD0 casts into the near cascade only. Other lods stay off the shadow maps.
+    mesh.layers.set(HERO_SHADOW_LAYER);
+    mesh.castShadow = nearShadow;
     mesh.receiveShadow = true;
     const upgraded = materialsOf(mesh).map((material) => {
       if ((material as THREE.MeshPhysicalMaterial).userData?.herocarMapped) return material;
@@ -164,6 +170,34 @@ export function restoreHeroMaterials(root: THREE.Object3D): void {
     const backup = heroMaterialBackup.get(mesh);
     if (!backup) return;
     if (mesh.material !== backup) mesh.material = backup;
+  });
+}
+
+export function applyHeroEnvironment(root: THREE.Object3D): void {
+  let node: THREE.Object3D | null = root;
+  let env: THREE.Texture | null = null;
+  while (node) {
+    const scene = node as THREE.Scene;
+    if (scene.isScene) {
+      env = scene.environment;
+      break;
+    }
+    node = node.parent;
+  }
+  if (!env) return;
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.userData.herocar) return;
+    for (const material of materialsOf(mesh)) {
+      const physical = material as THREE.MeshPhysicalMaterial;
+      if (!physical.isMeshPhysicalMaterial) continue;
+      if (physical.envMap !== env) {
+        physical.envMap = env;
+        physical.needsUpdate = true;
+      }
+      const kind = (physical.userData.herocarKind as HeroMaterialKind | undefined) ?? classifyHeroMaterial(physical.name);
+      physical.envMapIntensity = kind === "paint" ? 1.85 : kind === "metal" ? 1.7 : 1.15;
+    }
   });
 }
 

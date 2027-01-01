@@ -28,11 +28,11 @@ If a file is missing or fails to decode, the loader fails soft and the box car s
 
 ## Runtime
 
-LOD0 is reserved for the player car, including the menu preview. AI cars use LOD1 nearby and LOD2 past 78 m. Wheel pivots keep the authored track and wheelbase, and only the suspension height follows the physics hubs.
+LOD0 is reserved for the player car, including the menu preview. AI cars use LOD1 nearby and LOD2 past 78 m. The exported stance matches Harbor GT: length 4.6 m, width 1.98 m, height 1.26 m, wheelbase 2.72 m, and track 1.60 m. Wheel pivots follow the physics hubs so the tires stay in the arches and steer with the car.
 
 Headlight intensity follows `0.25 + headlight * 1.4`. Tail intensity is `1.6` while braking and `0.35` otherwise.
 
-Hero meshes are tagged `userData.herocar = true`. The city materials pass skips those meshes so clearcoat paint and glass stay intact. Hero meshes receive shadows and do not cast them, because cascade maps would redraw the LOD0 triangle count past the chase budget in `docs/fx/perf.md`. Software rasterizers call `blendTransmission` on glass.
+Hero meshes are tagged `userData.herocar = true`. The city materials pass skips those meshes so clearcoat paint and glass stay intact. Paint and metal use the scene environment map from the sky PMREM, with clearcoat on the body and metal wheels. Player LOD0 casts into the near shadow cascade only. A soft contact shadow under each car keeps the body grounded. Software rasterizers call `blendTransmission` on glass.
 
 The files use Draco mesh compression. The decoder lives at `/models/herocar/draco/`. KTX2 textures use the dressing Basis transcoder at `/fx/dressing/basis/`. Meshopt is enabled on the GLTF loader.
 
@@ -47,7 +47,7 @@ The feature defaults on and persists under `toronto-fx-herocar`. Runtime access 
 
 Rebuild from source with `python3 tools/blender/fetch_sources.py`, `python3 tools/blender/make_flake.py`, then `blender -b -P tools/blender/build_herocar.py -- --src tools/blender/cache/CarConcept.glb --tire tools/blender/cache/tire_sidewall_clean.png`, then `python3 tools/blender/pack_glb.py public/models/herocar/lod0.glb public/models/herocar/lod1.glb public/models/herocar/lod2.glb`.
 
-See `docs/CREDITS.md` for libraries, original work, and the hero chase car attribution.
+The hero car is a cleaned and re-rigged CC-BY 4.0 base model, not a from-scratch build. See `docs/CREDITS.md` for libraries, original work, and the full attribution.
 
 ## Tests
 

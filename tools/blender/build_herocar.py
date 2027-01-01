@@ -17,6 +17,14 @@ from mathutils import Matrix, Vector
 
 
 TARGET_LENGTH = 4.6
+TARGET_WIDTH = 1.98
+TARGET_HEIGHT = 1.26
+# Harbor GT stance. Other cars stay close, and the runtime snaps hubs to physics.
+TARGET_WHEELBASE = 2.72
+TARGET_TRACK_FRONT = 1.60
+TARGET_TRACK_REAR = 1.62
+TARGET_WHEEL_RADIUS = 0.335
+TARGET_WIDTH_MAX = 2.0
 PAINT_NAMES = {"Paint 1 Carmine", "Paint 1 Pearl", "Paint 1 Graphite", "paint"}
 ACCENT_NAMES = {"Paint 2 Carmine", "Paint 2 Pearl", "Paint 2 Graphite", "paint_accent"}
 REMOVE_OBJECTS = {"License Plate", "InteriorSteeringEmblem"}
@@ -71,17 +79,8 @@ def scene_triangles() -> int:
 
 
 def world_bounds() -> tuple[Vector, Vector]:
-    mins = Vector((1e9, 1e9, 1e9))
-    maxs = Vector((-1e9, -1e9, -1e9))
-    bpy.context.view_layer.update()
-    for obj in bpy.data.objects:
-        if obj.type != "MESH":
-            continue
-        for corner in obj.bound_box:
-            world = obj.matrix_world @ Vector(corner)
-            mins.x, mins.y, mins.z = min(mins.x, world.x), min(mins.y, world.y), min(mins.z, world.z)
-            maxs.x, maxs.y, maxs.z = max(maxs.x, world.x), max(maxs.y, world.y), max(maxs.z, world.z)
-    return mins, maxs
+    meshes = [obj for obj in bpy.data.objects if obj.type == "MESH"]
+    return mesh_world_bounds(meshes)
 
 
 def principled(mat: bpy.types.Material):
@@ -318,6 +317,233 @@ def recenter_and_scale(root: bpy.types.Object) -> dict:
     }
 
 
+def stance_targets() -> dict[str, Vector]:
+    half_wb = TARGET_WHEELBASE * 0.5
+    return {
+        "FL": Vector((-TARGET_TRACK_FRONT * 0.5, -half_wb, TARGET_WHEEL_RADIUS)),
+        "FR": Vector((TARGET_TRACK_FRONT * 0.5, -half_wb, TARGET_WHEEL_RADIUS)),
+        "RL": Vector((-TARGET_TRACK_REAR * 0.5, half_wb, TARGET_WHEEL_RADIUS)),
+        "RR": Vector((TARGET_TRACK_REAR * 0.5, half_wb, TARGET_WHEEL_RADIUS)),
+    }
+
+
+def apply_object_scale(obj: bpy.types.Object) -> None:
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.select_set(True)
+    for child in obj.children_recursive:
+        child.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+
+
+def wheel_meshes(steer: bpy.types.Object) -> list[bpy.types.Object]:
+    found = []
+    if steer.type == "MESH":
+        found.append(steer)
+    for child in steer.children_recursive:
+        if child.type == "MESH":
+            found.append(child)
+    return found
+
+
+def evaluated_mesh(obj: bpy.types.Object) -> tuple[bpy.types.Object, bpy.types.Mesh]:
+    bpy.context.view_layer.update()
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    depsgraph.update()
+    evaluated = obj.evaluated_get(depsgraph)
+    return evaluated, evaluated.to_mesh()
+
+
+def mesh_world_bounds(objects: list[bpy.types.Object]) -> tuple[Vector, Vector]:
+    mins = Vector((1e9, 1e9, 1e9))
+    maxs = Vector((-1e9, -1e9, -1e9))
+    for obj in objects:
+        evaluated, mesh = evaluated_mesh(obj)
+        mw = evaluated.matrix_world
+        for vert in mesh.vertices:
+            world = mw @ vert.co
+            mins.x, mins.y, mins.z = min(mins.x, world.x), min(mins.y, world.y), min(mins.z, world.z)
+            maxs.x, maxs.y, maxs.z = max(maxs.x, world.x), max(maxs.y, world.y), max(maxs.z, world.z)
+        evaluated.to_mesh_clear()
+    return mins, maxs
+
+
+def scene_vertex_bounds() -> tuple[Vector, Vector]:
+    meshes = [obj for obj in bpy.data.objects if obj.type == "MESH"]
+    return mesh_world_bounds(meshes)
+
+
+def scale_body_axes(sx: float, sz: float) -> None:
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or under_wheel(obj):
+            continue
+        mw = obj.matrix_world.copy()
+        imw = mw.inverted()
+        for vert in obj.data.vertices:
+            world = mw @ vert.co
+            world.x *= sx
+            world.z *= sz
+            vert.co = imw @ world
+        obj.data.update()
+    bpy.context.view_layer.update()
+
+
+def body_bounds() -> tuple[Vector, Vector]:
+    meshes = [obj for obj in bpy.data.objects if obj.type == "MESH" and not under_wheel(obj)]
+    return mesh_world_bounds(meshes)
+
+
+def finish_proportions() -> None:
+    mins, maxs = world_bounds()
+    if abs(mins.z) > 0.001:
+        root = bpy.data.objects["herocar"]
+        for child in list(root.children):
+            mw = child.matrix_world.copy()
+            mw.translation.z -= mins.z
+            child.matrix_world = mw
+        bpy.context.view_layer.update()
+    body_min, body_max = body_bounds()
+    mins, maxs = world_bounds()
+    width = body_max.x - body_min.x
+    height = maxs.z - mins.z
+    sx = TARGET_WIDTH / width if width > 0.1 else 1.0
+    sz = TARGET_HEIGHT / height if height > 0.1 and (height < 1.2 or height > 1.3) else 1.0
+    if abs(sx - 1.0) > 0.001 or abs(sz - 1.0) > 0.001:
+        scale_body_axes(sx, sz)
+
+
+def seat_wheels(targets: dict[str, Vector]) -> None:
+    """Keep the rolling circle round, sit the tire on the road, and keep the outer edge inside 2.0 m."""
+    for key, target in targets.items():
+        steer = bpy.data.objects[f"steer_{key}"]
+        meshes = wheel_meshes(steer)
+        if not meshes:
+            continue
+        mins, maxs = mesh_world_bounds(meshes)
+        radius = max(maxs.y - mins.y, maxs.z - mins.z) * 0.5
+        if radius > 0.05:
+            grow = TARGET_WHEEL_RADIUS / radius
+            steer.scale = Vector((grow, grow, grow))
+            apply_object_scale(steer)
+            bpy.context.view_layer.update()
+            mins, maxs = mesh_world_bounds(meshes)
+        # Axle width can stay a little narrower than the source tire so the car fits the lane.
+        half_width = max(abs(mins.x - target.x), abs(maxs.x - target.x))
+        allowed = TARGET_WIDTH_MAX * 0.5 - abs(target.x) - 0.01
+        if half_width > allowed > 0.05:
+            shrink = allowed / half_width
+            for mesh in meshes:
+                mw = mesh.matrix_world.copy()
+                imw = mw.inverted()
+                for vert in mesh.data.vertices:
+                    world = mw @ vert.co
+                    world.x = target.x + (world.x - target.x) * shrink
+                    vert.co = imw @ world
+                mesh.data.update()
+            bpy.context.view_layer.update()
+            mins, maxs = mesh_world_bounds(meshes)
+        center = Vector(((mins.x + maxs.x) * 0.5, (mins.y + maxs.y) * 0.5, mins.z + TARGET_WHEEL_RADIUS))
+        delta = Vector((target.x, target.y, TARGET_WHEEL_RADIUS)) - center
+        delta.z = -mins.z
+        mw = steer.matrix_world.copy()
+        mw.translation += delta
+        steer.matrix_world = mw
+        bpy.context.view_layer.update()
+
+
+def fit_stance(root: bpy.types.Object) -> dict:
+    """Narrow and lower the body, keep wheels round, and park hubs on the physics stance."""
+    bpy.context.view_layer.update()
+    mins, maxs = world_bounds()
+    body_min, body_max = body_bounds()
+    width = body_max.x - body_min.x
+    height = maxs.z - mins.z
+    sx = TARGET_WIDTH / width if width > 0.1 else 1.0
+    sz = TARGET_HEIGHT / height if height > 0.1 else 1.0
+
+    old_hubs = {
+        key: bpy.data.objects[f"steer_{key}"].matrix_world.translation.copy()
+        for key in ("FL", "FR", "RL", "RR")
+    }
+    old_radius = max(0.05, abs(old_hubs["FL"].z))
+
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or under_wheel(obj):
+            continue
+        mw = obj.matrix_world.copy()
+        imw = mw.inverted()
+        for vert in obj.data.vertices:
+            world = mw @ vert.co
+            world.x *= sx
+            world.z *= sz
+            vert.co = imw @ world
+        obj.data.update()
+    bpy.context.view_layer.update()
+
+    scaled_hubs = {
+        key: bpy.data.objects[f"steer_{key}"].matrix_world.translation.copy()
+        for key in ("FL", "FR", "RL", "RR")
+    }
+    targets = stance_targets()
+    well_radius = max(0.55, old_radius * sx * 1.35)
+
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or under_wheel(obj):
+            continue
+        mw = obj.matrix_world.copy()
+        imw = mw.inverted()
+        for vert in obj.data.vertices:
+            world = mw @ vert.co
+            nearest = None
+            nearest_dist = 1e9
+            for key, hub in scaled_hubs.items():
+                dist = (Vector((world.x, world.y, 0.0)) - Vector((hub.x, hub.y, 0.0))).length
+                if dist < nearest_dist:
+                    nearest = key
+                    nearest_dist = dist
+            if nearest is None or nearest_dist > well_radius or world.z > old_radius * sz * 1.85:
+                continue
+            hub = scaled_hubs[nearest]
+            target = targets[nearest]
+            inner = well_radius * 0.45
+            if nearest_dist <= inner:
+                weight = 1.0
+            else:
+                t = (nearest_dist - inner) / max(1e-4, well_radius - inner)
+                weight = 1.0 - t * t * (3.0 - 2.0 * t)
+            world.x += (target.x - hub.x) * weight
+            world.y += (target.y - hub.y) * weight
+            vert.co = imw @ world
+        obj.data.update()
+    bpy.context.view_layer.update()
+
+    wheel_scale = TARGET_WHEEL_RADIUS / old_radius
+    for key, target in targets.items():
+        steer = bpy.data.objects[f"steer_{key}"]
+        steer.scale = Vector((wheel_scale, wheel_scale, wheel_scale))
+        apply_object_scale(steer)
+        mw = steer.matrix_world.copy()
+        mw.translation = target
+        steer.matrix_world = mw
+    bpy.context.view_layer.update()
+    seat_wheels(targets)
+    finish_proportions()
+
+    mins, maxs = world_bounds()
+    fl = bpy.data.objects["steer_FL"].matrix_world.translation
+    fr = bpy.data.objects["steer_FR"].matrix_world.translation
+    rl = bpy.data.objects["steer_RL"].matrix_world.translation
+    return {
+        "body_scale": [sx, sz],
+        "wheel_scale": wheel_scale,
+        "size_blender": [maxs.x - mins.x, maxs.y - mins.y, maxs.z - mins.z],
+        "origin_min": [mins.x, mins.y, mins.z],
+        "wheelbase": abs(fl.y - rl.y),
+        "track_front": abs(fr.x - fl.x),
+        "wheel_FL": [fl.x, fl.y, fl.z],
+    }
+
+
 def under_wheel(obj: bpy.types.Object) -> bool:
     node: bpy.types.Object | None = obj
     while node is not None:
@@ -529,6 +755,7 @@ def build_hero(src: str, tire: str) -> dict:
     parent_roots(root)
     rebuild_wheel_pivots(root)
     stats = recenter_and_scale(root)
+    stats.update(fit_stance(root))
     merge_static_meshes(root)
     stats["triangles_lod0"] = scene_triangles()
     stats["objects"] = sorted(obj.name for obj in bpy.data.objects)

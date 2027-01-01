@@ -6,8 +6,10 @@ import { pickHeroLod, type HeroLod } from "./lod";
 import { loadHeroKit, setHeroCarRenderer, triangleCount, type HeroKit } from "./loader";
 import {
   applyGhostOpacity,
+  applyHeroEnvironment,
   applyHeroLights,
   applyHeroPaint,
+  HERO_SHADOW_LAYER,
   restoreHeroMaterials,
   setHeroCabinVisible,
   upgradeHeroMaterials,
@@ -74,7 +76,9 @@ function softwarePath(): boolean {
   }
 }
 
-function cloneLod(source: THREE.Object3D, lod: HeroLod): THREE.Group {
+const HERO_LENGTH = 4.6;
+
+function cloneLod(source: THREE.Object3D, lod: HeroLod, nearShadow: boolean): THREE.Group {
   const root = new THREE.Group();
   root.name = `herocar-lod${lod}`;
   root.userData.herocarRoot = true;
@@ -87,7 +91,7 @@ function cloneLod(source: THREE.Object3D, lod: HeroLod): THREE.Group {
     else if (mesh.material) mesh.material = mesh.material.clone();
   });
   root.add(cloned);
-  upgradeHeroMaterials(root, softwarePath());
+  upgradeHeroMaterials(root, softwarePath(), nearShadow);
   return root;
 }
 
@@ -122,21 +126,39 @@ function showLod(binding: HeroBinding, lod: HeroLod): void {
   });
 }
 
+function syncHeroShadowFlags(binding: HeroBinding): void {
+  const player = Boolean(binding.view.group.userData.player);
+  binding.lodRoots.forEach((root, lod) => {
+    const near = player && lod === 0;
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.userData.herocar) return;
+      mesh.layers.set(HERO_SHADOW_LAYER);
+      mesh.castShadow = near;
+    });
+  });
+}
+
 function attachKit(binding: HeroBinding): void {
   if (!kit || binding.attached) return;
   const group = binding.view.group;
   const def = binding.def;
+  const player = Boolean(group.userData.player);
+  const fit = def.length / HERO_LENGTH;
   binding.lodRoots = kit.lods.map((source, lod) => {
-    const root = cloneLod(source, lod as HeroLod);
+    const root = cloneLod(source, lod as HeroLod, player && lod === 0);
     root.position.set(0, -def.cgHeight, 0);
+    root.scale.setScalar(fit);
     group.add(root);
     return root;
   });
+  runtime.camera?.layers.enable(HERO_SHADOW_LAYER);
   binding.wheels = binding.lodRoots.map((root) => bindHeroWheels(root));
   applyHeroPaint(group, def.paint, 0);
   binding.attached = true;
   syncGhostLook(binding);
   applyVisibility(binding);
+  syncHeroShadowFlags(binding);
   if (binding.lastTelemetry) applyHeroFrame(binding, binding.lastTelemetry, 0, binding.lastHeadlight);
 }
 
@@ -145,6 +167,7 @@ function applyHeroFrame(binding: HeroBinding, telemetry: VehicleTelemetry, dt: n
   restoreHeroMaterials(binding.view.group);
   syncGhostLook(binding);
   applyHeroPaint(binding.view.group, binding.def.paint, telemetry.damage);
+  applyHeroEnvironment(binding.view.group);
   applyHeroLights(binding.view.group, headlight, telemetry.brakeLights);
   if (dt > 0) advanceWheelSpin(telemetry, dt, binding.spin);
   for (const wheels of binding.wheels) applyHeroWheelPose(binding.view.group, wheels, telemetry, binding.spin);
@@ -199,6 +222,7 @@ function refreshBinding(binding: HeroBinding): void {
   const lod = pickHeroLod(isPlayer, currentDistance(binding.view.group));
   if (enabled && binding.attached) showLod(binding, lod);
   applyVisibility(binding);
+  syncHeroShadowFlags(binding);
 }
 
 function publishApi(): void {
@@ -243,7 +267,10 @@ export function bindHeroCarRuntime(next: { renderer?: THREE.WebGLRenderer | null
     runtime.renderer = next.renderer;
     setHeroCarRenderer(next.renderer);
   }
-  if (next.camera !== undefined) runtime.camera = next.camera;
+  if (next.camera !== undefined) {
+    runtime.camera = next.camera;
+    runtime.camera?.layers.enable(HERO_SHADOW_LAYER);
+  }
 }
 
 export function updateHeroCars(): void {
