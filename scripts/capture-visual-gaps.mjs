@@ -1,5 +1,7 @@
 // Fixed camera captures for the visual gaps pass, with the HUD hidden.
 // node scripts/capture-visual-gaps.mjs --url http://127.0.0.1:4173 --out DIR [--only id,id] [--quality high] [--width 1280] [--frames 5]
+// Add --toggle stream.feature=off (several with commas, for example materials.sss=off,materials.bevels=off) to
+// shoot the same build without a feature, for an on and off pair.
 // The page is told it runs on a real GPU, so stills use the full size and the same code path players get.
 import { chromium } from "playwright";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -18,7 +20,7 @@ const width = Number(args.width ?? 1280);
 const height = Math.round((width * 10) / 16);
 const format = args.format ?? "png";
 
-// pose is [x, y, z, targetX, targetY, targetZ]. viewpoint uses a saved skyline camera instead.
+// pose is [x, y, z, targetX, targetY, targetZ]. street is [side, height, along, ahead, target height] from the car. viewpoint uses a saved skyline camera instead.
 export const SHOTS = [
   { id: "chase-day", time: "day", weather: "dry", camera: "chase" },
   { id: "chase-morning", time: "morning", weather: "dry", camera: "chase" },
@@ -28,6 +30,12 @@ export const SHOTS = [
   { id: "street-day", time: "day", weather: "dry", street: [2, 1.7, -14, 30] },
   { id: "street-shade", time: "day", weather: "dry", street: [-5, 1.7, 60, 30] },
   { id: "asphalt-day", time: "day", weather: "dry", street: [0, 1.5, 6, 6] },
+  { id: "asphalt-chase", time: "morning", weather: "dry", camera: "chase" },
+  { id: "asphalt-chase-rain", time: "dusk", weather: "rain", camera: "chase" },
+  { id: "bevel-chase", time: "day", weather: "dry", street: [-1.6, 2.6, -6.5, 16, 0.6] },
+  { id: "sss-backlit", time: "morning", weather: "dry", street: [-3, 2.2, 6, 24, 7] },
+  { id: "sss-frontlit", time: "dusk", weather: "dry", street: [-3, 2.2, 6, 24, 7] },
+  { id: "pbr-chase", time: "day", weather: "dry", street: [3, 2.8, -8, 16, 1] },
   { id: "morning-0731", time: "morning", weather: "dry", pose: [-40, 240, 680, -240, 60, -20] },
   { id: "clouds-day", time: "day", weather: "dry", pose: [-80, 280, 620, -260, 330, -40] },
   { id: "clouds-dusk", time: "dusk", weather: "dry", pose: [420, 260, 180, -80, 290, -180] },
@@ -100,6 +108,17 @@ await page.addStyleTag({ content: "#hud,[id$='panel']{display:none !important}" 
 await pump(2);
 await page.waitForLoadState("networkidle");
 
+for (const entry of args.toggle ? args.toggle.split(",") : []) {
+  const [, stream, feature, state] = /^(\w+)\.(\w+)=(on|off)$/.exec(entry) ?? [];
+  const found = await page.evaluate(([id, name, on]) => {
+    const api = window.__fx?.[id];
+    if (!api?.setEnabled) return false;
+    api.setEnabled(name, on);
+    return true;
+  }, [stream, feature, state === "on"]);
+  if (!found) throw new Error(`Cannot switch ${entry}. Use stream.feature=off.`);
+}
+
 const report = [];
 for (const shot of shots) {
   const started = Date.now();
@@ -114,7 +133,7 @@ for (const shot of shots) {
     window.__fx?.skyline?.setViewpoint(item.viewpoint ?? null);
     if (item.pose) race.lookAt(...item.pose);
     else if (item.street) {
-      const [side, y, along, ahead] = item.street;
+      const [side, y, along, ahead, aim] = item.street;
       const state = race.getState();
       const q = state.orientation;
       const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
@@ -122,7 +141,7 @@ for (const shot of shots) {
       const fz = Math.cos(yaw);
       const x = state.position.x + fx * along + fz * side;
       const z = state.position.z + fz * along - fx * side;
-      const drop = ahead < 10 ? 0 : y;
+      const drop = aim ?? (ahead < 10 ? 0 : y);
       race.lookAt(x, y, z, x + fx * ahead, drop, z + fz * ahead);
     } else race.setCamera(item.camera ?? "chase");
   }, shot);
@@ -171,7 +190,7 @@ for (const shot of shots) {
   console.log(JSON.stringify(report.at(-1)));
 }
 await browser.close();
-await writeFile(path.join(out, "report.json"), JSON.stringify({ quality, width, report, errors }, null, 2));
+await writeFile(path.join(out, "report.json"), JSON.stringify({ quality, width, toggle: args.toggle ?? null, report, errors }, null, 2));
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exitCode = 1;

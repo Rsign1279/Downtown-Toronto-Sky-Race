@@ -2,6 +2,15 @@ import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import type { ShaderUniforms, Surface } from "./types";
 import { SURFACE_KIND } from "./types";
+import { LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_TINT, sssApplies } from "./translucency";
+import {
+  hasSkyMirror,
+  PAINT_COVER_STEP,
+  PAINTED_METALNESS_STEP,
+  PAINTED_ROUGHNESS_STEP,
+  RESPONSE_PARS,
+  skyMirrorStep,
+} from "./response";
 import { wearMaps } from "./wearMaps";
 import {
   injectRoadVertex,
@@ -34,6 +43,8 @@ export function createUniforms(): ShaderUniforms {
     uImperfection: { value: 1 },
     uSss: { value: 0 },
     uSssGate: { value: 0 },
+    uSssReach: { value: 0.0025 },
+    uEdgeWear: { value: 0 },
     uThickness: { value: 0.35 },
     uFacadeGrime: { value: 0 },
     uDetailFade: { value: 1 },
@@ -88,6 +99,8 @@ uniform float uDirt;
 uniform float uImperfection;
 uniform float uSss;
 uniform float uSssGate;
+uniform float uSssReach;
+uniform float uEdgeWear;
 uniform float uThickness;
 uniform float uFacadeGrime;
 uniform float uDetailFade;
@@ -121,6 +134,11 @@ float fxFbm(vec2 p) {
     a *= 0.5;
   }
   return s;
+}
+
+// The rounded nose of a kerb or barrier, found by its slope. Flat tops and faces are left alone.
+float fxNose(float rise) {
+  return uEdgeWear * uImperfection * smoothstep(0.12, 0.4, rise) * (1.0 - smoothstep(0.9, 0.99, rise));
 }
 
 vec2 fxWarp(vec2 p) {
@@ -167,6 +185,7 @@ const FRAGMENT_ALBEDO = `
       diffuseColor.rgb *= 1.0 - streak * 0.16 * uImperfection * (1.0 - up);
       float joint = 1.0 - smoothstep(0.02, 0.08, abs(fract(wxz.x * 0.5) - 0.5));
       diffuseColor.rgb *= 1.0 - joint * 0.12 * uImperfection * up;
+      diffuseColor.rgb = min(diffuseColor.rgb * (1.0 + 0.2 * fxNose(up)), vec3(0.72));
     } else if (uSurfaceKind > 2.5 && uSurfaceKind < 4.5) {
       float baseDirt = (1.0 - smoothstep(0.0, 3.2, vFxWorldPos.y)) * 0.28;
       diffuseColor.rgb *= 1.0 - streak * 0.28 * uImperfection * (1.0 - up);
@@ -210,6 +229,7 @@ const FRAGMENT_ROUGHNESS = `
     float edgeR = pow(1.0 - abs(normalize(vFxWorldNormal).y), 1.45);
     float dirtR = edgeR * (0.42 + 0.58 * fxFbm(fxWarp(vFxWorldPos.xz) * 0.19 + 12.8));
     roughnessFactor = mix(roughnessFactor, min(0.96, roughnessFactor + 0.06), dirtR * 0.55 * uImperfection);
+    roughnessFactor = mix(roughnessFactor, 0.38, fxNose(up) * 0.85);
   }
 }
 `;
@@ -224,33 +244,39 @@ const FRAGMENT_METALNESS = `
 }
 `;
 
+// leafGlow in sss.ts is the same sum on the CPU.
 const FRAGMENT_SSS = `
 #if NUM_DIR_LIGHTS > 0
 {
   if (uSss > 0.001 && uSssGate > 0.001) {
-    vec3 lightDir = normalize(directionalLights[0].direction);
-    float back = pow(clamp(dot(geometryViewDir, -lightDir), 0.0, 1.0), 1.9);
-    float wrap = clamp(dot(-geometryNormal, lightDir) * 0.35 + 0.2, 0.0, 1.0);
-    float fresnel = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 1.6);
-    float thickness = max(0.04, uThickness);
-    float transmit = exp(-thickness * 2.8) * back * wrap * (0.55 + 0.45 * fresnel);
-    float shadow = 1.0;
-    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-    if (receiveShadow) {
-      shadow = getShadow(
-        directionalShadowMap[0],
-        directionalLightShadows[0].shadowMapSize,
-        directionalLightShadows[0].shadowIntensity,
-        directionalLightShadows[0].shadowBias,
-        directionalLightShadows[0].shadowRadius,
-        vDirectionalShadowCoord[0]
-      );
+    vec3 lightDir = directionalLights[0].direction;
+    float behind = clamp(0.2 - dot(geometryNormal, lightDir) * 0.8, 0.0, 1.0);
+    float ahead = clamp(-dot(geometryViewDir, lightDir), 0.0, 1.0);
+    bool leaf = uSurfaceKind > ${SURFACE_KIND.foliage! - 0.5} && uSurfaceKind < ${SURFACE_KIND.foliage! + 0.5};
+    float forward = leaf ? 0.35 + ${LEAF_FORWARD.toFixed(2)} * pow(ahead, ${LEAF_FORWARD_POWER.toFixed(1)}) : 0.3;
+    float amount = exp(-max(0.04, uThickness) * 2.4) * behind * forward * uSss * uSssGate;
+    vec3 through = diffuseColor.rgb;
+    if (leaf) {
+      // Trunks and twigs share the material. They are browner than any leaf and let nothing through.
+      float green = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) / max(diffuseColor.g, 0.001) * 8.0, 0.0, 1.0);
+      through *= vec3(${LEAF_TINT.map((value) => value.toFixed(2)).join(", ")}) * green;
     }
-    #endif
-    vec3 scatterCol = directionalLights[0].color * diffuseColor.rgb;
-    float amount = transmit * uSss * uSssGate * shadow;
-    reflectedLight.indirectDiffuse += scatterCol * amount * 1.7;
-    reflectedLight.directDiffuse += scatterCol * amount * 0.65;
+    if (amount > 0.004) {
+      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      if (receiveShadow) {
+        // Reading the depth a crown away keeps a tree from hiding its own leaves. Walls still do.
+        amount *= getShadow(
+          directionalShadowMap[0],
+          directionalLightShadows[0].shadowMapSize,
+          directionalLightShadows[0].shadowIntensity,
+          directionalLightShadows[0].shadowBias - (leaf ? uSssReach : 0.0),
+          directionalLightShadows[0].shadowRadius,
+          vDirectionalShadowCoord[0]
+        );
+      }
+      #endif
+      reflectedLight.directDiffuse += directionalLights[0].color * RECIPROCAL_PI * through * amount;
+    }
   }
 }
 #endif
@@ -286,6 +312,11 @@ export function patchMaterialShader(
   if (!("roughness" in std)) return;
   uniforms.uSurfaceKind.value = surfaceKindOf(surface);
   const road = surface === "asphalt" || surface === "paint";
+  const translucent = sssApplies(surface);
+  // Scanned props bring their own metalness map, so only plain ones need the paint guess.
+  const painted = surface === "metal" && !std.metalnessMap?.image;
+  // Skyline walls carry their own mirror map at its own level.
+  const mirror = hasSkyMirror(surface) && !std.userData.windows && !std.userData.skylineFacade;
   if (surface === "paint") uniforms.uRoadKind.value = 1;
   const previousCompile = std.onBeforeCompile;
   const previousKey = std.customProgramCacheKey.bind(std);
@@ -318,7 +349,7 @@ export function patchMaterialShader(
       const tier = baked ? 0 : roadTier;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <common>",
-        `#include <common>\n${FRAGMENT_PARS}${road ? `#define FX_ROAD_TIER ${tier}\n${ROAD_PARS}` : ""}`,
+        `#include <common>\n${FRAGMENT_PARS}${road ? `#define FX_ROAD_TIER ${tier}\n${ROAD_PARS}` : ""}${painted ? RESPONSE_PARS : ""}`,
       );
       if (road) {
         injectRoadVertex(shader);
@@ -332,24 +363,36 @@ export function patchMaterialShader(
           `#include <map_fragment>\n${baked ? BAKED_WEAR : FRAGMENT_ALBEDO}`,
         );
       }
+      const painting = painted ? [PAINTED_ROUGHNESS_STEP, PAINTED_METALNESS_STEP] : ["", ""];
       const roughness = road ? ROAD_ROUGHNESS_STEP : baked ? "roughnessFactor *= 1.0 - 0.65 * uWetness;" : FRAGMENT_ROUGHNESS;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>\n${roughness}`,
+        `#include <roughnessmap_fragment>\n${painting[0]}\n${roughness}`,
       );
       const packed = sharesPackedMap(std);
       if (packed) shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_pars_fragment>", "");
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <metalnessmap_fragment>",
-        `${packed ? PACKED_METALNESS : "#include <metalnessmap_fragment>"}\n${road ? ROAD_METALNESS_STEP : FRAGMENT_METALNESS}`,
+        `${packed ? PACKED_METALNESS : "#include <metalnessmap_fragment>"}\n${painting[1]}\n${road ? ROAD_METALNESS_STEP : FRAGMENT_METALNESS}`,
       );
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <lights_fragment_end>",
-        `#include <lights_fragment_end>\n${FRAGMENT_SSS}`,
-      );
+      if (painted) {
+        shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>\n${PAINT_COVER_STEP}`);
+      }
+      if (mirror) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <lights_fragment_maps>",
+          `#include <lights_fragment_maps>\n${skyMirrorStep(surface)}`,
+        );
+      }
+      if (translucent) {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <lights_fragment_end>",
+          `#include <lights_fragment_end>\n${FRAGMENT_SSS}`,
+        );
+      }
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear12|sss5${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear13|${translucent ? "sss6" : "solid"}${painted ? "|painted" : ""}${mirror ? `|mirror-${surface}` : ""}${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
   std.needsUpdate = true;
   // Three clones userData via JSON. Keep live samplers out of that serialization.
   Object.defineProperty(std.userData, "fxUniforms", { value: uniforms, configurable: true });

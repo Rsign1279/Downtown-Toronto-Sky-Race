@@ -19,10 +19,21 @@ function isWaterMaterial(material: THREE.MeshStandardMaterial | undefined): bool
   return material.color.getHex() === 0x1d4f73 && material.roughness <= 0.35;
 }
 
+/**
+ * The shadow scan calls every unnamed mesh beside the traffic signals "metal", which once turned City Hall
+ * and the Union Station columns to steel. Signal heads are instanced, the landmarks are not.
+ */
+function mistakenMetal(mesh: THREE.Mesh): boolean {
+  if (mesh.userData.surface !== "metal" || mesh.userData.kind !== "prop" || mesh.name) return false;
+  if ((mesh as THREE.InstancedMesh).isInstancedMesh) return false;
+  const material = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+  return !material || !("metalness" in material) || material.metalness < 0.5;
+}
+
 export function inferSurface(mesh: THREE.Mesh): Surface | "skip" | "facade" {
   if (mesh.userData.fxFacade) return "facade";
   const tagged = mesh.userData.surface;
-  if (isTaggedSurface(tagged)) {
+  if (isTaggedSurface(tagged) && !mistakenMetal(mesh)) {
     if (tagged === "water") return "skip";
     return tagged;
   }
@@ -53,6 +64,14 @@ export function inferSurface(mesh: THREE.Mesh): Surface | "skip" | "facade" {
   if (kind === "building" || kind === "landmark") return "facade";
   if (kind === "vegetation") return "foliage";
   if (kind === "water") return "skip";
+  return "concrete";
+}
+
+/** What a windowed wall is made of. Curtain walls must not pick up poured concrete stains. */
+export function facadeSurface(mesh: THREE.Mesh): Surface {
+  const name = mesh.name.toLowerCase();
+  if (name.includes("glass") || mesh.userData.surface === "glass") return "glass";
+  if (name.includes("brick") || mesh.userData.surface === "brick") return "brick";
   return "concrete";
 }
 

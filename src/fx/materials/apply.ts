@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { blendTransmission } from "../../render/software";
 import {
   bevelBox,
+  bevelRadiusFor,
   bevelSegments,
   boxSizeOf,
   canBevelDimensions,
@@ -12,7 +13,7 @@ import {
   rebuildNearbyRibbon,
   shouldBevelMesh,
 } from "./bevel";
-import { inferCarPart, inferSurface } from "./infer";
+import { facadeSurface, inferCarPart, inferSurface } from "./infer";
 import { getMaterial } from "./library";
 import { getSurfaceMaps, tileMeters } from "./textures";
 import { createUniforms, patchMaterialShader, uniformsOf } from "./shader";
@@ -44,6 +45,12 @@ function roadKind(mesh: THREE.Mesh): number {
 
 function roadTier(quality: Quality): RoadTier {
   return quality === "high" ? 2 : quality === "medium" ? 1 : 0;
+}
+
+/** Kerb noses are rubbed smooth and pale by tyres and shoes, which is what makes the line catch the sun. */
+function setEdgeWear(material: THREE.Material, ribbon: "curb" | "barrier"): void {
+  const uniforms = uniformsOf(material);
+  if (uniforms) uniforms.uEdgeWear.value = ribbon === "curb" ? 1 : 0.5;
 }
 
 const backups = new WeakMap<THREE.Mesh, MeshBackup>();
@@ -80,7 +87,7 @@ function upgradeMaterial(
     const uniforms = uniformsOf(std) ?? createUniforms();
     uniforms.uFacadeGrime.value = 1;
     uniforms.uImperfection.value = 0.35;
-    if (!uniformsOf(std)) patchMaterialShader(std, uniforms, "concrete");
+    if (!uniformsOf(std)) patchMaterialShader(std, uniforms, facadeSurface(mesh));
     std.userData.windows = true;
     mesh.userData.kind = mesh.userData.kind ?? "building";
     if (mesh.name.includes("glass")) {
@@ -140,6 +147,8 @@ function upgradeMaterial(
     next.normalMap = null;
     next.roughnessMap = null;
   }
+  // The library's metalness map is one flat value. The number on the material says the same without a texture unit.
+  next.metalnessMap = null;
   if (!road && !std.map && quality !== "low") {
     const maps = getSurfaceMaps(surface, quality === "high" ? 8 : 4, quality);
     if (maps.map) {
@@ -234,7 +243,7 @@ export function applyMaterials(
       mesh.userData.fxFacade = true;
       mesh.userData.kind = mesh.userData.kind ?? "building";
     } else {
-      mesh.userData.surface = mesh.userData.surface ?? surface;
+      if (!mesh.userData.surface || mesh.userData.surface === "metal") mesh.userData.surface = surface;
     }
 
     const current = materialsOf(mesh);
@@ -269,6 +278,7 @@ export function applyMaterials(
     if (features.bevels && ribbon && quality !== "low") {
       const source = backups.get(mesh)?.geometry ?? mesh.geometry;
       mesh.updateWorldMatrix(true, false);
+      for (const material of materialsOf(mesh)) setEdgeWear(material, ribbon);
       const cameraLocal = cameraPos.clone();
       mesh.worldToLocal(cameraLocal);
       const rebuilt = rebuildNearbyRibbon(source, cameraLocal, quality, ribbon);
@@ -280,7 +290,7 @@ export function applyMaterials(
       const size = boxSizeOf(mesh.geometry);
       if (size && canBevelDimensions(size.w, size.h, size.d)) {
         const minDim = Math.min(size.w, size.h, size.d);
-        const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.055 : 0.08));
+        const radius = bevelRadiusFor(minDim, Boolean(mesh.userData.fxCar));
         const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
         mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
         stats.beveled += 1;
@@ -318,6 +328,7 @@ export function refreshBevels(
     if (ribbon) {
       const source = backups.get(mesh)?.geometry ?? mesh.geometry;
       mesh.updateWorldMatrix(true, false);
+      for (const material of materialsOf(mesh)) setEdgeWear(material, ribbon);
       const cameraLocal = cameraPos.clone();
       mesh.worldToLocal(cameraLocal);
       const rebuilt = rebuildNearbyRibbon(source, cameraLocal, quality, ribbon);
@@ -331,7 +342,7 @@ export function refreshBevels(
     const size = boxSizeOf(mesh.geometry);
     if (!size || !canBevelDimensions(size.w, size.h, size.d)) return;
     const minDim = Math.min(size.w, size.h, size.d);
-    const radius = Math.max(0.008, minDim * (mesh.userData.fxCar ? 0.055 : 0.08));
+    const radius = bevelRadiusFor(minDim, Boolean(mesh.userData.fxCar));
     const segments = bevelSegments(quality, meshDistanceToCamera(mesh, cameraPos));
     mesh.geometry = ownBevelGeometry(bevelBox(size.w, size.h, size.d, radius, segments));
     beveled += 1;
@@ -339,7 +350,7 @@ export function refreshBevels(
   return beveled;
 }
 
-export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: number, dirt: number, time: number, sssGate = 1, sssEnabled = true): void {
+export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: number, dirt: number, time: number, sssGate = 1, sssEnabled = true, crownReach = 0.0025): void {
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -363,6 +374,7 @@ export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: n
       uniforms.uSnow.value = snow;
       uniforms.uTime.value = time;
       uniforms.uSssGate.value = sssGate;
+      uniforms.uSssReach.value = crownReach;
       if (mesh.userData.surface === "carpaint" || mesh.userData.kind === "car" || mesh.userData.fxCar) uniforms.uDirt.value = dirt;
       if (!sssEnabled) {
         uniforms.uSss.value = 0;

@@ -2,7 +2,7 @@ import { softwareRenderer } from "../../render/software";
 import { applyMaterials, refreshBevels, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
 import { bevelBox, CAMERA_BEVEL_STEP } from "./bevel";
 import { createDirtState, dirtAmount, resetDirt, roadCost, stepDirt, type RoadCost } from "./imperfections";
-import { sssGate } from "./sss";
+import { activeSun, sssGate } from "./sss";
 import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
 import { mountPanel, loadToggles, saveToggles, type MaterialsToggles } from "./panel";
 import { disposeMaps, mapStats } from "./textures";
@@ -116,7 +116,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
       } else if (!state.inReplay) {
         stepDirt(dirt, dt, state.speedKmh, state.weather, state.wetness, toggles.imperfections);
       }
-      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time, sssGate(ctx.sun.intensity, state.timeOfDay), toggles.sss);
+      const sun = activeSun(ctx.scene, ctx.sun);
+      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time, sssGate(sun.intensity, state.timeOfDay), toggles.sss, sun.crownReach);
     },
     resize(_w: number, _h: number) {
       /* materials are resolution independent */

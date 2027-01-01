@@ -5,11 +5,28 @@ export const MIN_BEVEL_DIM = 0.055;
 export const MIN_BEVEL_RADIUS = 0.008;
 export const MAX_BEVEL_RADIUS_FACTOR = 0.42;
 export const CURB_THICKNESS = 0.16;
-export const CURB_BEVEL_RADIUS = 0.03;
+export const CURB_BEVEL_RADIUS = 0.05;
 export const BARRIER_THICKNESS = 0.16;
 export const BARRIER_BEVEL_RADIUS = 0.045;
 export const CAMERA_BEVEL_STEP = 6;
 export const NEARBY_CURB_TRIANGLE_BUDGET = 12000;
+
+/** Pressed panels round off over several centimetres. Anything tighter is under two pixels from the chase camera. */
+export const CAR_BEVEL_SHARE = 0.16;
+export const PROP_BEVEL_SHARE = 0.11;
+export const CAR_BEVEL_MAX = 0.075;
+export const PROP_BEVEL_MAX = 0.06;
+
+export function bevelRadiusFor(minDim: number, car: boolean): number {
+  const share = minDim * (car ? CAR_BEVEL_SHARE : PROP_BEVEL_SHARE);
+  return Math.max(MIN_BEVEL_RADIUS, Math.min(car ? CAR_BEVEL_MAX : PROP_BEVEL_MAX, share));
+}
+
+/** Width on screen, in pixels, of a rounded edge seen square on. */
+export function edgePixels(radius: number, distance: number, fovDegrees: number, screenHeight: number): number {
+  const arc = (radius * Math.PI) / 2;
+  return (arc / (2 * distance * Math.tan((fovDegrees * Math.PI) / 360))) * screenHeight;
+}
 
 const ownedGeometries = new Set<THREE.BufferGeometry>();
 
@@ -935,11 +952,6 @@ export function rebuildNearbyRibbon(
   merge.appendSourceTriangles(source, skipVertices);
   for (const segment of nearby) {
     const outward = outwardForSegment(segment, rawSegments);
-    if (kind === "curb") {
-      segment.color.r = Math.min(1, segment.color.r * 1.18 + 0.06);
-      segment.color.g = Math.min(1, segment.color.g * 1.16 + 0.055);
-      segment.color.b = Math.min(1, segment.color.b * 1.12 + 0.045);
-    }
     const solid = solidFromSegment(segment, outward, thickness, radius, segs, withColor);
     merge.append(solid);
     solid.dispose();

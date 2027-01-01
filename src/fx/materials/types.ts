@@ -94,6 +94,8 @@ export interface ShaderUniforms {
   uImperfection: { value: number };
   uSss: { value: number };
   uSssGate: { value: number };
+  uSssReach: { value: number };
+  uEdgeWear: { value: number };
   uThickness: { value: number };
   uFacadeGrime: { value: number };
   uDetailFade: { value: number };
