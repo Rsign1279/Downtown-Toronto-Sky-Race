@@ -105,9 +105,9 @@ function groundGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
-  const grass = new THREE.Color(0x6f8a48);
-  const meadow = new THREE.Color(0x8c9a58);
-  const sand = new THREE.Color(0xd2bf98);
+  const grass = new THREE.Color(0x55703a);
+  const meadow = new THREE.Color(0x768548);
+  const sand = new THREE.Color(0xcdbd99);
   const stone = new THREE.Color(0x77736a);
   const wet = new THREE.Color(0x55534a);
   const tarmac = new THREE.Color(0x62656a);
@@ -221,7 +221,7 @@ export function treeSpots(quality: SkylineQuality, clearings: Clearing[] = []): 
       const giant = random() < 0.12 ? 1.3 : 1;
       const radius = (conifer ? 3.1 + random() * 1.8 : spacing * (0.52 + random() * 0.24) * giant) * (near ? 1 : 1.04);
       const stretch = spacing > 20 ? 0.62 : 0.86;
-      const height = conifer ? 11 + random() * 8 : Math.min(21, Math.max(7.5, 6 + radius * 1.25 * stretch * (0.8 + random() * 0.5))) * (edge ? 0.94 : 1.04);
+      const height = conifer ? 11 + random() * 8 : Math.min(23, Math.max(6.5, (5 + radius * 1.15 * stretch) * (0.66 + random() * 0.7) * (0.8 + noise2(x / 70, z / 70 + 40) * 0.45))) * (edge ? 0.92 : 1.06);
       if (blocked(x, z, radius)) return;
       spots.push({
         x,
@@ -423,9 +423,12 @@ vec3 leafNoise(vec3 p) {
 }
 `;
 
+// The lake mirror is drawn with a strong depth bias. Low ground kilometres away needs a stronger one to stay on top.
+const ABOVE_WATER = { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -160 };
+
 /** Lambert has no roughness, so the surface pass leaves this leaf shader alone. */
 function leafMaterial(quality: SkylineQuality): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true });
+  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, ...ABOVE_WATER });
   material.name = "skyline-island-leaves";
   const fine = quality !== "low";
   material.onBeforeCompile = (shader) => {
@@ -445,21 +448,40 @@ function leafMaterial(quality: SkylineQuality): THREE.MeshLambertMaterial {
         vec3 leafFine = ${fine ? "leafNoise(vLeafWorld * 1.35)" : "vec3(0.5)"};
         float leafKeep = 1.0 - smoothstep(500.0, 1500.0, leafRange);
         float leafClump = leafBig.x * 0.62 + mix(0.5, leafFine.x, leafKeep) * 0.38;
-        diffuseColor.rgb *= 0.5 + 1.0 * smoothstep(0.22, 0.8, leafClump);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.12, 1.03, 0.78), smoothstep(0.55, 0.9, leafBig.y));`)
+        diffuseColor.rgb *= 0.62 + 0.72 * smoothstep(0.24, 0.78, leafClump);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.14, 1.02, 0.84), smoothstep(0.5, 0.9, leafBig.y));`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         // Gaps between leaves open up along the outline.
         float leafEdge = abs(dot(normal, normalize(vViewPosition)));
         if (leafEdge < (0.16 + 0.34 * leafFine.y) * smoothstep(0.35, 0.75, leafBig.z + leafFine.z * 0.35) * leafKeep) discard;
-        vec3 leafTilt = (leafBig - 0.5) * 1.1 + (leafFine - 0.5) * 0.9 * leafKeep;
+        vec3 leafTilt = (leafBig - 0.5) * 0.8 + (leafFine - 0.5) * 0.9 * leafKeep;
         normal = normalize(normal + (viewMatrix * vec4(leafTilt, 0.0)).xyz);`);
   };
   material.customProgramCacheKey = () => `skyline-leaves-v1-${fine ? "fine" : "plain"}`;
   return material;
 }
 
-const GREENS = [0x5f7d37, 0x4e6f34, 0x6e8a3f, 0x44622f, 0x7d9148, 0x577a45].map((hex) => new THREE.Color(hex));
-const SPRUCE = new THREE.Color(0x35513a);
+function groundMaterial(): THREE.MeshLambertMaterial {
+  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, ...ABOVE_WATER });
+  material.name = "skyline-island-ground";
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vLeafWorld;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvLeafWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>\n${LEAF_PARS}`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        vec3 turfBig = leafNoise(vec3(vLeafWorld.xz * 0.021, 2.0));
+        vec3 turfFine = leafNoise(vec3(vLeafWorld.xz * 0.22, 5.0));
+        diffuseColor.rgb *= (0.78 + 0.44 * turfBig.x) * (0.88 + 0.24 * turfFine.x);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.12, 1.0, 0.8), turfBig.y);`);
+  };
+  material.customProgramCacheKey = () => "skyline-island-ground-v1";
+  return material;
+}
+
+const GREENS = [0x44602f, 0x3a552c, 0x506b33, 0x334d2a, 0x5f7540, 0x3f5d38].map((hex) => new THREE.Color(hex));
+const SPRUCE = new THREE.Color(0x2b4434);
 
 export function buildIslands(quality: SkylineQuality, clearings: Clearing[] = []): THREE.Group {
   const density = DENSITY[quality];
@@ -467,7 +489,7 @@ export function buildIslands(quality: SkylineQuality, clearings: Clearing[] = []
   group.name = "skyline-islands";
   const ground = new THREE.Mesh(
     groundGeometry(),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.96, metalness: 0 }),
+    groundMaterial(),
   );
   ground.name = "skyline-island-ground";
   ground.userData.distant = true;

@@ -635,10 +635,10 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
   const bowlMat = mat(0xd0d6da, 0.58, 0.04);
   const bowlInner = mat(0xc5ced4, 0.66, 0.04);
   const rimMat = mat(0xd0d6da, 0.54, 0.04);
-  const roofMat = mat(0xe4e0d6, 0.42, 0.06);
-  const roofAlt = mat(0xe4e0d6, 0.44, 0.06);
+  const roofMat = mat(0xf0f0ec, 0.5, 0.02);
+  const roofAlt = mat(0xe9eae7, 0.52, 0.02);
   const seamMat = mat(0xd0d6da, 0.5, 0.06);
-  const hoopMat = mat(0xdcd8ce, 0.48, 0.06);
+  const hoopMat = mat(0xdadbd8, 0.52, 0.02);
 
   const rxOuter = spec.width * 0.5;
   const rzOuter = spec.depth * 0.5;
@@ -708,11 +708,9 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
 
   for (let i = 0; i < panelCount; i++) {
     const theta0 = i * ((Math.PI * 2) / panelCount) + seamGap * 0.5;
-    const open = i === 2 || i === 3 || i === 6;
-    const theta1 = theta0 + panelSpan * (open ? 0.42 : 1);
-    const panelPeak = open ? yRim + 10 : yPeak;
+    const theta1 = theta0 + panelSpan;
     const panel = new THREE.Mesh(
-      roofPanelGeometry(roofRx, roofRz, yRim, panelPeak, theta0, theta1, open ? phiMax * 0.38 : phiMax, 10, 12),
+      roofPanelGeometry(roofRx, roofRz, yRim, yPeak, theta0, theta1, phiMax, 10, 12),
       i % 2 === 0 ? roofMat : roofAlt,
     );
     panel.position.set(x, 0, z);
