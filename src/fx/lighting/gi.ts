@@ -2,8 +2,10 @@ import * as THREE from "three";
 import { CITY } from "../../world/cityData";
 import { CITY_BOUNDS } from "../../world/cityWorld";
 import { activeSunLight } from "../postfx/volumetrics";
+import { cityRelief, measureBounce, type Bounce, type BounceLight } from "./bounce";
 import { lightingBudget } from "./budgets";
-import type { FeatureRuntime, LightingContext, LightingQuality } from "./types";
+import { ENV_GREY, skyLookFor, type SkyLook } from "./look";
+import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
 
 const GRID = 96;
 
@@ -207,7 +209,85 @@ export function enclosedDarkerThanOpen(): { enclosed: number; open: number } {
   };
 }
 
-function patchMaterial(material: THREE.Material, uniforms: Record<string, THREE.IUniform>): void {
+/** Probes sit on fixed spots in the world, so the light never slides along with the car. */
+const LATTICE = 4;
+const SPACING = 12;
+
+// Shared by every runtime, because cached landmark materials outlive a scene rebuild.
+const giUniforms = {
+  giEnabled: { value: 1 },
+  /** Light from walls onto level ground, one entry per probe. The fourth number is the open share of the sky, or -1 indoors. */
+  giGround: { value: Array.from({ length: LATTICE * LATTICE }, () => new THREE.Vector4(0, 0, 0, 1)) },
+  giOrigin: { value: new THREE.Vector2() },
+  giCenter: { value: new THREE.Vector3() },
+  giEast: { value: new THREE.Vector3() },
+  giWest: { value: new THREE.Vector3() },
+  giNorth: { value: new THREE.Vector3() },
+  giSouth: { value: new THREE.Vector3() },
+  giUp: { value: new THREE.Vector4(0, 0, 0, 1) },
+  giFloor: { value: new THREE.Vector3() },
+  giOpenSide: { value: 1 },
+  giSkyTint: { value: new THREE.Vector3(1, 1, 1) },
+};
+
+// The fill from the sky is about half again as strong here as outside, so that shade stays readable.
+// Light from the walls is raised by the same share, which keeps the balance between the two natural.
+export const WALL_GAIN = 1.5;
+
+const GI_PARS = `
+varying vec3 vLightingWorldPos;
+uniform float giEnabled;
+uniform vec4 giGround[${LATTICE * LATTICE}];
+uniform vec2 giOrigin;
+uniform vec3 giCenter;
+uniform vec3 giEast;
+uniform vec3 giWest;
+uniform vec3 giNorth;
+uniform vec3 giSouth;
+uniform vec4 giUp;
+uniform vec3 giFloor;
+uniform float giOpenSide;
+uniform vec3 giSkyTint;
+vec4 giGroundAt(vec2 spot) {
+  vec2 at = clamp((spot - giOrigin) / ${SPACING.toFixed(1)}, vec2(0.0), vec2(${(LATTICE - 1).toFixed(1)} - 0.001));
+  ivec2 cell = ivec2(at);
+  vec2 part = fract(at);
+  vec4 sum = vec4(0.0);
+  float weight = 0.0;
+  for (int i = 0; i < 4; i++) {
+    ivec2 corner = ivec2(i & 1, i >> 1);
+    vec4 probe = giGround[(cell.y + corner.y) * ${LATTICE} + cell.x + corner.x];
+    vec2 near = mix(1.0 - part, part, vec2(corner));
+    // Probes inside a building know nothing about the street.
+    float share = near.x * near.y * step(0.0, probe.w);
+    sum += probe * share;
+    weight += share;
+  }
+  return weight > 0.02 ? sum / weight : giUp;
+}`;
+
+const GI_APPLY = `#include <lights_fragment_end>
+        if (giEnabled > 0.5) {
+          vec3 giNormal = inverseTransformDirection(normal, viewMatrix);
+          vec3 giShare = giNormal * giNormal;
+          float giHeight = max(vLightingWorldPos.y, 0.0);
+          // The probes describe the street around the car. High facades and far blocks keep the plain sky light.
+          float giReach = (1.0 - smoothstep(30.0, 110.0, giHeight)) * (1.0 - smoothstep(110.0, 320.0, distance(vLightingWorldPos.xz, giCenter.xz)));
+          vec4 giFlat = giGroundAt(vLightingWorldPos.xz);
+          float giUpper = giNormal.y > 0.0 ? giShare.y : 0.0;
+          float giLower = giShare.y - giUpper;
+          vec3 giWalls = giUpper * giFlat.rgb
+            + giShare.x * (giNormal.x > 0.0 ? giEast : giWest)
+            + giShare.z * (giNormal.z > 0.0 ? giNorth : giSouth);
+          vec3 giRoad = giFloor * (giLower + 0.5 * (giShare.x + giShare.z)) * exp(-giHeight / 16.0);
+          vec3 giBounce = (giWalls + giRoad) * giReach * ${WALL_GAIN.toFixed(2)};
+          float giOpen = mix(giOpenSide, giFlat.w, giShare.y);
+          reflectedLight.indirectDiffuse *= mix(1.0, mix(0.42, 1.0, giOpen), giReach);
+          reflectedLight.indirectDiffuse *= mix(vec3(1.0), giSkyTint, giUpper * giOpen);
+          reflectedLight.indirectDiffuse += giBounce * BRDF_Lambert(material.diffuseColor);
+        }`;
+
+function patchMaterial(material: THREE.Material): void {
   const mat = material as THREE.MeshStandardMaterial;
   if (!mat.isMeshStandardMaterial && !(material as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) return;
   if (material.userData.lightingGi) return;
@@ -216,54 +296,56 @@ function patchMaterial(material: THREE.Material, uniforms: Record<string, THREE.
   const previousKey = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     previous?.call(material, shader, renderer);
-    shader.uniforms.giSkyVis = uniforms.giSkyVis!;
-    shader.uniforms.giBounce = uniforms.giBounce!;
-    shader.uniforms.giEnabled = uniforms.giEnabled!;
+    Object.assign(shader.uniforms, giUniforms);
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vLightingWorldPos;")
       .replace(
-        "#include <worldpos_vertex>",
-        "#include <worldpos_vertex>\nvLightingWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;",
-      );
-    if (!shader.vertexShader.includes("vLightingWorldPos =")) {
-      shader.vertexShader = shader.vertexShader.replace(
         "#include <project_vertex>",
-        "vLightingWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>",
+        `#include <project_vertex>
+        vec4 giWorld = vec4(transformed, 1.0);
+        #ifdef USE_BATCHING
+          giWorld = batchingMatrix * giWorld;
+        #endif
+        #ifdef USE_INSTANCING
+          giWorld = instanceMatrix * giWorld;
+        #endif
+        vLightingWorldPos = (modelMatrix * giWorld).xyz;`,
       );
-    }
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        "#include <common>",
-        "#include <common>\nvarying vec3 vLightingWorldPos;\nuniform float giSkyVis;\nuniform vec3 giBounce;\nuniform float giEnabled;",
-      )
-      .replace(
-        "#include <lights_fragment_end>",
-        `#include <lights_fragment_end>
-        if (giEnabled > 0.5) {
-          float canyon = mix(0.42, 1.0, giSkyVis);
-          reflectedLight.indirectDiffuse *= canyon;
-          reflectedLight.indirectDiffuse += giBounce * (1.0 - giSkyVis) * BRDF_Lambert(material.diffuseColor);
-        }`,
-      );
+      .replace("#include <common>", `#include <common>\n${GI_PARS}`)
+      .replace("#include <lights_fragment_end>", GI_APPLY);
   };
   material.customProgramCacheKey = () => `${previousKey()}|lighting-gi`;
   material.needsUpdate = true;
 }
 
-// Shared by every runtime, because cached landmark materials outlive a scene rebuild.
-const giUniforms = {
-  giSkyVis: { value: 1 },
-  giBounce: { value: new THREE.Vector3(0.5, 0.5, 0.5) },
-  giEnabled: { value: 1 },
-};
+type Triple = [number, number, number];
+
+/** Light a level, open surface gets from the whole sky, matching the sky map and the flat fill together. */
+export function skyLight(look: SkyLook): Triple {
+  const raw = [0, 1, 2].map((c) => look.middle[c]! * 0.6 + look.horizon[c]! * 0.4);
+  const grey = raw[0]! * 0.2126 + raw[1]! * 0.7152 + raw[2]! * 0.0722;
+  const fill = new THREE.Color().setHex(look.hemiSky).toArray();
+  return raw.map((value, c) =>
+    Math.PI * (value * (1 - ENV_GREY) + grey * ENV_GREY) * look.envGain * look.environment + fill[c]! * look.hemi) as Triple;
+}
 
 export function createGi(ctx: LightingContext): FeatureRuntime {
   let enabled = true;
   let quality: LightingQuality = ctx.quality;
   const uniforms = giUniforms;
   uniforms.giEnabled.value = 1;
-  let lastKey = "";
-  getHeightfield();
+  const relief = cityRelief();
+  const probes = new Map<string, Bounce | null>();
+  const light: BounceLight = { sun: [0, 0, 0], toSun: { x: 0, y: 1, z: 0 }, sky: [0, 0, 0] };
+  const ahead = new THREE.Vector3();
+  const measuredAt = new THREE.Vector3(Infinity, 0, Infinity);
+  const last = new THREE.Vector3(Infinity, 0, Infinity);
+  let lightKey = "";
+  let corner = "";
+  let goal: Bounce | null = null;
+  let snap = true;
+  let measured = 0;
 
   const apply = (): void => {
     ctx.scene.traverse((object) => {
@@ -272,8 +354,76 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
       if (mesh.userData.kind === "water" || mesh.userData.surface === "water") return;
       const material = mesh.material;
       const list = Array.isArray(material) ? material : [material];
-      for (const item of list) if (item) patchMaterial(item, uniforms);
+      for (const item of list) if (item) patchMaterial(item);
     });
+  };
+
+  const readLight = (state: LightingFrameState, sunDirection: THREE.Vector3): void => {
+    const look = skyLookFor(state.timeOfDay, state.weather);
+    const sun = activeSunLight(ctx.sun);
+    light.sun = [sun.color.r * sun.intensity, sun.color.g * sun.intensity, sun.color.b * sun.intensity];
+    light.toSun = { x: sunDirection.x, y: sunDirection.y, z: sunDirection.z };
+    light.sky = skyLight(look);
+    const key = [state.timeOfDay, state.weather, ...light.sun.map((v) => v.toFixed(2))].join("|");
+    if (key === lightKey) return;
+    lightKey = key;
+    probes.clear();
+    corner = "";
+    measuredAt.set(Infinity, 0, Infinity);
+    snap = true;
+    // Ground that only sees the sky leans to the colour of that sky. Brightness stays where it was.
+    const [r, g, b] = light.sky;
+    const grey = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    uniforms.giSkyTint.value.set(r / grey, g / grey, b / grey).lerp(new THREE.Vector3(1, 1, 1), 0.55);
+  };
+
+  const probeAt = (col: number, row: number): Bounce | null => {
+    const key = `${col},${row}`;
+    const known = probes.get(key);
+    if (known !== undefined) return known;
+    const x = col * SPACING;
+    const z = row * SPACING;
+    measured += 1;
+    const probe = relief.height(x, z) > 3 ? null : measureBounce(relief, x, z, light);
+    probes.set(key, probe);
+    return probe;
+  };
+
+  // A few probes a frame are enough at full speed. The window only moves once all of its probes are known.
+  const moveLattice = (x: number, z: number): void => {
+    const col = Math.round(x / SPACING - (LATTICE - 1) / 2);
+    const row = Math.round(z / SPACING - (LATTICE - 1) / 2);
+    if (`${col},${row}` === corner) return;
+    const budget = snap ? Infinity : 2;
+    const start = measured;
+    const found: Array<Bounce | null> = [];
+    for (let j = 0; j < LATTICE; j++) {
+      for (let i = 0; i < LATTICE; i++) {
+        if (measured - start >= budget && !probes.has(`${col + i},${row + j}`)) return;
+        found.push(probeAt(col + i, row + j));
+      }
+    }
+    corner = `${col},${row}`;
+    uniforms.giOrigin.value.set(col * SPACING, row * SPACING);
+    found.forEach((probe, i) => {
+      if (probe) uniforms.giGround.value[i]!.set(...probe.up, probe.openUp);
+      else uniforms.giGround.value[i]!.set(0, 0, 0, -1);
+    });
+    if (probes.size > 400) probes.clear();
+  };
+
+  const ease = (t: number): void => {
+    if (!goal) return;
+    const blend = (to: THREE.Vector3, from: Triple): void => {
+      to.set(to.x + (from[0] - to.x) * t, to.y + (from[1] - to.y) * t, to.z + (from[2] - to.z) * t);
+    };
+    blend(uniforms.giEast.value, goal.east);
+    blend(uniforms.giWest.value, goal.west);
+    blend(uniforms.giNorth.value, goal.north);
+    blend(uniforms.giSouth.value, goal.south);
+    blend(uniforms.giFloor.value, goal.floor);
+    uniforms.giUp.value.lerp(new THREE.Vector4(...goal.up, goal.openUp), t);
+    uniforms.giOpenSide.value += (goal.openSide - uniforms.giOpenSide.value) * t;
   };
 
   return {
@@ -284,50 +434,47 @@ export function createGi(ctx: LightingContext): FeatureRuntime {
     setQuality(q) {
       quality = q;
     },
-    update(_dt, state) {
+    update(dt, state, sunDirection) {
       if (!enabled) return;
       uniforms.giEnabled.value = 1;
       apply();
-      const p = ctx.camera.position;
-      const vis = skyVisibilityAt(p.x, Math.max(1.2, p.y * 0.15), p.z);
-      const bounce = bounceAt(p.x, p.z);
-      uniforms.giSkyVis.value = vis;
-      const light = facadeLight(ctx.sun, ctx.hemi);
-      uniforms.giBounce.value.set(bounce.r * light.r, bounce.g * light.g, bounce.b * light.b);
-      const key = `${state.timeOfDay}|${state.weather}`;
-      if (key !== lastKey) {
-        lastKey = key;
-        const hemi = ctx.hemi;
-        if (state.timeOfDay === "night") {
-          hemi.color.setHex(0x6d82a8);
-          hemi.groundColor.setHex(0x12100e);
-          hemi.intensity = 0.12;
-        } else if (state.timeOfDay === "dusk") {
-          hemi.color.setHex(state.weather === "rain" ? 0x8aa0b8 : 0xffc8a0);
-          hemi.groundColor.setHex(0x3a2a22);
-          hemi.intensity = 0.28;
-        } else if (state.weather !== "dry") {
-          hemi.color.setHex(0xd5dee6);
-          hemi.groundColor.setHex(0x3d4440);
-          hemi.intensity = 0.4;
-        } else {
-          hemi.color.setHex(0xe7f2ff);
-          hemi.groundColor.setHex(0x3d4a3a);
-          hemi.intensity = 0.42;
-        }
+      readLight(state, sunDirection);
+      // The street the player looks at, a little ahead of the camera.
+      ctx.camera.getWorldDirection(ahead);
+      const flat = Math.hypot(ahead.x, ahead.z) || 1;
+      const lead = Math.min(10, 10 * flat);
+      const x = ctx.camera.position.x + (ahead.x / flat) * lead;
+      const z = ctx.camera.position.z + (ahead.z / flat) * lead;
+      if (Math.hypot(x - last.x, z - last.z) > 30) snap = true;
+      last.set(x, 0, z);
+      uniforms.giCenter.value.set(x, 0, z);
+      moveLattice(x, z);
+      if (snap || Math.hypot(x - measuredAt.x, z - measuredAt.z) > 4) {
+        // Over a roof there is no street to describe, so the last one stays.
+        if (relief.height(x, z) <= 3 || !goal) goal = measureBounce(relief, x, z, light);
+        measuredAt.set(x, 0, z);
       }
+      ease(snap ? 1 : 1 - Math.exp(-Math.max(dt, 0) / 0.45));
+      snap = false;
     },
     resize() {},
     dispose() {
       uniforms.giEnabled.value = 0;
+      probes.clear();
     },
     stats() {
+      const budget = lightingBudget(quality);
       return {
         enabled,
-        probes: lightingBudget(quality).probeX * lightingBudget(quality).probeY * lightingBudget(quality).probeZ,
+        probes: budget.probeX * budget.probeY * budget.probeZ,
         baked: true,
-        skyOcclusion: uniforms.giSkyVis.value,
+        skyOcclusion: uniforms.giUp.value.w,
         colorBleed: true,
+        streetProbes: LATTICE * LATTICE,
+        measured,
+        wallRed: uniforms.giUp.value.x,
+        wallBlue: uniforms.giUp.value.z,
+        floorRed: uniforms.giFloor.value.x,
       };
     },
   };

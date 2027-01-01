@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { Sky } from "three/examples/jsm/objects/Sky.js";
 import { lightingBudget } from "./budgets";
 import { CLOUD_SAMPLE, cloudBudget, createCloudPanorama } from "./clouds";
-import { skyLookFor, type SkyLook } from "./look";
+import { ENV_GREY, skyLookFor, type SkyLook } from "./look";
 import { skySunDirectionFor, weatherClouds } from "./sun";
 import type { FeatureRuntime, LightingContext, LightingFrameState, LightingQuality } from "./types";
 
@@ -59,7 +59,7 @@ const SKY_GRADE = [
   "mapped = mix(lookHorizon, clear, smoothstep(0.0, 0.045, viewDir.y));",
   "if (envPass > 0.5) {",
   // Open shade is cool, not navy. Haze and bright walls take some of the blue out before it lands.
-  "  mapped = mix(mapped, vec3(dot(mapped, vec3(0.2126, 0.7152, 0.0722))), 0.45);",
+  `  mapped = mix(mapped, vec3(dot(mapped, vec3(0.2126, 0.7152, 0.0722))), ${ENV_GREY.toFixed(2)});`,
   "  mapped = mix(lookGround, mapped, smoothstep(-0.12, 0.02, viewDir.y)) * envGain;",
   "}",
   "gl_FragColor = vec4(max(mapped, vec3(0.0)), 1.0);",

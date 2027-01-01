@@ -35,6 +35,7 @@ export const SHOTS = [
   { id: "bevel-chase", time: "day", weather: "dry", street: [-1.6, 2.6, -6.5, 16, 0.6] },
   { id: "sss-backlit", time: "morning", weather: "dry", street: [-3, 2.2, 6, 24, 7] },
   { id: "sss-frontlit", time: "dusk", weather: "dry", street: [-3, 2.2, 6, 24, 7] },
+  { id: "gi-bounce", time: "day", weather: "dry", pose: [-1383, 2.8, 112, -1345, 1.2, 122.7] },
   { id: "pbr-chase", time: "day", weather: "dry", street: [3, 2.8, -8, 16, 1] },
   { id: "morning-0731", time: "morning", weather: "dry", pose: [-40, 240, 680, -240, 60, -20] },
   { id: "clouds-day", time: "day", weather: "dry", pose: [-80, 280, 620, -260, 330, -40] },
