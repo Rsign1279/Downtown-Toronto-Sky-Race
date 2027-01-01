@@ -132,9 +132,27 @@ async function recordProof(page) {
     "-frames:v", "120", "-c:v", "libx264", "-pix_fmt", "yuv420p", dir + "/crowd.mp4"]);
 }
 
+// Models are still being unpacked after the last request. Waits until what is in the scene holds still for two
+// seconds. No frame is drawn meanwhile, so every run goes on from the same frame count.
+async function propsPlaced(page) {
+  const placed = () => page.evaluate(() => JSON.stringify([window.__fx.dressing.stats(), window.__fx.materials.stats()]));
+  let last = await placed();
+  for (let quiet = 0, tries = 0; quiet < 4; tries++) {
+    if (tries > 120) throw new Error("The scene never stopped loading");
+    await page.waitForTimeout(500);
+    const now = await placed();
+    quiet = now === last ? quiet + 1 : 0;
+    last = now;
+  }
+}
+
 async function checkShots(page, failures) {
   const pending = new Map();
   await mkdir(output, { recursive: true });
+  // Props that load after the first frame keep stale shadows until the camera moves, so a slow machine would
+  // start from a different picture. One unused look from somewhere else brings every start to the same state.
+  const elsewhere = "dressing.streets";
+  await page.evaluate(capture, { name: elsewhere, shot: shots[elsewhere], on: true });
   for (const [name, shot] of Object.entries(shots)) {
     let off;
     for (const on of [false, true]) {
@@ -191,6 +209,7 @@ try {
     throw new Error("Update visual shot list for runtime switches: " + inventory.join(", "));
   }
   await page.waitForLoadState("networkidle");
+  await propsPlaced(page);
   if (proof) await recordProof(page);
   else await checkShots(page, failures);
   if (failures.length) throw new Error(failures.join("\n"));
