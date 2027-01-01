@@ -195,12 +195,13 @@ function crown(volumes: TowerVolume[], ring: Ring, y0: number, top: number, limi
   const screen = (bottom: number, height: number, l: number, w: number, offset = 0) => {
     const y1 = clampTop(bottom + height, limit);
     if (y1 - bottom < 1) return;
-    volumes.push({
-      ring: plate(frame.cx + frame.ux * offset, frame.cz + frame.uz * offset, frame.ux, frame.uz, frame.halfL * l, frame.halfW * w, 0),
-      y0: bottom,
-      y1,
-      part: "screen",
-    });
+    // On an L or U shaped plan the middle can be open air, so shrink until the box stands on roof or leave it out.
+    for (const scale of [1, 0.75, 0.5]) {
+      const box = plate(frame.cx + frame.ux * offset, frame.cz + frame.uz * offset, frame.ux, frame.uz, frame.halfL * l * scale, frame.halfW * w * scale, 0);
+      if (!fits(box, ring)) continue;
+      volumes.push({ ring: box, y0: bottom, y1, part: "screen" });
+      return;
+    }
   };
   if (span < 30 || frame.halfW < 5) {
     shaft(top - 3.4);
@@ -230,12 +231,8 @@ function crown(volumes: TowerVolume[], ring: Ring, y0: number, top: number, limi
     shaft(top - rise);
     for (const side of [-1, 1]) {
       const across = frame.halfW * 0.88 - 0.6;
-      volumes.push({
-        ring: plate(frame.cx - frame.uz * across * side, frame.cz + frame.ux * across * side, frame.ux, frame.uz, frame.halfL * 0.8, 0.55, 0),
-        y0: top - rise,
-        y1: top,
-        part: "fin",
-      });
+      const wall = plate(frame.cx - frame.uz * across * side, frame.cz + frame.ux * across * side, frame.ux, frame.uz, frame.halfL * 0.8, 0.55, 0);
+      if (fits(wall, ring)) volumes.push({ ring: wall, y0: top - rise, y1: top, part: "fin" });
     }
     screen(top - rise, rise - 1.4, 0.5, 0.42);
   } else {
@@ -337,7 +334,7 @@ export function planTower(input: TowerInput, tolerance = 0.35): TowerPlan {
   }
 
   // Podium street wall, then the mapped outline pulled back from the kerb.
-  const podium = Math.min(height * 0.3, 6 + (input.id % 5) * 1.7);
+  const podium = Math.min(height * 0.3, 6 + (Math.abs(input.id) % 5) * 1.7);
   const back = area > 620 && ring.length <= 14 ? 0.9 : 1;
   const volumes: TowerVolume[] = [{ ring, y0: base, y1: podium, part: "podium" }];
   const parts = tower(back < 1 ? inset(ring, back) : ring, podium, top, height, random, input.office);
