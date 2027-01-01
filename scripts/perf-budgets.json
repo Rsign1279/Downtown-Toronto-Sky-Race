@@ -1,0 +1,11 @@
+{
+  "*": { "medianMs": 100, "gpuMs": 1, "calls": 30, "triangles": 75000, "textures": 8, "programs": 6 },
+  "postfx.motionBlur": { "gpuMs": 0.8, "calls": 3, "triangles": 6, "textures": 3, "programs": 3 },
+  "postfx.ssr": { "gpuMs": 2, "calls": 6, "triangles": 12, "textures": 6, "programs": 6 },
+  "postfx.filmGrade": { "gpuMs": 0.3, "calls": 1, "triangles": 2, "textures": 3, "programs": 1 },
+  "surfaces.noise": { "gpuMs": 0.5, "calls": 4, "triangles": 10000, "textures": 4, "programs": 4 },
+  "cars.reflections": { "gpuMs": 0.8, "calls": 6, "triangles": 10000, "textures": 3, "programs": 3 },
+  "cars.contactShadow": { "gpuMs": 0.3, "calls": 6, "triangles": 500, "textures": 2, "programs": 2 },
+  "streetlamps.fixtures": { "gpuMs": 0.6, "calls": 12, "triangles": 50000, "textures": 4, "programs": 3 },
+  "streetlamps.glow": { "gpuMs": 0.5, "calls": 6, "triangles": 10000, "textures": 2, "programs": 2 }
+}

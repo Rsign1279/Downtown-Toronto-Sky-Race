@@ -9,6 +9,7 @@ import { bindControls, sampleControls, setControlSettings } from "./input/contro
 import { createCarView, type CarView } from "./render/carMesh";
 import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
+import { createGpuTimer } from "./fx/postfx/gpuTimer";
 import { finishDrawing, softwareRenderer } from "./render/software";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
@@ -272,19 +273,30 @@ function updateView(dt: number, inMenu: boolean): void {
   skyline?.alignCamera();
 }
 
-let frameStats = { calls: 0, triangles: 0 };
+// The benchmark advances the race once per presentation, independent of GPU speed.
+const perfWindow = window as Window & { __PERF_GPU__?: boolean; __PERF_FIXED__?: boolean };
+const emptyFrame = { calls: 0, triangles: 0, textures: 0, programs: 0, gpuMs: null as number | null, gpuPending: false };
+let frameStats = emptyFrame;
+let gpuTimer: ReturnType<typeof createGpuTimer> | null = null;
 
 function presentScene(): void {
   const info = view.renderer.info;
   const autoReset = info.autoReset;
   info.autoReset = false;
   info.reset();
+  const stats = { ...emptyFrame };
+  if (gpuTimer === null && perfWindow.__PERF_GPU__) {
+    gpuTimer = createGpuTimer(view.renderer.getContext() as WebGL2RenderingContext);
+  }
+  const endTimer = gpuTimer?.(stats);
   try {
     lighting?.preRender();
     if (postfx) postfx.render();
     else view.renderer.render(view.scene, view.camera);
-    frameStats = { calls: info.render.calls, triangles: info.render.triangles };
+    frameStats = Object.assign(stats, { calls: info.render.calls, triangles: info.render.triangles,
+      textures: info.memory.textures, programs: info.programs?.length ?? 0 });
   } finally {
+    endTimer?.();
     info.autoReset = autoReset;
   }
 }
@@ -886,7 +898,8 @@ function frame(now: number): void {
 }
 
 function drawFrame(now: number): void {
-  const dt = Math.min(1, Math.max(0, (now - last) / 1000));
+  const dt = perfWindow.__PERF_FIXED__ ? 1 / 30 : Math.min(1, Math.max(0, (now - last) / 1000));
+  if (perfWindow.__PERF_FIXED__) simulate(dt);
   last = now;
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
@@ -925,6 +938,7 @@ function drawFrame(now: number): void {
 
 // Moves the race up to the present, and the camera with it.
 function catchUp(now: number): void {
+  if (perfWindow.__PERF_FIXED__) return;
   const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
   lastSim = now;
   simulate(elapsed);
@@ -963,7 +977,7 @@ export interface RaceTestHook {
   setAssists: (assists: { abs?: boolean; tractionControl?: boolean; stabilityControl?: boolean }) => void;
   setCamera: (mode: CameraMode) => void;
   lookAt: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => void;
-  renderStats: () => { calls: number; triangles: number };
+  renderStats: () => typeof frameStats;
   graphics: () => { quality: string; pixelRatio: number; fogFar: number; shadows: boolean; particles: number; streetLights: number };
   setWeather: (weather: Weather) => void;
   setTimeOfDay: (time: TimeOfDay) => void;
