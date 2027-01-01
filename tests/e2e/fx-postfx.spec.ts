@@ -162,3 +162,151 @@ test("replay and menu keep the HUD readable with depth of field available", asyn
   expect(focus.focusDistance).toBeGreaterThan(1);
   expect(focus.focusDistance).toBeLessThan(80);
 });
+
+test("motion blur softens roadside detail at speed and preserves the chase car", async ({ page }) => {
+  test.setTimeout(300000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+  // Match the software renderer's native width to measure edges before upscaling.
+  await page.setViewportSize({ width: 400, height: 240 });
+  await page.goto("/");
+  await page.waitForFunction(() => window.__RACE_TEST__?.ready);
+  const result = await page.evaluate(() => {
+    const race = window.__RACE_TEST__!;
+    const gl = document.querySelector<HTMLCanvasElement>("#view")!.getContext("webgl2")!;
+    const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+    const fx = (window as unknown as { __fx: { postfx: {
+      module: import("../../src/fx/postfx").PostfxModule;
+    } } }).__fx.postfx.module;
+
+    race.start("free-roam");
+    race.setCamera("chase");
+    race.setInput({ throttle: 1 });
+    fx.setEnabled("grading", false); // Keep auto exposure fixed between draws.
+
+    function read() {
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) throw new Error("WebGL readback failed");
+      const stats = fx.stats();
+      if (Object.values(stats).some((n) => typeof n === "number" && !Number.isFinite(n))) {
+        throw new Error("Non-finite postfx stats");
+      }
+      let dark = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i]! + pixels[i + 1]! + pixels[i + 2]! < 9) dark++;
+      }
+      if (dark > width * height * 0.9) throw new Error("Black chase frame");
+      return pixels;
+    }
+
+    function difference(a: Uint8Array, b: Uint8Array) {
+      let sum = 0;
+      for (let i = 0; i < a.length; i++) {
+        if (i % 4 !== 3) sum += Math.abs(a[i]! - b[i]!);
+      }
+      return sum / (width * height * 3);
+    }
+
+    // GL rows start at the bottom. At either roadside, measure horizontal
+    // (roughly along motion) and vertical (perpendicular) detail separately.
+    function gradients(pixels: Uint8Array) {
+      let roadX = 0;
+      let roadY = 0;
+      let car = 0;
+      function luma(i: number) {
+        return 0.2126 * pixels[i]! + 0.7152 * pixels[i + 1]! + 0.0722 * pixels[i + 2]!;
+      }
+      for (let y = 1; y < height; y++) {
+        for (let x = 1; x < width; x++) {
+          const u = Math.abs(x / width - 0.5);
+          const v = y / height;
+          const i = (y * width + x) * 4;
+          const dx = luma(i) - luma(i - 4);
+          const dy = luma(i) - luma(i - width * 4);
+          if (u > 0.3 && v > 0.22 && v < 0.64) {
+            roadX += dx * dx;
+            roadY += dy * dy;
+          }
+          if (u < 0.1 && v > 0.2 && v < 0.45) {
+            car += dx * dx + dy * dy;
+          }
+        }
+      }
+      return { roadX, roadY, car };
+    }
+
+    function compare() {
+      fx.setEnabled("motionBlur", false);
+      race.advanceRace(0);
+      const previous = race.cameraPose();
+      race.advanceRace(1 / 60);
+      const current = race.cameraPose();
+      const state = race.getState();
+      const baseline = read();
+      // Repeat the same camera movement on a frozen scene so toggling off
+      // cannot pass just because the camera stopped or the car moved.
+      function render(enabled: boolean) {
+        fx.setEnabled("motionBlur", enabled);
+        for (const pose of [previous, current]) {
+          const dx = (state.position.x - current.x) / 8.2;
+          const dz = (state.position.z - current.z) / 8.2;
+          race.lookAt(pose.x, pose.y, pose.z, pose.x + dx * 15.2, pose.y - 2.1, pose.z + dz * 15.2);
+          fx.render();
+        }
+        return read();
+      }
+      const blurred = render(true);
+      const strength = fx.stats().motionBlurStrength;
+      const restored = render(false);
+      race.setCamera("chase");
+      return {
+        travel: Math.hypot(current.x - previous.x, current.z - previous.z),
+        speed: state.speedKmh, strength, before: gradients(baseline), after: gradients(blurred),
+        mad: difference(baseline, blurred), restored: difference(baseline, restored),
+      };
+    }
+
+    race.step(2 * 120);
+    const slow = compare();
+    // Steer with the bend on Front Street West to stay clear of the sidewalk.
+    race.step(7 * 120 - 2);
+    race.setInput({ steer: 0.022 });
+    race.step(120);
+    race.setInput({ steer: 0 });
+    race.step(6 * 120);
+    const fast = compare();
+    // Once the blur target is warm, toggles must reuse GPU texture storage.
+    let textures = 0;
+    const create = gl.createTexture.bind(gl);
+    const remove = gl.deleteTexture.bind(gl);
+    gl.createTexture = () => { textures++; return create(); };
+    gl.deleteTexture = (texture) => { if (texture) textures--; remove(texture); };
+    for (let i = 0; i < 6; i++) {
+      fx.setEnabled("motionBlur", i % 2 === 0);
+      race.advanceRace(1 / 60);
+      read();
+    }
+    return { slow, fast, textures };
+  });
+
+  const { slow, fast } = result;
+  const evidence = JSON.stringify(result);
+  await test.info().attach("motion-blur-metrics", { body: evidence, contentType: "application/json" });
+  await expect(page.locator(".street")).toBeVisible();
+  expect(slow.speed, evidence).toBeGreaterThan(20);
+  expect(slow.speed, evidence).toBeLessThan(40);
+  expect(slow.mad, evidence).toBeLessThan(2);
+  expect(fast.speed, evidence).toBeGreaterThanOrEqual(150);
+  expect(fast.travel, evidence).toBeCloseTo(fast.speed / 3.6 / 60, 1);
+  expect(fast.strength, evidence).toBeGreaterThan(0);
+  expect(fast.after.roadX / fast.before.roadX, evidence).toBeLessThanOrEqual(0.8);
+  expect(fast.after.roadY / fast.before.roadY, evidence).toBeLessThanOrEqual(0.8);
+  expect(Math.abs(fast.after.car / fast.before.car - 1), evidence).toBeLessThan(0.05);
+  expect(fast.restored, evidence).toBeLessThan(1);
+  expect(result.textures, evidence).toBeLessThanOrEqual(0);
+  expect(errors).toEqual([]);
+});
