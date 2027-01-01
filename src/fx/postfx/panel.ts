@@ -1,4 +1,4 @@
-import type { DofMode, GradeLook, PostfxToggles } from "./types";
+import { FILM_PRESETS, type FilmPreset, type DofMode, type GradeLook, type PostfxToggles } from "./types";
 
 export function mountPanel(
   toggles: PostfxToggles,
@@ -13,6 +13,8 @@ export function mountPanel(
     style.textContent = `
       #postfx-panel {
         position: fixed;
+        max-height: calc(100vh - 32px);
+        overflow: auto;
         right: 16px;
         top: 16px;
         z-index: 4;
@@ -48,8 +50,17 @@ export function mountPanel(
           <option value="natural">Natural</option>
           <option value="cinematic">Cinematic</option>
           <option value="vivid">Vivid</option>
+          <option value="film">Film</option>
         </select>
       </label>
+      <div data-film hidden>
+        <label><span>Preset</span><select data-fx="filmPreset">
+          ${Object.entries(FILM_PRESETS).map(([key, name]) => `<option value="${key}">${name}</option>`).join("")}
+        </select></label>
+        <label><span>Film grain</span><input type="checkbox" data-fx="grain"/></label>
+        <label><span>Vignette</span><input type="checkbox" data-fx="vignette"/></label>
+        <small>Grain and vignette apply on medium and high.</small>
+      </div>
       <label><span>DOF mode</span>
         <select data-fx="dofMode">
           <option value="off">Off</option>
@@ -66,6 +77,11 @@ export function mountPanel(
   if (hide) hide.textContent = "Post FX";
 
   const sync = (next: PostfxToggles) => {
+    root.querySelector<HTMLElement>("[data-film]")!.hidden = next.look !== "film";
+    root.querySelector<HTMLSelectElement>('[data-fx="filmPreset"]')!.value = next.filmPreset;
+    for (const id of ["grain", "vignette"] as const) {
+      root.querySelector<HTMLInputElement>(`[data-fx="${id}"]`)!.checked = next[id];
+    }
     (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked = next.bloom;
     (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked = next.grading;
     (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked = next.dof;
@@ -76,6 +92,9 @@ export function mountPanel(
   sync(toggles);
 
   const read = (): PostfxToggles => ({
+    filmPreset: root.querySelector<HTMLSelectElement>('[data-fx="filmPreset"]')!.value as FilmPreset,
+    grain: root.querySelector<HTMLInputElement>('[data-fx="grain"]')!.checked,
+    vignette: root.querySelector<HTMLInputElement>('[data-fx="vignette"]')!.checked,
     bloom: (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked,
     grading: (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked,
     dof: (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked,

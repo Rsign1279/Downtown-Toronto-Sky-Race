@@ -125,7 +125,10 @@ export class PostfxPipeline {
     this.frameDt = finiteOr(dt, 0);
     this.emitters.update(state.timeOfDay, state.weather, this.ctx.camera.position);
     this.bloom.setConditions(state.timeOfDay, state.weather);
-    this.grade.setConditions(state.timeOfDay, state.weather);
+    const preset = this.toggles.look === "film" ? this.toggles.filmPreset : "auto";
+    if (preset === "auto") this.grade.setConditions(state.timeOfDay, state.weather);
+    else if (preset === "rain" || preset === "snow") this.grade.setConditions(state.timeOfDay, preset);
+    else this.grade.setConditions(preset, "dry");
     this.volume.setConditions(state.timeOfDay, state.weather, state.wetness);
     const cinematic = state.inReplay || state.inMenu;
     const driving = !cinematic;
@@ -210,11 +213,15 @@ export class PostfxPipeline {
   }
 
   stats(): PostfxStats {
+    const film = this.toggles.grading && this.toggles.look === "film" && this.quality !== "low";
     return {
       enabled: true,
       quality: this.quality,
       bloom: this.toggles.bloom,
       grading: this.toggles.grading,
+      filmPreset: this.toggles.filmPreset,
+      grain: film && this.toggles.grain,
+      vignette: film && this.toggles.vignette,
       dof: this.toggles.dof,
       volumetrics: this.toggles.volumetrics,
       look: this.toggles.look,
@@ -253,6 +260,8 @@ export class PostfxPipeline {
   private applyToggles(): void {
     this.bloom.enabled = this.toggles.bloom;
     this.grade.enabled = this.toggles.grading;
+    this.grade.grain = this.toggles.grain;
+    this.grade.vignette = this.toggles.vignette;
     this.dof.enabled = this.toggles.dof;
     this.volume.enabled = this.toggles.volumetrics;
     this.grade.setLook(this.toggles.look);

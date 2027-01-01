@@ -4,6 +4,7 @@ import { PostfxPipeline } from "./pipeline";
 import {
   DEFAULT_TOGGLES,
   FEATURES,
+  FILM_PRESETS,
   STORAGE_KEY,
   type DofMode,
   type FxContext,
@@ -35,9 +36,12 @@ function loadToggles(): PostfxToggles {
     return {
       bloom: parsed.bloom ?? DEFAULT_TOGGLES.bloom,
       grading: parsed.grading ?? DEFAULT_TOGGLES.grading,
+      grain: typeof parsed.grain === "boolean" ? parsed.grain : DEFAULT_TOGGLES.grain,
+      vignette: typeof parsed.vignette === "boolean" ? parsed.vignette : DEFAULT_TOGGLES.vignette,
+      filmPreset: parsed.filmPreset && Object.hasOwn(FILM_PRESETS, parsed.filmPreset) ? parsed.filmPreset : "auto",
       dof: parsed.dof ?? DEFAULT_TOGGLES.dof,
       volumetrics: parsed.volumetrics ?? DEFAULT_TOGGLES.volumetrics,
-      look: parsed.look === "natural" || parsed.look === "vivid" || parsed.look === "cinematic" ? parsed.look : DEFAULT_TOGGLES.look,
+      look: parsed.look === "film" || parsed.look === "natural" || parsed.look === "vivid" || parsed.look === "cinematic" ? parsed.look : DEFAULT_TOGGLES.look,
       dofMode: parsed.dofMode === "off" || parsed.dofMode === "cinematic" || parsed.dofMode === "subtle" ? parsed.dofMode : DEFAULT_TOGGLES.dofMode,
     };
   } catch {
@@ -59,6 +63,7 @@ export function createModule(ctx: FxContext): PostfxModule {
   const panel = mountPanel(toggles, (next) => {
     toggles = next;
     pipeline.setToggles(toggles);
+    panel.sync(toggles);
     saveToggles(toggles);
     publish();
   });
@@ -67,7 +72,7 @@ export function createModule(ctx: FxContext): PostfxModule {
     id: "postfx",
     features: FEATURES.map((feature) => ({ id: feature.id, label: feature.label })),
     setEnabled(featureId, on) {
-      if (featureId === "bloom" || featureId === "grading" || featureId === "dof" || featureId === "volumetrics") {
+      if (FEATURES.some(({ id }) => id === featureId)) {
         toggles = { ...toggles, [featureId]: on };
         pipeline.setToggles(toggles);
         panel.sync(toggles);
