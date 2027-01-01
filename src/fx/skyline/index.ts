@@ -250,6 +250,7 @@ export function createModule(ctx: SkylineContext): FxModule {
       ctx.camera.updateProjectionMatrix();
     },
     dispose() {
+      syncMirroredSides(ctx.scene, false);
       hideCoreBuildings(ctx.city, false);
       hideStandIns(ctx.city, false);
       ctx.scene.remove(root);
