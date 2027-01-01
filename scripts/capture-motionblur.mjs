@@ -34,7 +34,7 @@ let browser;
 try {
   await server.listen();
   browser = await chromium.launch({
-    channel: "chrome",
+    channel: process.env.CI ? "chromium" : "chrome",
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
