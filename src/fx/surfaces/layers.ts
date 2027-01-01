@@ -177,6 +177,12 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         if (uWetness < 0.08) discard;
         float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
         float factor = mix(0.58, 0.86, smoothstep(0.36, 0.80, puddle));
+        // Sidewalks and curbs sit above the asphalt, so they take a stronger
+        // porous darkening. The driven road keeps the milder factor so puddle
+        // highlights stay visible.
+        float asphalt = step(0.084, vWorldPos.y) * (1.0 - step(0.108, vWorldPos.y));
+        float walk = 1.0 - asphalt;
+        factor = mix(factor, factor * 0.30, walk);
         factor = mix(1.0, factor, wetAmount);
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
