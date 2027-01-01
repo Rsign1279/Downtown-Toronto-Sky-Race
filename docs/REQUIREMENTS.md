@@ -9,7 +9,7 @@ Stage 5 audit of the Stage 1 to Stage 4 requirements. Each item is pass, partial
 | Browser game, no paid service or runtime key | pass | Production preview opens the menu with no network key. `npm run build` emits a static bundle. |
 | Original or licensed assets, no real car or sponsor marks | pass | Cars are fictional. Credits list Three.js, Vite, and OpenStreetMap. |
 | Closed street circuits | pass | City tests keep three closed circuits. Barriers stop a fast car. |
-| Spectators and pedestrians stay behind barriers | partial | No pedestrians or spectators are in the world. Circuit barriers keep the cars on the closed streets. |
+| Spectators and pedestrians stay behind barriers | pass | Instanced fans and sidewalk pedestrians stay outside roads, circuit barriers and chase corridors. See `tests/fx/crowd`, `window.__fx.crowd.stats()` and `window.__fx.crowd.setEnabled(false)` (saved as `toronto-fx-crowd`). |
 | Tests fail if the feature breaks | pass | Mutation checks caught weather grip, checkpoint skips, classified-time order, the 2 s track-limit penalty, menu rain particles, chase camera lag, and stall catch-up. |
 | Full suite, production build, and a real browser before the stage ends | pass | `npm test` 70 passed. `npm run build` succeeded. `npm run test:e2e` 12 passed in Chrome. |
 | QA log | pass | `docs/QA.md` |
