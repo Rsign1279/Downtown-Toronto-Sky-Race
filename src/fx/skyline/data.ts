@@ -410,7 +410,28 @@ let extraCache: SkylineBuilding[] | null = null;
 
 export function extraBuildings(): SkylineBuilding[] {
   if (extraCache) return extraCache;
-  const occupied = [...CITY.buildings, ...SKYLINE.buildings];
+  // Outlines are parsed once and filed by 200 m cell, so each candidate only meets the few around it.
+  const bin = 200;
+  const occupied = new Map<string, Array<Array<[number, number]>>>();
+  for (const building of [...CITY.buildings, ...SKYLINE.buildings]) {
+    const ring = openRing(building.pts);
+    if (ring.length < 3) continue;
+    let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [x, z] of ring) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+    for (let ix = Math.floor(minX / bin); ix <= Math.floor(maxX / bin); ix++) {
+      for (let iz = Math.floor(minZ / bin); iz <= Math.floor(maxZ / bin); iz++) {
+        const key = `${ix},${iz}`;
+        const list = occupied.get(key);
+        if (list) list.push(ring);
+        else occupied.set(key, [ring]);
+      }
+    }
+  }
   const extras = MASSING.buildings.filter((building) => {
     const ring = openRing(building.pts);
     if (ring.length < 3) return false;
@@ -420,12 +441,8 @@ export function extraBuildings(): SkylineBuilding[] {
       const world = heroWorld(spec);
       if (Math.hypot(world.x - center.x, world.z - center.z) < 90) return false;
     }
-    for (const other of occupied) {
-      const otherRing = openRing(other.pts);
-      if (otherRing.length < 3) continue;
-      if (pointInRing(center.x, center.z, otherRing)) return false;
-    }
-    return true;
+    const nearby = occupied.get(`${Math.floor(center.x / bin)},${Math.floor(center.z / bin)}`) ?? [];
+    return !nearby.some((other) => pointInRing(center.x, center.z, other));
   });
   const merged = [...SKYLINE.buildings, ...extras].map((building) => {
     const height = recoveredHeight(building);

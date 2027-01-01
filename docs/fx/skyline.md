@@ -19,6 +19,8 @@ Quality levels change balcony geometry, crane count, far-building sampling, and 
 
 `towers.ts` turns a map outline into a building. Where the height was only guessed and the outline is a whole block, it becomes a low podium with one to three slender towers. Every volume stays inside the mapped outline and under the mapped height, so collision, streets and saved cameras are unaffected. Roofs vary between penthouse screens, steps, slopes, raised frames and off-centre cores. Raised map parts reach down to whatever holds them up. `towerLook` in `massing.ts` picks wall colour and facade style from the building id.
 
+Landmark shafts use the same facade through `heroes/skin.ts`, with floor lines and bays set to match their modelled piers, slabs and balconies. Roof plant on flat roofs is partly drawn by the facade shader, so bare podiums cost no extra triangles. The facade photographs once kept in `public/skyline` are no longer used or shipped.
+
 ## Toronto Islands
 
 `islandData.ts` holds simplified outlines for Ward's and Algonquin, Centre Island, Hanlan's Point, the smaller islands, the airport and the far shore. `islands.ts` builds the banks, lawns, beaches and an instanced treeline of several broadleaf crowns and a spruce. Buildings that would stand in open water are dropped. About 2,100 trees on low, 3,900 on medium and 6,700 on high, costing roughly 85k, 325k and 585k triangles.

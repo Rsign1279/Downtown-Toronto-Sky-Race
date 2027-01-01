@@ -11,6 +11,7 @@ export interface FacadeMaterial extends THREE.MeshStandardMaterial {
     skylineFacade?: boolean;
     floorH?: number;
     bayW?: number;
+    floorBase?: number;
     nightBoost?: number;
     glassTint?: GlassTint | "auto";
     mapped?: boolean;
@@ -76,6 +77,7 @@ varying vec3 vSkyNormal;
 varying vec2 vSkyUv;
 varying vec4 vSkyTint;
 uniform float uFloorH;
+uniform float uFloorBase;
 uniform float uBayW;
 uniform float uKind;
 uniform float uNight;
@@ -115,7 +117,7 @@ void skyFacade(inout vec3 albedo) {
   float y = vSkyWorld.y;
   float wu = fwidth(u);
   float wy = fwidth(y);
-  float fy = y / uFloorH;
+  float fy = (y - uFloorBase) / uFloorH;
   float wf = wy / uFloorH;
   float bay = uBayW;
   skyGlow = vec3(0.0);
@@ -164,7 +166,7 @@ void skyFacade(inout vec3 albedo) {
     float pier = wrap ? skyStripe(u / period + s3, 0.0, 0.08, wu / period) : skyStripe(u / period + s1, share, share + 0.1, wu / period);
     float upstand = skyStripe(fy, 0.1, 0.24, wf) * (1.0 - balcony);
     bool pale = s3 > 0.4;
-    vec3 slabCol = pale ? vec3(0.66, 0.67, 0.67) : vec3(0.4, 0.41, 0.42);
+    vec3 slabCol = pale ? vec3(0.5, 0.505, 0.5) : vec3(0.3, 0.31, 0.32);
     vec3 railCol = s2 > 0.72 ? slabCol * 0.92 : mix(tint * 0.8, vec3(0.33, 0.38, 0.4), 0.5);
     vec3 pierCol = s2 < 0.4 ? vec3(0.13, 0.135, 0.145) : slabCol * 0.86;
     pane = (1.0 - slab) * (1.0 - post * 0.9) * (1.0 - pier) * (1.0 - upstand) * (1.0 - rail * 0.86);
@@ -239,6 +241,20 @@ void skyFacade(inout vec3 albedo) {
   float patchy = sin(p.x * 0.21 + style) * sin(p.y * 0.17 - style * 0.5);
   float seam = max(skyStripe(p.x / 2.4, 0.0, 0.03, fwidth(p.x) / 2.4), skyStripe(p.y / 2.4, 0.0, 0.03, fwidth(p.y) / 2.4));
   vec3 membrane = vec3(coat, coat * 1.005, coat * 1.01) * (1.0 + 0.08 * patchy) * (1.0 - 0.2 * seam);
+  // Air handlers, hatches and vents with a strip of shade beside them. Painted on, so a bare podium costs nothing extra.
+  vec2 lot = p / 8.5;
+  vec2 lotId = floor(lot);
+  float gearHash = skyHash(lotId + style);
+  vec2 inLot = fract(lot) - vec2(0.5 + 0.16 * (fract(gearHash * 13.0) - 0.5), 0.5);
+  vec2 half2 = vec2(0.13 + 0.15 * fract(gearHash * 29.0), 0.1 + 0.1 * fract(gearHash * 41.0));
+  float gearW = max(length(fwidth(lot)), 1e-4);
+  vec2 edgeIn = half2 - abs(inLot);
+  vec2 edgeShade = half2 - abs(inLot - vec2(0.05, 0.07));
+  float gear = clamp(min(edgeIn.x, edgeIn.y) / gearW + 0.5, 0.0, 1.0);
+  float shade2 = clamp(min(edgeShade.x, edgeShade.y) / gearW + 0.5, 0.0, 1.0);
+  float hasGear = step(0.66, gearHash) * (1.0 - smoothstep(0.25, 0.9, gearW));
+  membrane = mix(membrane, membrane * 0.38, shade2 * hasGear);
+  membrane = mix(membrane, vec3(0.36, 0.37, 0.38) * (0.7 + 0.5 * fract(gearHash * 7.0)) * (0.8 + 0.2 * skyStripe(p.x / 0.5, 0.0, 0.5, fwidth(p.x) / 0.5)), gear * hasGear);
   albedo = mix(albedo, membrane, roofFace);
   skyRough = mix(skyRough, 0.9, roofFace);
   skyMetal *= 1.0 - roofFace;
@@ -323,6 +339,7 @@ export function createFacadeMaterial(
   }
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uFloorH = { value: material.userData.floorH ?? 3.3 };
+    shader.uniforms.uFloorBase = { value: material.userData.floorBase ?? 0 };
     shader.uniforms.uBayW = { value: material.userData.bayW ?? 2.6 };
     shader.uniforms.uKind = { value: KIND_INDEX[kind] };
     shader.uniforms.uNight = { value: material.userData.nightBoost ?? 0 };
@@ -352,7 +369,7 @@ export function createFacadeMaterial(
         #endif`);
     material.userData.shader = shader;
   };
-  material.customProgramCacheKey = () => "skyline-facade-v23";
+  material.customProgramCacheKey = () => "skyline-facade-v25";
   return material;
 }
 

@@ -108,7 +108,7 @@ export function createModule(ctx: SkylineContext): FxModule {
         if ((material as unknown as THREE.MeshLambertMaterial | undefined)?.isMeshLambertMaterial) {
           // Lambert leaves and lawns take the sky at full strength unless told otherwise, which glows at night.
           const ambient = ctx.scene.environmentIntensity;
-          material!.envMapIntensity = ambient > 0.1 ? 0.62 : ambient;
+          material!.envMapIntensity = ambient > 0.1 ? 0.85 : ambient;
           return;
         }
         if (!material?.isMeshStandardMaterial) return;
@@ -128,7 +128,7 @@ export function createModule(ctx: SkylineContext): FxModule {
     landmarkBuild.group.visible = landmarks;
     hideCoreBuildings(ctx.city, massing);
     hideStandIns(ctx.city, landmarks);
-    for (const material of massingBuild.materials) setFacadePlain(material, !facades);
+    for (const material of [...massingBuild.materials, ...landmarkBuild.materials]) setFacadePlain(material, !facades);
   };
 
   const rebuild = () => {
@@ -145,6 +145,7 @@ export function createModule(ctx: SkylineContext): FxModule {
       const mesh = object as THREE.Mesh;
       mesh.geometry?.dispose();
     });
+    for (const material of landmarkBuild.materials) material.dispose();
     massingBuild = buildMassing(quality, true, compact);
     landmarkBuild = buildLandmarks(quality);
     root.add(massingBuild.group);
@@ -215,7 +216,7 @@ export function createModule(ctx: SkylineContext): FxModule {
           }
         }
       }
-      if (facades) updateMassingNight(massingBuild.materials, state.timeOfDay);
+      if (facades) updateMassingNight([...massingBuild.materials, ...landmarkBuild.materials], state.timeOfDay);
       if (!viewpoints) {
         ctx.camera.updateProjectionMatrix();
         syncMirroredSides(ctx.scene, false);

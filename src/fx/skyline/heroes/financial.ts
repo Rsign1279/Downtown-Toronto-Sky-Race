@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { skinShaft } from "./skin";
 import { heroWorld, type HeroSpec } from "../data";
 import { tag } from "../geom";
 import type { SkylineQuality } from "../types";
@@ -151,14 +152,14 @@ function paintFacade(width: number, height: number, pattern: FacadePattern, base
       } else if (pattern === "gold") {
         const facet = 0.5 + 0.5 * Math.abs(Math.sin((u * bays + v * 0.35) * Math.PI));
         const sky = 0.9 + (1 - fy) * 0.1;
-        r = mix(214, 248, facet) * sky + n * 3;
-        g = mix(156, 206, facet) * sky + n * 2;
-        b = mix(18, 42, facet) * sky + n * 2;
+        r = mix(138, 178, facet) * sky + n * 3;
+        g = mix(112, 144, facet) * sky + n * 2;
+        b = mix(66, 88, facet) * sky + n * 2;
         const mullion = fx < 0.1 || fx > 0.9 || fy < 0.1 || fy > 0.9;
         if (mullion) {
           r *= 0.62;
           g *= 0.56;
-          b *= 0.34;
+          b *= 0.5;
         } else if (paneN > 0.86) {
           r = Math.min(255, r + 12);
           g = Math.min(255, g + 10);
@@ -697,68 +698,6 @@ function addMullionGrid(
   addInstances(group, material, matrices, "metal");
 }
 
-function addFloorBands(
-  group: THREE.Group,
-  x: number,
-  z: number,
-  shaftW: number,
-  shaftD: number,
-  y0: number,
-  shaftH: number,
-  step: number,
-  thickness: number,
-  proud: number,
-  material: THREE.Material,
-  surface: string,
-): void {
-  const matrices: THREE.Matrix4[] = [];
-  const stride = Math.max(3.4, step);
-  for (let y = y0 + stride; y < y0 + shaftH - 1.2; y += stride) {
-    pushBoxMatrix(matrices, x, y, z + shaftD * 0.5 + proud * 0.45, shaftW + proud * 0.4, thickness, proud);
-    pushBoxMatrix(matrices, x, y, z - shaftD * 0.5 - proud * 0.45, shaftW + proud * 0.4, thickness, proud);
-    pushBoxMatrix(matrices, x + shaftW * 0.5 + proud * 0.45, y, z, proud, thickness, shaftD + proud * 0.2);
-    pushBoxMatrix(matrices, x - shaftW * 0.5 - proud * 0.45, y, z, proud, thickness, shaftD + proud * 0.2);
-  }
-  addInstances(group, material, matrices, surface);
-}
-
-function addPunchedWindows(
-  group: THREE.Group,
-  x: number,
-  z: number,
-  shaftW: number,
-  shaftD: number,
-  y0: number,
-  shaftH: number,
-  colsX: number,
-  colsZ: number,
-  floorStep: number,
-  material: THREE.Material,
-): void {
-  const matrices: THREE.Matrix4[] = [];
-  const nx = Math.max(3, colsX);
-  const nz = Math.max(3, colsZ);
-  const winW = Math.min(2.6, (shaftW / nx) * 0.56);
-  const winD = Math.min(2.6, (shaftD / nz) * 0.56);
-  const winH = 2.25;
-  const inset = 0.08;
-  for (let y = y0 + 3.2; y < y0 + shaftH - 2.4; y += floorStep) {
-    for (let i = 0; i < nx; i++) {
-      const t = (i + 0.5) / nx;
-      const px = x - shaftW * 0.5 + t * shaftW;
-      pushBoxMatrix(matrices, px, y, z + shaftD * 0.5 - inset, winW, winH, 0.22);
-      pushBoxMatrix(matrices, px, y, z - shaftD * 0.5 + inset, winW, winH, 0.22);
-    }
-    for (let i = 0; i < nz; i++) {
-      const t = (i + 0.5) / nz;
-      const pz = z - shaftD * 0.5 + t * shaftD;
-      pushBoxMatrix(matrices, x + shaftW * 0.5 - inset, y, pz, 0.22, winH, winD);
-      pushBoxMatrix(matrices, x - shaftW * 0.5 + inset, y, pz, 0.22, winH, winD);
-    }
-  }
-  addInstances(group, material, matrices, "glass");
-}
-
 function addCornerPiers(
   group: THREE.Group,
   x: number,
@@ -881,44 +820,6 @@ function addScotiaGraniteShaft(
   addInstances(group, windowMat, matrices, "glass");
 }
 
-function addMarblePiers(
-  group: THREE.Group,
-  x: number,
-  z: number,
-  shaftW: number,
-  shaftD: number,
-  y0: number,
-  shaftH: number,
-  colsX: number,
-  colsZ: number,
-  pierMat: THREE.Material,
-  windowMat: THREE.Material,
-): void {
-  const pierW = Math.max(2.3, Math.max(shaftW / (colsX * 1.85), shaftD / (colsZ * 1.85)));
-  addVerticalFins(group, x, z, shaftW, shaftD, y0, shaftH, colsX, colsZ, pierW, 1.85, pierMat, "stone");
-  addCornerPiers(group, x, z, shaftW, shaftD, y0, shaftH, 2.8, pierMat, "stone");
-  const matrices: THREE.Matrix4[] = [];
-  const nx = Math.max(3, colsX - 1);
-  const nz = Math.max(3, colsZ - 1);
-  const winW = Math.min(1.55, (shaftW / colsX) * 0.38);
-  const winD = Math.min(1.55, (shaftD / colsZ) * 0.38);
-  for (let y = y0 + 3.6; y < y0 + shaftH - 2.8; y += 3.7) {
-    for (let i = 0; i < nx; i++) {
-      const t = (i + 0.5) / nx;
-      const px = x - shaftW * 0.5 + t * shaftW;
-      pushBoxMatrix(matrices, px, y, z + shaftD * 0.5 + 0.04, winW, 2.35, 0.16);
-      pushBoxMatrix(matrices, px, y, z - shaftD * 0.5 - 0.04, winW, 2.35, 0.16);
-    }
-    for (let i = 0; i < nz; i++) {
-      const t = (i + 0.5) / nz;
-      const pz = z - shaftD * 0.5 + t * shaftD;
-      pushBoxMatrix(matrices, x + shaftW * 0.5 + 0.04, y, pz, 0.16, 2.35, winD);
-      pushBoxMatrix(matrices, x - shaftW * 0.5 - 0.04, y, pz, 0.16, 2.35, winD);
-    }
-  }
-  addInstances(group, windowMat, matrices, "glass");
-}
-
 function addMechanicalCrown(
   group: THREE.Group,
   x: number,
@@ -934,8 +835,6 @@ function addMechanicalCrown(
   addParapet(group, x, z, width, depth, y + 1.1, 1.6, 1.15, shell, "stone");
   box(group, width * 0.62, crownH * 0.52, depth * 0.58, x, y + 1.1 + crownH * 0.26, z, plant, "metal");
   box(group, width * 0.38, crownH * 0.22, depth * 0.34, x, y + 1.1 + crownH * 0.52 + crownH * 0.11, z, plant, "metal");
-  box(group, width * 0.7, 0.45, 0.7, x, y + crownH - 0.3, z + depth * 0.18, shell, "metal");
-  box(group, width * 0.7, 0.45, 0.7, x, y + crownH - 0.3, z - depth * 0.18, shell, "metal");
 }
 
 function addRecessedMechanicalCrown(
@@ -970,7 +869,7 @@ function addFramedCrown(
 ): void {
   const frame = Math.min(1.4, width * 0.045);
   box(group, width * 0.92, crownH * 0.72, depth * 0.92, x, y + crownH * 0.36, z, glassMat, "glass");
-  addParapet(group, x, z, width, depth, y, crownH, frame, frameMat, "metal");
+  addParapet(group, x, z, width, depth, y, crownH * 0.42, frame, frameMat, "metal");
   box(group, width * 0.7, crownH * 0.22, depth * 0.7, x, y + crownH * 0.78, z, frameMat, "metal");
   box(group, width * 0.42, crownH * 0.12, depth * 0.42, x, y + crownH * 0.94, z, frameMat, "metal");
 }
@@ -990,14 +889,7 @@ function addFirstCanadian(
   x: number,
   z: number,
 ): void {
-  const marbleMap = tiledMap(
-    facadeTexture("marble", 0xf7f4ee, quality),
-    bayRepeats(spec.width, 8),
-    floorRepeats(spec.height, 12),
-  );
-  const marble = std(0xf6f3ed, 0.4, 0.03, marbleMap);
-  const pierMat = std(0xfbfaf6, 0.32, 0.03);
-  const windowMat = glass(0x1c262c, 0.22, 0.34);
+  const pierMat = std(0xc9c6be, 0.46, 0.03);
   const podiumMap = tiledMap(facadeTexture("marble", 0xeeeae2, quality), 3, 2);
   const podiumMat = std(0xeeeae2, 0.48, 0.04, podiumMap);
   const baseMat = std(0xd8d2c6, 0.62, 0.04, tiledMap(facadeTexture("marble", 0xd8d2c6, quality), 4, 1));
@@ -1015,11 +907,12 @@ function addFirstCanadian(
   const crownH = 18.5;
   const shaftBase = yPodium;
   const shaftH = spec.height - shaftBase - crownH;
-  box(group, shaftW, shaftH, shaftD, x, shaftBase + shaftH * 0.5, z, marble, "stone", `hero-${spec.id}`);
-
-  const finsX = segs(quality, 6, 8, 10);
-  const finsZ = segs(quality, 5, 6, 7);
-  addMarblePiers(group, x, z, shaftW, shaftD, shaftBase, shaftH, finsX, finsZ, pierMat, windowMat);
+  const shaft = box(group, shaftW, shaftH, shaftD, x, shaftBase + shaftH * 0.5, z, pierMat, "stone", `hero-${spec.id}`);
+  const finsX = segs(quality, 10, 15, 15);
+  const finsZ = segs(quality, 7, 11, 11);
+  skinShaft(shaft, { kind: "concrete", color: 0xb9b6ae, style: 30, floorH: 3.9, bays: [finsX - 1, finsZ - 1] }, quality);
+  addVerticalFins(group, x, z, shaftW, shaftD, shaftBase, shaftH, finsX, finsZ, 1.15, 0.9, pierMat, "stone");
+  addCornerPiers(group, x, z, shaftW, shaftD, shaftBase, shaftH, 2.4, pierMat, "stone");
   addMechanicalCrown(group, x, z, shaftW * 0.96, shaftD * 0.96, spec.height - crownH, crownH, pierMat, plant);
 }
 
@@ -1122,12 +1015,12 @@ function addRoyalBank(
   const goldGlass = glass(gold, 0.16, 0.45, goldMap);
   goldGlass.emissive.setHex(0x6e5220);
   goldGlass.emissiveIntensity = 0.12;
-  const frame = std(0xc9a227, 0.26, 0.42);
-  const podiumMap = tiledMap(facadeTexture("gold", 0xd4a024, quality), 3, 2);
-  const podiumMat = glass(0xd4a024, 0.18, 0.42, podiumMap);
-  const baseMat = std(0x8a6a28, 0.58, 0.18, tiledMap(facadeTexture("gold", 0x8a6a28, quality), 4, 1));
-  const lobby = glass(0xd4a017, 0.18, 0.4);
-  const canopy = std(0xc49620, 0.3, 0.4);
+  const frame = std(0x7d6a45, 0.34, 0.42);
+  const podiumMap = tiledMap(facadeTexture("gold", 0x9a8050, quality), 3, 2);
+  const podiumMat = glass(0x9a8050, 0.18, 0.42, podiumMap);
+  const baseMat = std(0x75664a, 0.58, 0.18, tiledMap(facadeTexture("gold", 0x75664a, quality), 4, 1));
+  const lobby = glass(0x8f7748, 0.18, 0.4);
+  const canopy = std(0x86734c, 0.3, 0.4);
 
   const shaftW = spec.width;
   const shaftD = spec.depth;
@@ -1194,8 +1087,7 @@ function addCommerce(
     floorRepeats(spec.height, 13),
   );
   const steel = std(0xd0d8da, 0.28, 0.42, steelMap);
-  const finMat = std(0xe8eef0, 0.24, 0.44);
-  const windowMat = glass(0x2c3c44, 0.2, 0.38);
+  const finMat = std(0xaab2b4, 0.3, 0.44);
   const podiumMap = tiledMap(facadeTexture("steel", 0xb8c2c0, quality), 3, 2);
   const podiumMat = std(0xb8c2c0, 0.34, 0.4, podiumMap);
   const baseMat = std(0x8e9694, 0.56, 0.2, tiledMap(facadeTexture("steel", 0x8e9694, quality), 4, 1));
@@ -1212,25 +1104,12 @@ function addCommerce(
 
   const crownH = 13.5;
   const shaftH = spec.height - yPodium - crownH;
-  box(group, shaftW, shaftH, shaftD, x, yPodium + shaftH * 0.5, z, steel, "metal", `hero-${spec.id}`);
-  const finsX = segs(quality, 7, 9, 11);
-  const finsZ = segs(quality, 5, 7, 8);
-  addVerticalFins(group, x, z, shaftW, shaftD, yPodium, shaftH, finsX, finsZ, 1.05, 1.25, finMat, "metal");
+  const shaft = box(group, shaftW, shaftH, shaftD, x, yPodium + shaftH * 0.5, z, steel, "metal", `hero-${spec.id}`);
+  const finsX = segs(quality, 9, 13, 13);
+  const finsZ = segs(quality, 7, 10, 10);
+  addVerticalFins(group, x, z, shaftW, shaftD, yPodium, shaftH, finsX, finsZ, 0.7, 0.7, finMat, "metal");
   addCornerPiers(group, x, z, shaftW, shaftD, yPodium, shaftH, 1.25, finMat, "metal");
-  addFloorBands(group, x, z, shaftW, shaftD, yPodium, shaftH, quality === "low" ? 11.1 : 7.4, 0.34, 0.46, finMat, "metal");
-  addPunchedWindows(
-    group,
-    x,
-    z,
-    shaftW,
-    shaftD,
-    yPodium,
-    shaftH,
-    finsX,
-    finsZ,
-    quality === "low" ? 11.1 : quality === "high" ? 3.7 : 7.4,
-    windowMat,
-  );
+  skinShaft(shaft, { kind: "concrete", color: 0x939c9f, style: 2, floorH: 3.9, floorBase: yPodium, bays: [finsX - 1, finsZ - 1] }, quality);
   addRecessedMechanicalCrown(group, x, z, shaftW, shaftD, spec.height - crownH, crownH, steel, plant);
 }
 
@@ -1248,13 +1127,12 @@ function addBayAdelaide(
     floorRepeats(spec.height, 13),
   );
   const curtain = glass(0x3a6a7c, 0.2, 0.38, glassMap);
-  const frame = std(0xd5e0e6, 0.28, 0.4);
-  const windowMat = glass(0x1c3038, 0.2, 0.36);
+  const frame = std(0x8b979e, 0.34, 0.4);
   const podiumMap = tiledMap(facadeTexture("glass", 0x4a6874, quality), 3, 2);
   const podiumMat = std(0x5a7480, 0.38, 0.24, podiumMap);
   const baseMat = std(0x5a6468, 0.64, 0.08, tiledMap(facadeTexture("glass", 0x5a6468, quality), 4, 1));
   const lobby = glass(0x3d6474, 0.18, 0.38);
-  const canopy = std(0xc5d2d8, 0.32, 0.36);
+  const canopy = std(0x8f9ba1, 0.32, 0.36);
 
   const shaftW = spec.width;
   const shaftD = spec.depth;
@@ -1267,23 +1145,9 @@ function addBayAdelaide(
   const crownH = 12.8;
   const shaftH = spec.height - yPodium - 6.4 - crownH;
   const shaftBase = yPodium + 6.4;
-  box(group, shaftW, shaftH, shaftD, x, shaftBase + shaftH * 0.5, z, curtain, "glass", `hero-${spec.id}`);
-  const cols = segs(quality, 6, 8, 10);
-  const rows = segs(quality, 14, 20, 26);
-  addMullionGrid(group, x, z, shaftW, shaftD, shaftBase, shaftH, cols, rows, frame);
-  addPunchedWindows(
-    group,
-    x,
-    z,
-    shaftW,
-    shaftD,
-    shaftBase,
-    shaftH,
-    cols,
-    Math.max(4, cols - 1),
-    quality === "low" ? 11.1 : quality === "high" ? 3.7 : 7.4,
-    windowMat,
-  );
+  const shaft = box(group, shaftW, shaftH, shaftD, x, shaftBase + shaftH * 0.5, z, curtain, "glass", `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "glass", color: 0x4a6578, style: 40, floorH: 3.9, floorBase: shaftBase }, quality);
+  addCornerPiers(group, x, z, shaftW, shaftD, shaftBase, shaftH, 0.7, frame, "metal");
   addFramedCrown(group, x, z, shaftW, shaftD, spec.height - crownH, crownH, curtain, frame);
 }
 
@@ -1301,7 +1165,7 @@ function addGlassOffice(
     floorRepeats(spec.height, 13),
   );
   const curtain = glass(tint, 0.2, 0.38, glassMap);
-  const frame = std(0xc5d0d6, 0.32, 0.4);
+  const frame = std(0x858f95, 0.36, 0.4);
   const podiumMap = tiledMap(facadeTexture("glass", 0x6d7f88, quality), 3, 2);
   const podiumMat = std(0x7d8b92, 0.42, 0.22, podiumMap);
   const baseMat = std(0x6a7378, 0.64, 0.08, tiledMap(facadeTexture("glass", 0x6a7378, quality), 4, 1));
@@ -1317,10 +1181,8 @@ function addGlassOffice(
 
   const crownH = 8.2;
   const shaftH = spec.height - yPodium - crownH;
-  box(group, shaftW, shaftH, shaftD, x, yPodium + shaftH * 0.5, z, curtain, "glass", `hero-${spec.id}`);
-  const cols = quality === "low" ? 5 : 7;
-  const rows = quality === "low" ? 12 : 18;
-  addMullionGrid(group, x, z, shaftW, shaftD, yPodium, shaftH, cols, rows, frame);
+  const shaft = box(group, shaftW, shaftH, shaftD, x, yPodium + shaftH * 0.5, z, curtain, "glass", `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "glass", color: 0x4d6676, style: 77, floorH: 3.9, floorBase: yPodium }, quality);
   addFlatCrown(group, x, z, shaftW * 0.96, shaftD * 0.96, spec.height - crownH, crownH, frame, frame, "metal");
 }
 
