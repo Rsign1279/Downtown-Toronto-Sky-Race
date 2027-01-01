@@ -287,7 +287,8 @@ const lakeshore: Style = {
   hoodDrop: 0.14,
   build(k) {
     const b = k.body;
-    const carbon = grey(0.13);
+    // Alpha under one marks carbon for the paint layers. The trim material is opaque and ignores it.
+    const carbon = grey(0.13, 0.5);
     k.label("headlights", "taillights", "thirdBrakeLight", "grille", "intakes", "splitter", "divePlanes", "rearWing", "endplates", "diffuser", "exhaust", "hoodVents", "louvres", "rollCage", "livery", "towHook");
     const lamp = chaikin(pts(k, "front", [[0.6, 0.475], [0.7, 0.44]]).concat(pts(k, "side", [[1.86, 0.5], [1.64, 0.625], [1.74, 0.665]]), pts(k, "front", [[0.72, 0.575]])), 2, 0.2);
     if (k.detail > 0) {

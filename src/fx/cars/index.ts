@@ -3,13 +3,15 @@ import type { CarView } from "../../render/carMesh";
 import { lightingFor } from "../../sim/conditions";
 import { ReflectionEnv, tameFill } from "./env";
 import { acquireCar, LODS, releaseCar, type CarGeometry, type Lod, type MeshName } from "./factory";
+import { FINISHES, finishFor, PaintLayers, SCRATCH, startWear, stepWear, type LayerPart, type LayerUniforms, type Wear } from "./layers";
 import { adapter } from "./materialsAdapter";
 import { carMaterials, disposeCarMaterials, SharedMaterials, type CarMaterials } from "./materials";
+import { mountPanel } from "./panel";
 import { styleFor, type Style } from "./styles";
 import { contactTexture } from "./textures";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
-export type FeatureId = "bodies" | "reflections" | "contactShadow";
+export type FeatureId = "bodies" | "reflections" | "contactShadow" | "layeredPaint";
 export type Toggles = Record<FeatureId, boolean>;
 
 export interface CarStats {
@@ -29,6 +31,8 @@ export interface CarStats {
   /** Lamp levels before post-processing scales them. */
   headEmissive: number;
   tailEmissive: number;
+  /** Dirt, water and snow on the body, 0 to 1 each. */
+  wear: Wear;
 }
 
 export interface CarsStats {
@@ -41,6 +45,8 @@ export interface CarsStats {
   /** Who darkens the road under the cars: the lighting stream, this module, or nobody. */
   contact: "lighting" | "cars" | "off";
   hiddenBaseMeshes: number;
+  /** `meshes` counts what carries the paint layers right now. Scratches drop when the surfaces stream draws its own. */
+  layers: { active: boolean; meshes: number; scratches: number };
   /** Where paint, part materials and bevels came from: the PR #4 library or plain three.js. */
   materials: string;
   disposed: boolean;
@@ -57,8 +63,9 @@ const FEATURES: { id: FeatureId; label: string }[] = [
   { id: "bodies", label: "Detailed car bodies" },
   { id: "reflections", label: "Paint reflections" },
   { id: "contactShadow", label: "Contact shadows" },
+  { id: "layeredPaint", label: "Layered paint" },
 ];
-const DEFAULTS: Toggles = { bodies: true, reflections: true, contactShadow: true };
+const DEFAULTS: Toggles = { bodies: true, reflections: true, contactShadow: true, layeredPaint: true };
 
 /** Opponent colours in sRGB hex: silver, graphite, white, deep red, racing green, orange, pearl blue. */
 const PALETTE = [0xb9bec4, 0x3f454c, 0xe6e8e8, 0x86121a, 0x17452f, 0xc9520f, 0x2c5c9c];
@@ -72,6 +79,9 @@ const MIRROR: Partial<Record<MeshName, number>> = { paint: 0.78, glass: 1, metal
 const FILL: Record<FxState["timeOfDay"], number> = { day: 0.08, dusk: 0.2, night: 0.4 };
 /** The lighting stream makes everything tagged "car" cast a shadow. Only these parts should. */
 const CASTERS = new Set<MeshName>(["paint", "tire"]);
+const LAYERED: Partial<Record<MeshName, LayerPart>> = { paint: "paint", glass: "glass", trim: "trim", tire: "tire", rim: "rim" };
+/** A longer step between two frames is a reset or a new grid slot. A race skipped ahead in one go still counts up to here. */
+const MAX_LEG = 400;
 const LIGHTING_CONTACT = "car-contact-shadows";
 
 /** Upper camera distance for high and medium detail, per preset. */
@@ -115,6 +125,13 @@ interface Entry {
   glowing: boolean;
   headLevel: number;
   tailLevel: number;
+  wear: Wear | null;
+  layers: LayerUniforms;
+  /** Where the car stood last frame, null before the first one. */
+  last: { x: number; z: number; yaw: number } | null;
+  /** Wheel angle and steer rebuilt from the path, because replays only store the pose. */
+  roll: number;
+  turn: number;
 }
 
 function readToggles(): Toggles {
@@ -165,6 +182,7 @@ export function createModule(ctx: FxContext): CarsModule {
   const toggles = readToggles();
   let quality = ctx.quality;
   let shared = new SharedMaterials(quality);
+  let layers = new PaintLayers(quality);
   const env = new ReflectionEnv(ctx.renderer ?? null);
   const shadowMap = contactTexture();
   const shadowPlane = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -292,7 +310,9 @@ export function createModule(ctx: FxContext): CarsModule {
     shadow.renderOrder = 1;
     root.add(shadow);
 
+    const frame = { ground: style.ground, front: def.cgToFront, rear: def.cgToFront - def.wheelbase };
     const partial: Omit<Entry, "active"> = {
+      wear: null, last: null, roll: 0, turn: 0, layers: layers.uniforms(FINISHES[finishFor(def.id)], frame),
       index, view, style, ghost, root, sets: [], materials, extra: [shadow.material as THREE.Material], shadow, glow: null, base,
       basePaint: new THREE.Color(def.paint).getHSL({ h: 0, s: 0, l: 0 }), colour, interior: false, distance: 0, braking: false, glowing: false, headLevel: -1, tailLevel: -1,
     };
@@ -391,6 +411,7 @@ export function createModule(ctx: FxContext): CarsModule {
       for (const [name, mesh] of set.meshes) {
         if (mesh.userData.surface !== SURFACE[name]) mesh.userData.surface = SURFACE[name];
         const strength = MIRROR[name];
+        if (set === entry.active) layer(mesh, name, entry);
         if (set !== entry.active || strength === undefined) continue;
         const material = mesh.material as THREE.MeshStandardMaterial;
         tameFill(material, name === "paint" ? lacquered : bare);
@@ -400,6 +421,48 @@ export function createModule(ctx: FxContext): CarsModule {
         material.envMapIntensity = strength;
       }
     }
+  }
+
+  /** Trim, glass, tires and rims are shared by every car, so they wear what the player's car wears. */
+  function layer(mesh: THREE.Mesh, name: MeshName, entry: Entry): void {
+    const part = LAYERED[name];
+    if (!part || entry.ghost) return;
+    layers.apply(mesh.material as THREE.MeshStandardMaterial, part, name === "paint" ? entry.layers : entries[0]!.layers);
+  }
+
+  function syncWear(entry: Entry, dt: number, state: FxState): void {
+    const { position, quaternion } = entry.view.group;
+    heading.set(0, 0, 1).applyQuaternion(quaternion);
+    const now = { x: position.x, z: position.z, yaw: Math.atan2(heading.x, heading.z) };
+    const before = entry.last ?? now;
+    entry.last = now;
+    const dx = now.x - before.x;
+    const dz = now.z - before.z;
+    const gone = Math.hypot(dx, dz);
+    const leg = gone > MAX_LEG ? 0 : gone;
+    if (state.inReplay) {
+      // A jump back to the start of the clip is not wheel travel.
+      if (leg < 8) {
+        const ahead = dx * heading.x + dz * heading.z;
+        entry.roll = (entry.roll + ahead / entry.view.rig.def.wheelRadius) % (Math.PI * 2);
+        const swing = Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw));
+        const wanted = Math.abs(ahead) > 0.02 ? THREE.MathUtils.clamp(Math.atan((swing / ahead) * entry.view.rig.def.wheelbase), -0.5, 0.5) : entry.turn;
+        entry.turn += (wanted - entry.turn) * Math.min(1, dt * 9);
+      }
+    } else {
+      entry.wear ??= startWear(state.weather);
+      if (!state.inMenu) stepWear(entry.wear, leg, dt, state.speedKmh, state.weather);
+    }
+    const { dirt, rain, snow } = (entry.wear ??= startWear(state.weather));
+    entry.layers.uCarWear.value.set(dirt, rain, snow, Math.min(1, state.speedKmh / 200));
+    entry.layers.uCarFinish.value.w = surfacesDrawScratches() ? SCRATCH.shared : SCRATCH.full;
+  }
+
+  function layered(): number {
+    if (!toggles.bodies || !toggles.layeredPaint) return 0;
+    let n = 0;
+    for (const { active } of entries) for (const mesh of active.meshes.values()) if ((mesh.material as THREE.Material).userData.fxCarLayers) n += 1;
+    return n;
   }
 
   function syncEnv(state: FxState): void {
@@ -417,7 +480,7 @@ export function createModule(ctx: FxContext): CarsModule {
     return n;
   }
 
-  function placeWheels(entry: Entry): void {
+  function placeWheels(entry: Entry, replay = false): void {
     const { wheels, def } = entry.view.rig;
     const { wheelInset, ground } = entry.style;
     for (let i = 0; i < 4; i++) {
@@ -431,7 +494,7 @@ export function createModule(ctx: FxContext): CarsModule {
       }
       const left = place.x >= 0;
       place.x -= (left ? 1 : -1) * wheelInset;
-      steer.setFromAxisAngle(UP, wheel.rotation.y);
+      steer.setFromAxisAngle(UP, replay ? (i < 2 ? entry.turn : 0) : wheel.rotation.y);
       const brakes = entry.active.meshes.get("brake") as THREE.InstancedMesh | undefined;
       if (brakes) {
         // Right hand calipers turn half a revolution about both axes, which keeps them on the leading side.
@@ -440,7 +503,7 @@ export function createModule(ctx: FxContext): CarsModule {
         brakes.setMatrixAt(i, matrix.compose(place, turn, one));
         brakes.instanceMatrix.needsUpdate = true;
       }
-      turn.copy(steer).multiply(spin.setFromAxisAngle(SPIN_AXIS, wheel.rotation.x));
+      turn.copy(steer).multiply(spin.setFromAxisAngle(SPIN_AXIS, replay ? entry.roll : wheel.rotation.x));
       if (!left) turn.multiply(spin.setFromAxisAngle(UP, Math.PI));
       matrix.compose(place, turn, one);
       for (const name of WHEEL_PARTS) {
@@ -558,6 +621,8 @@ export function createModule(ctx: FxContext): CarsModule {
       if (!(featureId in toggles) || disposed) return;
       toggles[featureId as FeatureId] = on;
       writeToggles(toggles);
+      layers.enable(toggles.layeredPaint);
+      panel.sync();
       showBodies();
     },
     setQuality(q) {
@@ -566,10 +631,14 @@ export function createModule(ctx: FxContext): CarsModule {
       dropEntries();
       shared.dispose();
       shared = new SharedMaterials(quality);
+      layers.dispose();
+      layers = new PaintLayers(quality);
+      layers.enable(toggles.layeredPaint);
       rebuild();
     },
-    update(_dt, state) {
+    update(dt, state) {
       if (disposed) return;
+      layers.tick(dt);
       syncEnv(state);
       syncContact();
       if (!toggles.bodies) return;
@@ -579,7 +648,8 @@ export function createModule(ctx: FxContext): CarsModule {
         chooseLod(entry);
         syncMeshes(entry);
         chooseInterior(entry, state);
-        placeWheels(entry);
+        syncWear(entry, dt, state);
+        placeWheels(entry, state.inReplay);
         syncLook(entry, state);
         levelShadow(entry);
       }
@@ -604,6 +674,7 @@ export function createModule(ctx: FxContext): CarsModule {
           distance: entry.distance, meshes, triangles, parts: entry.active.car.parts,
           paint: `#${entry.materials.paint.color.getHexString()}`, interior: entry.interior,
           braking: entry.braking,
+          wear: { ...(entry.wear ?? startWear("dry")) },
           headEmissive: Math.max(0, entry.headLevel), tailEmissive: Math.max(0, entry.tailLevel),
         };
       });
@@ -612,6 +683,7 @@ export function createModule(ctx: FxContext): CarsModule {
         totals: { cars: cars.length, meshes: cars.reduce((n, c) => n + c.meshes, 0), triangles: cars.reduce((n, c) => n + c.triangles, 0) },
         env: { active: envTexture !== null, key: envTexture ? env.key : "", meshes: mirrored() },
         contact,
+        layers: { active: toggles.bodies && toggles.layeredPaint, meshes: layered(), scratches: entries[0]?.layers.uCarFinish.value.w ?? 0 },
         hiddenBaseMeshes: toggles.bodies ? entries.reduce((n, e) => n + e.base.length, 0) : 0,
         materials: adapter.source,
         disposed,
@@ -627,6 +699,8 @@ export function createModule(ctx: FxContext): CarsModule {
       env.dispose();
       envTexture = null;
       shared.dispose();
+      layers.dispose();
+      panel.dispose();
       shadowMap.dispose();
       shadowPlane.dispose();
       glowPlane.dispose();
@@ -635,6 +709,8 @@ export function createModule(ctx: FxContext): CarsModule {
     },
   };
 
+  layers.enable(toggles.layeredPaint);
+  const panel = mountPanel("fx-cars-panel", "Cars", "right:16px;top:330px", FEATURES, module.toggles, module.setEnabled);
   const host = apiHost();
   if (host) {
     host.cars = {
@@ -647,6 +723,17 @@ export function createModule(ctx: FxContext): CarsModule {
     };
   }
   return module;
+}
+
+/** The surfaces stream brings its own paint scratches. Ours step back while those are on. */
+function surfacesDrawScratches(): boolean {
+  if (typeof window === "undefined") return false;
+  const surfaces = (window as unknown as { __fx?: { surfaces?: { toggles?(): Record<string, unknown> } } }).__fx?.surfaces;
+  try {
+    return Object.entries(surfaces?.toggles?.() ?? {}).some(([id, on]) => on === true && /scratch|paint|car/i.test(id));
+  } catch {
+    return false;
+  }
 }
 
 function apiHost(): { cars?: CarsApi } | null {

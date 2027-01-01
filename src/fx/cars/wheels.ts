@@ -68,6 +68,11 @@ export function buildWheel(s: WheelSpec, detail: Detail): WheelBufs {
     });
   }
 
+  // Vertex alpha tells the paint layers how far out on the sidewall a point lies: 0 at the rim, 1 at the tread.
+  for (let i = 0; i < tire.pos.length / 3; i++) {
+    tire.col[i * 4 + 3] = Math.min(1, Math.max(0, (Math.hypot(tire.pos[i * 3 + 1]!, tire.pos[i * 3 + 2]!) - rr) / (R - rr)));
+  }
+
   const lipProfile: P2[] = [
     [rr + 0.004, lipX - 0.004], [rr + 0.002, lipX + 0.005], [rr - 0.006, lipX + 0.006], [rr - 0.012, lipX],
     [rr - 0.018, lipX - 0.022],
