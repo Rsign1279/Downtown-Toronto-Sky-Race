@@ -6,7 +6,8 @@ import { getCar } from "./sim/cars";
 import { yawFromQuat } from "./sim/math";
 import type { DriveInput, VehicleTelemetry } from "./sim/types";
 import { bindControls, sampleControls, setControlSettings } from "./input/controls";
-import { createCarView, type CarView } from "./render/carMesh";
+import { createCarView as createBoxCarView, type CarView } from "./render/carMesh";
+import { bindHeroCarRuntime, updateHeroCars, wrapCreateCarView } from "./fx/herocar";
 import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
 import { finishDrawing, softwareRenderer } from "./render/software";
@@ -96,6 +97,7 @@ let skyline: SkylineModule | null = null;
 let cityQuality: GraphicsQuality | undefined;
 let activeCircuit: string | null = null;
 const audio = new RaceAudio();
+const createCarView = wrapCreateCarView(createBoxCarView);
 
 function skylineState(inMenu: boolean) {
   return {
@@ -288,6 +290,7 @@ function replaceView(world: RaceSession["world"]): void {
     // The menu preview and the race share static geometry, textures and GPU programs.
     view.camera.fov = 62;
     view.camera.updateProjectionMatrix();
+    bindHeroCarRuntime({ renderer: view.renderer, camera: view.camera });
     return;
   }
   activeCircuit = circuit;
@@ -305,6 +308,7 @@ function replaceView(world: RaceSession["world"]): void {
   dressing = null;
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+  bindHeroCarRuntime({ renderer: view.renderer, camera: view.camera });
   attachDressing(world);
   attachSkyline();
 }
@@ -790,6 +794,7 @@ function drawFrame(now: number): void {
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
+    updateHeroCars();
     updateView(dt, true);
     postfx?.update(dt, currentFxState());
     presentScene();
@@ -805,6 +810,7 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  updateHeroCars();
   dressing?.update(dt, dressingState());
   updateView(dt, false);
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
@@ -897,6 +903,7 @@ const hook: RaceTestHook = {
     syncViews(1 / 60);
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
+    updateHeroCars();
     paint();
     updateView(1 / 60, !session);
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));

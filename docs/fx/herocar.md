@@ -1,0 +1,50 @@
+# Hero car stream
+
+Photoreal race car meshes for Downtown Toronto Sky Race. The module lives in `src/fx/herocar/` and wraps `createCarView` from `src/main.ts`. The original box car in `src/render/carMesh.ts` stays as the fallback while the glbs load, or when the toggle is off.
+
+## Assets
+
+The loader reads:
+
+- `public/models/herocar/lod0.glb`
+- `public/models/herocar/lod1.glb`
+- `public/models/herocar/lod2.glb`
+
+glTF contract:
+
+- Root origin at ground center between the axles
+- `+Z` forward, `+Y` up, `+X` right (FL is `-X`, FR is `+X`)
+- Nodes `wheel_FL`, `wheel_FR`, `wheel_RL`, `wheel_RR` steer on Y and spin on X, rotation order YXZ
+- Optional `steer_FL` / `steer_FR` parents for calipers that steer without spinning. Rear `steer_RL` / `steer_RR` parents are used the same way when present
+- Material named `paint` takes the runtime `CarDefinition.paint` color
+- Materials `light_front` / `headlight` and `light_rear` / `brakelight` / `taillight` are emissive
+- Glass uses transmission
+
+`telemetry.position` is the CG. The hero root is offset by `y = -cgHeight` so the ground origin sits on the road.
+
+If a file is missing or fails to decode, the loader fails soft and the box car stays visible.
+
+## Runtime
+
+LOD0 is reserved for the player car, including the menu preview. AI cars use LOD1 nearby and LOD2 past 78 m.
+
+Headlight intensity follows `0.25 + headlight * 1.4`. Tail intensity is `1.6` while braking and `0.35` otherwise.
+
+Hero meshes are tagged `userData.herocar = true`. After the materials apply pass replaces a material, the next hero update restores the mapped `MeshPhysicalMaterial`. Software rasterizers call `blendTransmission` on glass.
+
+The files use Draco mesh compression. The decoder lives at `/models/herocar/draco/`. KTX2 textures use the dressing Basis transcoder at `/fx/dressing/basis/`. Meshopt is enabled on the GLTF loader.
+
+## Toggle
+
+The feature defaults on and persists under `toronto-fx-herocar`. Runtime access is `window.__fx.herocar`:
+
+- `setEnabled(on)`
+- `stats()` with `ready`, `lod`, `triangles`, and `usingFallback`
+
+## Credits
+
+See `docs/CREDITS.md` for libraries, original work, and the hero chase car attribution.
+
+## Tests
+
+- `tests/fx/herocar/herocar.test.ts`
