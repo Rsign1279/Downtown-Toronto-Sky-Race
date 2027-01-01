@@ -9,6 +9,8 @@ export function createGpuTimer(gl: WebGL2RenderingContext) {
   if (!ext) return;
   const pending = new Map<WebGLQuery, { frame: Frame; polls: number; ready: boolean }>();
   return (frame: Frame) => {
+    // WebGL forbids polling an active query, including during a nested render.
+    if (gl.getQuery(ext.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)) return;
     // Check disjoint status after polling so it covers every result we might read.
     for (const [query, sample] of pending) {
       sample.ready = gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE);
@@ -25,7 +27,7 @@ export function createGpuTimer(gl: WebGL2RenderingContext) {
       pending.delete(query);
       sample.frame.gpuPending = false;
     }
-    if (disjoint || gl.getQuery(ext.TIME_ELAPSED_EXT, gl.CURRENT_QUERY)) return;
+    if (disjoint) return;
     const query = gl.createQuery();
     if (!query) return;
     gl.beginQuery(ext.TIME_ELAPSED_EXT, query);

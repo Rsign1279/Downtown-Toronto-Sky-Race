@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareBudget, featureLimits, parseBudgets } from "../../../scripts/perf-budget.mjs";
+import { compareBudget, featureLimits, isHardwareRenderer, parseBudgets } from "../../../scripts/perf-budget.mjs";
 
 describe("feature budget files", () => {
   it("keeps partial feature limits and zero limits alongside defaults", () => {
@@ -61,5 +61,21 @@ describe("integration limits", () => {
     });
     expect(featureLimits(defaults, {}, "new.switch", false, false)).toEqual({ calls: 30, medianMs: 100 });
     expect(featureLimits(defaults, {}, "new.switch", false, true)).toEqual(defaults["*"]);
+  });
+});
+
+describe("native renderer detection", () => {
+  it("excludes software and unidentified renderers from hardware budgets", () => {
+    for (const renderer of ["", "unknown", "ANGLE (Google, Vulkan SwiftShader Device)",
+      "Mesa llvmpipe", "softpipe", "Microsoft Basic Render Driver", "Software Rasterizer", "lavapipe"]) {
+      expect(isHardwareRenderer(renderer)).toBe(false);
+    }
+    expect(isHardwareRenderer("ANGLE (Apple, ANGLE Metal Renderer: Apple M2)")).toBe(true);
+  });
+
+  it("retains explicit GPU overrides on software renderers", () => {
+    const defaults = { "*": { gpuMs: 1, medianMs: 100 } };
+    const custom = { "*": { gpuMs: 200 } };
+    expect(featureLimits(defaults, custom, "new.switch", false, false)).toEqual({ gpuMs: 200, medianMs: 100 });
   });
 });

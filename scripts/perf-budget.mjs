@@ -37,3 +37,8 @@ export function featureLimits(defaults, overrides, feature, calibration, native)
   if (!native) delete limits.gpuMs;
   return { ...limits, ...overrides["*"], ...overrides[feature] };
 }
+
+// Native browser selection can still fall back to software rasterization.
+export function isHardwareRenderer(renderer) {
+  return !!renderer?.trim() && !/swiftshader|llvmpipe|softpipe|unknown|software|basic render driver|lavapipe/i.test(renderer);
+}

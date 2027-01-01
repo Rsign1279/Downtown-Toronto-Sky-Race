@@ -14,7 +14,7 @@ function context() {
     CURRENT_QUERY: 5,
     getParameter: () => state.disjoint,
     getQueryParameter: vi.fn((_query: WebGLQuery, key: number) => key === 3 ? state.ready : state.ns),
-    getQuery: () => null,
+    getQuery: vi.fn((): WebGLQuery | null => null),
     createQuery: () => ({}),
     beginQuery: vi.fn(),
     endQuery: vi.fn(),
@@ -43,6 +43,22 @@ describe("WebGL frame timers", () => {
     expect(second).toEqual({ gpuMs: null, gpuPending: true });
     expect(gl.deleteQuery).toHaveBeenCalledTimes(1);
     expect(gl.endQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not poll an active query if rendering reenters the timer", () => {
+    const { state, gl, timer } = context();
+    const first = frame();
+    const end = timer(first);
+    gl.getQuery.mockReturnValueOnce(gl.beginQuery.mock.calls[0]![1]);
+    const nested = frame();
+    expect(timer(nested)).toBeUndefined();
+    expect(nested).toEqual({ gpuMs: null, gpuPending: false });
+    expect(gl.getQueryParameter).not.toHaveBeenCalled();
+    expect(gl.endQuery).not.toHaveBeenCalled();
+    end?.();
+    state.ready = true;
+    timer(frame())?.();
+    expect(first).toEqual({ gpuMs: 2.5, gpuPending: false });
   });
 
   it("discards pending queries across a disjoint interval", () => {

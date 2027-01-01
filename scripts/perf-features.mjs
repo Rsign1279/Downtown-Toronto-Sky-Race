@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { measure } from "./perf-browser.mjs";
-import { compareBudget, featureLimits, parseBudgets } from "./perf-budget.mjs";
+import { compareBudget, featureLimits, isHardwareRenderer, parseBudgets } from "./perf-budget.mjs";
 
 const { values } = parseArgs({ options: {
   scenario: { type: "string", default: "stationary" },
@@ -87,7 +87,7 @@ try {
       }
       const calibration = baseline.calibration.includes(feature);
       if (off.renderer !== on.renderer) throw new Error("Renderer changed while measuring " + feature);
-      const hardware = !!values.native && !/swiftshader|llvmpipe|softpipe|unknown/i.test(on.renderer);
+      const hardware = !!values.native && isHardwareRenderer(on.renderer);
       const limits = featureLimits(defaults, overrides, feature, calibration, hardware);
       const delta = {};
       for (const key of Object.keys(defaults["*"])) {
