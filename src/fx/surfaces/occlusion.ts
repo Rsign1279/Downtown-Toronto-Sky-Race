@@ -16,8 +16,8 @@ export const AO_BUDGETS = {
 } as const;
 
 export const AO_MAX_DARKENING = 0.32;
-export const AO_CAR_STRENGTH = 0.12;
-export const AO_CAR_CONTACT_SCALE = 0.0;
+export const AO_CAR_STRENGTH = 0.32;
+export const AO_CAR_CONTACT_SCALE = 1;
 
 export type AoKind = "canopy" | "trunk" | "prop" | "curb" | "wall" | "car";
 
@@ -162,7 +162,7 @@ export function collectAoPlacements(
             y: 0.10,
             z: pos.z,
             radius: 7.2 * s,
-            strength: 0.48,
+            strength: 0.64,
             kind: "canopy",
           });
           sceneCandidates.push({
@@ -281,18 +281,23 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
       if (length < 4) continue;
       const nx = -dz / length;
       const nz = dx / length;
-      const half = road.width * 0.5 + 1.05;
-      const steps = Math.max(1, Math.min(4, Math.round(length / 7)));
+      // Sit on the road beside the curb. The curb mesh tops out at 0.14 m, so
+      // the decal has to clear that face or the near chase crop stays unchanged.
+      const half = Math.max(0.6, road.width * 0.5 - 0.42);
+      // Overlap neighbouring strips so the chase curb stays a continuous contact line.
+      const steps = Math.max(1, Math.round(length / 3.0));
       for (let s = 0; s < steps; s++) {
         const t = (s + 0.5) / steps;
         for (const side of [-1, 1]) {
           curbs.push({
             x: x0 + dx * t + nx * half * side,
-            y: 0.10,
+            y: 0.16,
             z: z0 + dz * t + nz * half * side,
-          radius: 1.25,
-          strength: 0.44,
+            radius: 2.05,
+            strength: 0.46,
             kind: "curb",
+            yaw: Math.atan2(-dz, dx),
+            length: Math.min(6.4, length / steps + 2.2),
           });
         }
       }
@@ -360,7 +365,14 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
 
   const chunks: THREE.InstancedMesh[] = [];
   const dummy = new THREE.Object3D();
-  const carMesh = new THREE.InstancedMesh(geometry, material, 12);
+  const carMaterial = material.clone();
+  carMaterial.uniforms = material.uniforms;
+  carMaterial.fragmentShader = AO_FRAG.replace(
+    "float fall = 1.0 - smoothstep(0.04, 1.0, d);\n  fall *= fall;",
+    "float fall = 1.0 - smoothstep(0.42, 1.0, d);\n  fall *= fall;",
+  );
+  carMaterial.needsUpdate = true;
+  const carMesh = new THREE.InstancedMesh(geometry, carMaterial, 12);
   carMesh.name = "surfaces-ao-cars";
   carMesh.frustumCulled = false;
   carMesh.renderOrder = 111;
@@ -466,12 +478,13 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       if (enabled && !state.inMenu) {
         for (const child of ctx.scene.children) {
           if (child.userData.kind !== "car" || !child.visible || carCount >= 12) continue;
-          dummy.position.set(child.position.x, 0.10, child.position.z);
+          dummy.position.set(child.position.x, 0.12, child.position.z);
           dummy.rotation.set(0, child.rotation.y, 0);
-          dummy.scale.set(4.6, 1, 2.4);
+          // Reach past the body so chase view sees a contact ring, not a hidden patch.
+          dummy.scale.set(8.8, 1, 5.6);
           dummy.updateMatrix();
           carMesh.setMatrixAt(carCount, dummy.matrix);
-          carStrength.setX(carCount, lightingContact ? 0 : AO_CAR_STRENGTH);
+          carStrength.setX(carCount, lightingContact ? AO_CAR_STRENGTH * AO_CAR_CONTACT_SCALE : AO_CAR_STRENGTH);
           carFade.setX(carCount, aoDistanceFade(dummy.position.distanceTo(cameraPos), budget.distance));
           carCount += 1;
         }
@@ -497,6 +510,7 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       carMesh.geometry.dispose();
       geometry.dispose();
       material.dispose();
+      carMaterial.dispose();
       falloff.dispose();
     },
 

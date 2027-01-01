@@ -279,9 +279,9 @@ Storage key: `toronto-fx-surfaces`
 Screen space AO is not used. Only the postfx lane owns the final render, so this module places instanced ground decals instead of a depth prepass.
 
 - Trees get a wide, light canopy blob and a tighter trunk blob.
-- Props, curbs, and building bases get smaller contact strips.
+- Props, curbs, and building bases get smaller contact strips. Curb strips sit on the road beside the curb and clear the 0.14 m curb top.
 - Water is skipped.
-- Car shade is skipped while `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
+- Car shade stays on while `car-contact-shadows` is visible. The decal reaches past the body, and its falloff stays strong outside the silhouette so the contact ring reads in chase view.
 - Darkening is capped at 32 percent per decal and tinted toward the sky colour. Canopy and curb decals use enough strength to reach that cap at the contact centre.
 - Instances are chunked and faded with distance. Ground decals stay unculled because instance bounds otherwise sit at the origin, far from the race start.
 - Contact shade is drawn after the surface overlays so later ground layers do not cover it.

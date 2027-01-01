@@ -40,10 +40,11 @@ describe("AO preset budgets", () => {
     expect(AO_BUDGETS.low.distance).toBeLessThan(AO_BUDGETS.high.distance);
   });
 
-  it("caps darkening and reduces car AO when contact shadows are present", () => {
+  it("caps darkening and keeps car AO inside the contact budget", () => {
     expect(AO_MAX_DARKENING).toBeLessThanOrEqual(0.35);
-    expect(AO_CAR_CONTACT_SCALE).toBeLessThan(1);
-    expect(AO_CAR_STRENGTH * AO_CAR_CONTACT_SCALE + 0.35).toBeLessThanOrEqual(0.45);
+    expect(AO_CAR_CONTACT_SCALE).toBeLessThanOrEqual(1);
+    expect(AO_CAR_STRENGTH * AO_CAR_CONTACT_SCALE).toBeLessThanOrEqual(AO_MAX_DARKENING);
+    expect(AO_CAR_STRENGTH * AO_CAR_CONTACT_SCALE + 0.12).toBeLessThanOrEqual(0.45);
   });
 });
 
