@@ -33,10 +33,10 @@ describe("motion blur", () => {
     const output = makeColorTarget(400, 225);
     const depth = new THREE.DepthTexture(400, 225);
     const settings = { ...DEFAULT_TOGGLES };
-    function frame(z: number, state = driving) {
+    function frame(z: number, state = driving, dt = 1 / 60) {
       camera.position.z = z;
       camera.updateMatrixWorld();
-      return pass.apply({} as THREE.WebGLRenderer, source, depth, camera, output, "high", settings, state, 1 / 60);
+      return pass.apply({} as THREE.WebGLRenderer, source, depth, camera, output, "high", settings, state, dt);
     }
     try {
       expect(frame(0)).toBe(false);
@@ -59,7 +59,17 @@ describe("motion blur", () => {
       settings.shutterAngle = 90;
       expect(frame(-3)).toBe(true);
       expect(uniforms.exposure!.value).toBeCloseTo(exposure / 2);
+      // A software-rendered frame can cover tens of metres without a camera cut.
+      expect(frame(-33, driving, 0.75)).toBe(true);
+      expect(uniforms.exposure!.value).toBeCloseTo(exposure / (2 * 45), 6);
       draw.mockClear();
+      expect(frame(-34, driving, 0)).toBe(false);
+      expect(frame(-35, { ...driving, inReplay: true })).toBe(false);
+      expect(frame(-36)).toBe(false);
+      camera.rotateY(Math.PI / 2);
+      expect(frame(-37)).toBe(false);
+      pass.reset();
+      expect(frame(-3)).toBe(false);
       settings.shutterAngle = 0;
       expect(frame(-4)).toBe(false);
       settings.shutterAngle = 180;

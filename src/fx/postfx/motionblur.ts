@@ -28,13 +28,10 @@ uniform vec2 size, planes;
 uniform float exposure;
 uniform bool chase;
 
-float distanceAt(vec2 uv) {
-  return linearDepth(texture2D(tDepth, uv).r, planes.x, planes.y);
-}
-
-vec2 motionPixels(float z) {
+vec2 motionPixels(out float z) {
   // Current clip to previous clip, with perspective divide after reprojection.
   float d = texture2D(tDepth, vUv).r;
+  z = linearDepth(d, planes.x, planes.y);
   vec4 old = reprojection * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
   if (old.w <= 0.0 || d >= 1.0) return vec2(0.0);
   vec2 delta = (vUv - (old.xy / old.w * 0.5 + 0.5)) * size;
@@ -42,6 +39,8 @@ vec2 motionPixels(float z) {
   delta *= exposure * clamp(old.w, 0.5, 8.0);
   if (chase) {
     vec2 center = abs(vUv - vec2(0.5, 0.34));
+    // The vertical FOV stays fixed, so the car fills more of a narrow viewport.
+    center.x *= min(1.0, size.x / size.y);
     float mask = smoothstep(0.18, 0.26, max(center.x, center.y));
     delta *= max(mask, smoothstep(15.0, 22.0, z));
   } else {
@@ -55,7 +54,7 @@ const GATHER = /* glsl */ `
 ${COMMON}
 uniform int taps;
 void main() {
-  float z = distanceAt(vUv);
+  float z;
   vec2 velocity = motionPixels(z);
   vec3 sum = vec3(0.0);
   float weight = 0.0;
@@ -64,7 +63,8 @@ void main() {
       if (i >= taps) break;
       float t = (float(i) + 0.5) / float(taps) - 0.5;
       vec2 uv = vUv + velocity * t / size;
-      float error = abs(distanceAt(uv) - z) / z;
+      float sampleZ = linearDepth(texture2D(tDepth, uv).r, planes.x, planes.y);
+      float error = abs(sampleZ - z) / z;
       float w = 1.0 - smoothstep(0.06, 0.18, error);
       sum += texture2D(tColor, uv).rgb * w;
       weight += w;
@@ -80,9 +80,9 @@ const RESOLVE = /* glsl */ `
 ${COMMON}
 uniform sampler2D tBlur;
 void main() {
-  float z = distanceAt(vUv);
-  vec4 blur = texture2D(tBlur, vUv);
+  float z;
   float weight = smoothstep(0.5, 2.0, length(motionPixels(z)));
+  vec4 blur = texture2D(tBlur, vUv);
   weight *= 1.0 - smoothstep(0.05, 0.16, abs(blur.a - z) / z);
   gl_FragColor = vec4(mix(texture2D(tColor, vUv).rgb, blur.rgb, weight), 1.0);
 }
