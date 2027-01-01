@@ -314,11 +314,12 @@ export function addWater(group: THREE.Group): void {
   for (let i = 1; i < shore.length; i++) shape.lineTo(shore[i]![0], -shore[i]![1]);
   const east = shore[shore.length - 1]!;
   const west = shore[0]!;
-  // Extend the surveyed shoreline to cover the offshore skyline cameras.
-  shape.lineTo(5460, -east[1]);
-  shape.lineTo(5460, 5780);
-  shape.lineTo(-5540, 5780);
-  shape.lineTo(-5540, -west[1]);
+  // Extend the surveyed shoreline past the far plane, so the lake meets the sky at the horizon.
+  const reach = 26000;
+  shape.lineTo(reach, -east[1]);
+  shape.lineTo(reach, reach);
+  shape.lineTo(-reach, reach);
+  shape.lineTo(-reach, -west[1]);
   shape.closePath();
   const shapes = [shape];
   for (const slip of CITY.water.slips) {

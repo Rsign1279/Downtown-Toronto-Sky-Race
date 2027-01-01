@@ -2,6 +2,7 @@ import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import { VIEWPOINTS } from "./data";
 import { applyEnvMap, bindSkylineScene, ensureSkylineEnvMap } from "./env";
+import { setFacadePlain } from "./facades";
 import { hideCoreBuildings, buildMassing, updateMassingNight } from "./massing";
 import { buildLandmarks, hideStandIns } from "./landmarks";
 import { mountSkylinePanel, type SkylinePanelState } from "./panel";
@@ -83,20 +84,29 @@ export function createModule(ctx: SkylineContext): FxModule {
   };
   dressMaterials();
 
+  // Towers this size live off the light of the whole sky. The scene level is tuned for the street,
+  // so the skyline reads the same live sky map at its own strength. It follows the time of day.
+  const syncSky = () => {
+    const sky = ctx.scene.environment;
+    if (!sky) return;
+    const level = ctx.scene.environmentIntensity > 0 ? 1 : 0.3;
+    for (const [group, strength] of [[massingBuild.group, 0.8], [landmarkBuild.group, 0.72]] as Array<[THREE.Group, number]>) {
+      if (!group.visible) continue;
+      group.traverse((object) => {
+        const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (!material?.isMeshStandardMaterial) return;
+        if (material.envMap !== sky) material.envMap = sky;
+        material.envMapIntensity = strength * level;
+      });
+    }
+  };
+
   const applyVisibility = () => {
     massingBuild.group.visible = massing;
     landmarkBuild.group.visible = landmarks;
     hideCoreBuildings(ctx.city, massing);
     hideStandIns(ctx.city, landmarks);
-    for (const material of massingBuild.materials) {
-      const mapped = Boolean(material.userData.mapped);
-      material.vertexColors = facades && !mapped;
-      if (mapped) {
-        material.map = facades ? (material.userData.facadeMap as THREE.Texture | undefined) ?? material.map : null;
-        material.emissiveMap = facades ? (material.userData.facadeGlow as THREE.Texture | undefined) ?? material.emissiveMap : null;
-      }
-      material.needsUpdate = true;
-    }
+    for (const material of massingBuild.materials) setFacadePlain(material, !facades);
   };
 
   const rebuild = () => {
@@ -105,7 +115,10 @@ export function createModule(ctx: SkylineContext): FxModule {
     massingBuild.group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       mesh.geometry?.dispose();
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh) (mesh as THREE.InstancedMesh).dispose();
+      (mesh.material as THREE.Material | undefined)?.dispose();
     });
+    for (const material of massingBuild.materials) material.dispose();
     landmarkBuild.group.traverse((object) => {
       const mesh = object as THREE.Mesh;
       mesh.geometry?.dispose();
@@ -206,6 +219,8 @@ export function createModule(ctx: SkylineContext): FxModule {
       syncMirroredSides(ctx.scene, false);
     },
     alignCamera() {
+      // Runs after the lighting pass, which may have drawn a new sky map this frame.
+      syncSky();
       if (viewpoints && (flyover || viewpointId)) alignNorthPhoto(ctx.camera, 0, 0);
     },
     resize(_w: number, _h: number) {
@@ -218,6 +233,7 @@ export function createModule(ctx: SkylineContext): FxModule {
       root.traverse((object) => {
         const mesh = object as THREE.Mesh;
         mesh.geometry?.dispose();
+        if ((mesh as THREE.InstancedMesh).isInstancedMesh) (mesh as THREE.InstancedMesh).dispose();
         const material = mesh.material;
         if (Array.isArray(material)) material.forEach((item) => item.dispose());
         else material?.dispose();

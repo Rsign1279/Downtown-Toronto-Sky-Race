@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { tag } from "./geom";
+import { lakeOutline, LAKE_REACH } from "./islandData";
+import { buildIslands, type Clearing } from "./islands";
+import type { SkylineQuality } from "./types";
 
 const GROUND_SIZE = 18000;
 const GROUND_Y = -0.12;
@@ -9,10 +12,6 @@ function hash2(ix: number, iz: number): number {
   let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-}
-
-function mixChannel(a: number, b: number, t: number): number {
-  return a + (b - a) * t;
 }
 
 function urbanTone(ix: number, iz: number): [number, number, number] {
@@ -81,26 +80,81 @@ function paintVertexBlocks(geometry: THREE.BufferGeometry): void {
   const position = geometry.getAttribute("position");
   const colors = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i++) {
-    const x = position.getX(i);
-    const y = position.getY(i);
-    const ix = Math.floor((x + GROUND_SIZE * 0.5) / BLOCK_M);
-    const iz = Math.floor((y + GROUND_SIZE * 0.5) / BLOCK_M);
-    const tone = urbanTone(ix, iz);
-    const grain = (hash2(ix * 3, iz * 5) - 0.5) * 0.04;
-    colors[i * 3] = mixChannel(tone[0], tone[0] + grain, 1);
-    colors[i * 3 + 1] = mixChannel(tone[1], tone[1] + grain, 1);
-    colors[i * 3 + 2] = mixChannel(tone[2], tone[2] + grain, 1);
+    const ix = Math.floor((position.getX(i) + GROUND_SIZE * 0.5) / BLOCK_M);
+    const iz = Math.floor((position.getZ(i) + GROUND_SIZE * 0.5) / BLOCK_M);
+    colors.set(urbanTone(ix, iz), i * 3);
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 }
 
-export function buildUrbanGround(): THREE.Group {
+/** City blocks north of the shoreline. Nothing lies under the lake, so the two never fight for the same pixels. */
+function landGeometry(): THREE.BufferGeometry {
+  const shore = lakeOutline().slice(0, -4);
+  const west = shore[0]!;
+  const east = shore[shore.length - 1]!;
+  const ring: Array<[number, number]> = [...shore, [LAKE_REACH, east[1]], [LAKE_REACH, GROUND_SIZE * 0.5], [-LAKE_REACH, GROUND_SIZE * 0.5], [-LAKE_REACH, west[1]]];
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (const [x, z] of ring) {
+    positions.push(x, 0, z);
+    normals.push(0, 1, 0);
+    uvs.push(x / GROUND_SIZE + 0.5, z / GROUND_SIZE + 0.5);
+  }
+  for (const face of THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
+    const [a, b, c] = [ring[face[0]!]!, ring[face[1]!]!, ring[face[2]!]!];
+    const turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if (turn > 0) indices.push(face[0]!, face[2]!, face[1]!);
+    else indices.push(face[0]!, face[1]!, face[2]!);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Concrete dock wall along the surveyed shore, with a pale cap. */
+function quayGeometry(): THREE.BufferGeometry {
+  const shore = lakeOutline().slice(0, -4);
+  const positions: number[] = [];
+  const indices: number[] = [];
+  const top = 0.34;
+  for (let i = 0; i < shore.length - 1; i++) {
+    const a = shore[i]!;
+    const b = shore[i + 1]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 0.5) continue;
+    // The shore runs west to east with the lake on its right.
+    const nx = ((b[1] - a[1]) / len) * 0.5;
+    const nz = (-(b[0] - a[0]) / len) * 0.5;
+    for (const [px, pz, qx, qz, yp, yq] of [
+      [nx, nz, nx, nz, -0.6, top],
+      [nx, nz, -nx, -nz, top, top],
+      [-nx, -nz, -nx, -nz, top, -0.1],
+    ] as Array<[number, number, number, number, number, number]>) {
+      const base = positions.length / 3;
+      positions.push(a[0] + px, yp, a[1] + pz, b[0] + px, yp, b[1] + pz, b[0] + qx, yq, b[1] + qz, a[0] + qx, yq, a[1] + qz);
+      indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+export function buildUrbanGround(quality: SkylineQuality = "high", clearings: Clearing[] = []): THREE.Group {
   const group = new THREE.Group();
   group.name = "skyline-urban-ground";
 
   const map = paintUrbanCanvas();
-  const segments = map ? 1 : 96;
-  const geometry = new THREE.PlaneGeometry(GROUND_SIZE, GROUND_SIZE, segments, segments);
+  const geometry = landGeometry();
   if (!map) paintVertexBlocks(geometry);
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -109,64 +163,19 @@ export function buildUrbanGround(): THREE.Group {
     roughness: 0.94,
     metalness: 0.02,
   });
+  if (map) material.addEventListener("dispose", () => map.dispose());
   const ground = new THREE.Mesh(geometry, material);
-  ground.rotation.x = -Math.PI / 2;
   ground.position.y = GROUND_Y;
   ground.name = "skyline-surround-ground";
   ground.receiveShadow = true;
   tag(ground, "asphalt", "ground");
   group.add(ground);
 
-  const shore = new THREE.Mesh(
-    new THREE.PlaneGeometry(2800, 70),
-    new THREE.MeshStandardMaterial({ color: 0x2a3034, roughness: 0.92 }),
-  );
-  shore.rotation.x = -Math.PI / 2;
-  shore.position.set(-80, 0.18, -640);
+  const shore = new THREE.Mesh(quayGeometry(), new THREE.MeshStandardMaterial({ color: 0xa9a59c, roughness: 0.9 }));
   shore.name = "skyline-harbour-shore";
-  tag(shore, "asphalt", "ground");
+  tag(shore, "concrete", "ground");
   group.add(shore);
 
-  const islandMat = new THREE.MeshStandardMaterial({ color: 0x3f5a38, roughness: 0.94 });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3828, roughness: 0.9 });
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f4a2c, roughness: 0.86 });
-  const islands: Array<[number, number, number, number]> = [
-    [-360, -1400, 250, 68],
-    [-560, -1480, 150, 50],
-    [-220, -1520, 120, 42],
-    [180, -2480, 620, 280],
-  ];
-  islands.forEach(([x, z, sx, sz], index) => {
-    const island = new THREE.Mesh(new THREE.CircleGeometry(1, 22), islandMat);
-    island.rotation.x = -Math.PI / 2;
-    island.scale.set(sx, sz, 1);
-    island.position.set(x, 0.06, z);
-    island.name = index === 0 ? "skyline-island-ground" : `skyline-island-ground-${index}`;
-    island.receiveShadow = true;
-    tag(island, "grass", "ground");
-    group.add(island);
-  });
-  const treeCount = 22;
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.6, 0.8, 4.5, 5), trunkMat, treeCount);
-  const crowns = new THREE.InstancedMesh(new THREE.ConeGeometry(7.5, 16, 6), leafMat, treeCount);
-  trunks.name = "skyline-island-trunks";
-  crowns.name = "skyline-island-tree";
-  const dummy = new THREE.Object3D();
-  for (let t = 0; t < treeCount; t++) {
-    const island = islands[t % 3]!;
-    const ox = ((t * 47) % 17) / 17 - 0.5;
-    const oz = ((t * 29) % 13) / 13 - 0.5;
-    const tx = island[0] + ox * island[2] * 1.4;
-    const tz = island[1] + oz * island[3] * 1.3;
-    dummy.position.set(tx, 2.3, tz);
-    dummy.updateMatrix();
-    trunks.setMatrixAt(t, dummy.matrix);
-    dummy.position.set(tx, 12.4, tz);
-    dummy.updateMatrix();
-    crowns.setMatrixAt(t, dummy.matrix);
-  }
-  group.add(trunks);
-  group.add(crowns);
-
+  group.add(buildIslands(quality, clearings));
   return group;
 }

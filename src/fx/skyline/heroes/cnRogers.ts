@@ -41,6 +41,18 @@ function pushQuad(indices: number[], a: number, b: number, c: number, d: number)
   indices.push(a, b, c, a, c, d);
 }
 
+/** Turns faces that were listed from the inside, so walls are lit by the side you see. */
+function outward(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const index = geometry.getIndex()!;
+  for (let i = 0; i < index.count; i += 3) {
+    const swap = index.getX(i + 1);
+    index.setX(i + 1, index.getX(i + 2));
+    index.setX(i + 2, swap);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function ringPoints(sides: number, radius: number, y: number, rotation: number): Vec3[] {
   const points: Vec3[] = [];
   for (let i = 0; i < sides; i++) {
@@ -80,7 +92,7 @@ function loftRings(lower: Vec3[], upper: Vec3[], capBottom: boolean, capTop: boo
       pushTri(indices, centerId, upperIds[i]!, upperIds[next]!);
     }
   }
-  return geometryFrom(positions, indices);
+  return outward(geometryFrom(positions, indices));
 }
 
 function taperedPrism(
@@ -121,7 +133,7 @@ function taperedPrism(
     pushTri(indices, bottomCenter, bottom[next]!, bottom[i]!);
     pushTri(indices, topCenter, top[i]!, top[next]!);
   }
-  return geometryFrom(positions, indices);
+  return outward(geometryFrom(positions, indices));
 }
 
 function latheFromProfile(profile: Array<[number, number]>, segments: number): THREE.BufferGeometry {
@@ -221,7 +233,7 @@ function flaredLegGeometry(
     pushTri(indices, bottomCenter, bottom[next]!, bottom[i]!);
     pushTri(indices, topCenter, top[i]!, top[next]!);
   }
-  return geometryFrom(positions, indices);
+  return outward(geometryFrom(positions, indices));
 }
 
 function bandRing(radius: number, height: number, segments: number): THREE.BufferGeometry {
@@ -259,7 +271,7 @@ function hexArris(
       pushQuad(indices, lower[i]!, lower[next]!, upper[next]!, upper[i]!);
     }
   }
-  return geometryFrom(positions, indices);
+  return outward(geometryFrom(positions, indices));
 }
 
 function ovalPoint(rx: number, rz: number, angle: number, y: number): Vec3 {

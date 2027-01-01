@@ -3,15 +3,20 @@ import {
   SKYLINE,
   coreBuildings,
   extraBuildings,
-  facadeColor,
   facadeKindFor,
+  heightIsEstimated,
   heroSkip,
   nearCircuit,
-  recoveredHeight,
+  partHeight,
+  partSupport,
+  standsInLake,
 } from "./data";
-import { createFacadeMaterial, setFacadeNight } from "./facades";
-import { MeshAccum, meshFrom, openRing, ringArea, ringCentroid, tag } from "./geom";
+import { createFacadeMaterial, facadeStyle, setFacadeNight, type GlassTint } from "./facades";
+import { MeshAccum, meshFrom, openRing, ringCentroid, tag } from "./geom";
 import { buildUrbanGround } from "./ground";
+import { onIsland } from "./islandData";
+import { clearingFor, type Clearing } from "./islands";
+import { footprintFrame, planTower, rngFrom, type Ring, type TowerVolume } from "./towers";
 import type { FacadeKind, SkylineQuality, TimeOfDay } from "./types";
 
 const CHUNK_NEAR = 1500;
@@ -30,113 +35,103 @@ interface MassingItem {
   name?: string;
   lod?: string;
   minHeight?: number;
+  part?: boolean;
 }
 
-function colorFrom(rgb: [number, number, number]): THREE.Color {
-  return new THREE.Color(rgb[0], rgb[1], rgb[2]);
+const rgb = (hexes: number[]) => hexes.map((hex) => new THREE.Color(hex));
+
+/** What Toronto towers are clad in, read from the lake: grey blues, grey greens, silver, a few bronzes, lots of white slab. */
+const GLASS: Record<GlassTint, THREE.Color[]> = {
+  blue: rgb([0x8fa6b4, 0x7b95a8, 0x6a8599, 0xa9b9c2, 0x5f7a90, 0x93a9b1]),
+  teal: rgb([0x8ba39f, 0x7c9795, 0x98aaa8, 0x6d8a8b, 0xa4b3b0, 0x83989f]),
+  dark: rgb([0x4f5d68, 0x5f6b73, 0x57534d, 0x465661, 0x6b655b, 0x4a5055]),
+};
+const CONDO = rgb([0x8fa3ae, 0x7f959f, 0x93a5a3, 0x6e8490, 0xa3b0b6, 0x7a8b8c, 0x66767f]);
+const PRECAST = rgb([0xb4b0a6, 0xa5a29a, 0xc2beb4, 0x97938b, 0xada18f, 0x8d8f90]);
+const STONE = rgb([0xc2b59d, 0xb3a58c, 0xcbbfa9, 0xa79a86]);
+const BRICK = rgb([0x8a4f3d, 0x7a4435, 0x9a634b, 0x6f4a3e, 0xa88a6c, 0x85604d]);
+
+/** Cladding and surface number for one building. The number picks slab, rail, fin and roof variants in the shader. */
+export function towerLook(kind: FacadeKind, tint: GlassTint | "", id: number): { wall: THREE.Color; style: number } {
+  const random = rngFrom(id ^ 0x51a7);
+  const list = kind === "glass" ? GLASS[tint === "" ? "blue" : tint] : kind === "condo" ? CONDO : kind === "masonry" ? STONE : kind === "brick" ? BRICK : PRECAST;
+  const wall = list[Math.floor(random() * list.length) % list.length]!.clone();
+  wall.multiplyScalar(0.86 + random() * 0.28);
+  return { wall, style: 1 + Math.floor(random() * 254) };
 }
 
-function addBalconies(accum: MeshAccum, pts: number[], height: number, color: THREE.Color): void {
-  const ring = openRing(pts);
-  if (ring.length < 3 || height < 16) return;
-  const floors = Math.min(14, Math.floor(height / 3.05));
-  for (let floor = 2; floor < floors; floor += 3) {
-    const y = floor * 3.05;
-    for (let i = 0; i < ring.length; i++) {
-      const a = ring[i]!;
-      const b = ring[(i + 1) % ring.length]!;
-      const dx = b[0] - a[0];
-      const dz = b[1] - a[1];
-      const len = Math.hypot(dx, dz);
-      if (len < 6) continue;
-      const nx = (-dz / len) * 0.55;
-      const nz = (dx / len) * 0.55;
-      accum.quad(b[0] + nx, y, b[1] + nz, a[0] + nx, y, a[1] + nz, a[0] + nx, y + 0.12, a[1] + nz, b[0] + nx, y + 0.12, b[1] + nz, color);
+/** Condominiums line the water from Bathurst to the Don and fill the blocks around the core. */
+export function towerKind(building: { id: number; kind: string; height: number; name?: string }, x: number, z: number): FacadeKind {
+  const kind = facadeKindFor(building);
+  if (building.height < 40 || building.kind === "office" || building.kind === "hotel") return kind;
+  if (kind !== "glass" && kind !== "condo") return kind;
+  const dice = rngFrom(building.id ^ 0x2c1b)();
+  const home = building.kind === "apartments" || building.kind === "residential";
+  const financial = Math.abs(x) < 620 && z > -60 && z < 900;
+  if (financial && !home) return dice < 0.62 ? "glass" : dice < 0.8 ? "condo" : dice < 0.92 ? "concrete" : "masonry";
+  return dice < (home ? 0.82 : 0.66) ? "condo" : dice < 0.9 ? "glass" : "concrete";
+}
+
+function extrude(accum: MeshAccum, volume: TowerVolume, color: THREE.Color, capBottom: boolean): void {
+  const { ring, y0, y1, slope } = volume;
+  if (ring.length < 3 || y1 - y0 < 0.4) return;
+  let cx = 0;
+  let cz = 0;
+  if (slope) {
+    for (const [x, z] of ring) {
+      cx += x / ring.length;
+      cz += z / ring.length;
     }
   }
-}
-
-function extrudeSpan(
-  accum: MeshAccum,
-  pts: number[],
-  y0: number,
-  y1: number,
-  wall: THREE.Color,
-  roof: THREE.Color,
-  capBottom: boolean,
-): void {
-  const ring = openRing(pts);
-  if (ring.length < 3 || y1 - y0 < 0.4) return;
-  if (ringArea(ring) < 0) ring.reverse();
+  const top = (x: number, z: number) => (slope ? y1 + (x - cx) * slope[0] + (z - cz) * slope[1] : y1);
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i]!;
     const b = ring[(i + 1) % ring.length]!;
-    accum.quad(b[0], y0, b[1], a[0], y0, a[1], a[0], y1, a[1], b[0], y1, b[1], wall);
+    accum.quad(b[0], y0, b[1], a[0], y0, a[1], a[0], top(a[0], a[1]), a[1], b[0], top(b[0], b[1]), b[1], color);
   }
-  const shape = ring.map(([x, z]) => new THREE.Vector2(x, z));
-  const faces = THREE.ShapeUtils.triangulateShape(shape, []);
+  const faces = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []);
   for (const face of faces) {
     const a = ring[face[0]!]!;
     const b = ring[face[1]!]!;
     const c = ring[face[2]!]!;
-    accum.tri(a[0], y1, a[1], c[0], y1, c[1], b[0], y1, b[1], roof);
-    if (capBottom) accum.tri(a[0], y0, a[1], b[0], y0, b[1], c[0], y0, c[1], roof);
+    accum.tri(a[0], top(a[0], a[1]), a[1], c[0], top(c[0], c[1]), c[1], b[0], top(b[0], b[1]), b[1], color);
+    if (capBottom) accum.tri(a[0], y0, a[1], b[0], y0, b[1], c[0], y0, c[1], color);
   }
 }
 
-function extrudeTower(
-  accum: MeshAccum,
-  pts: number[],
-  y0: number,
-  height: number,
-  wall: THREE.Color,
-  roof: THREE.Color,
-  id: number,
-  kind: string,
-): void {
-  if (height - y0 < 28) {
-    extrudeSpan(accum, pts, y0, height, wall, roof, y0 > 0.4);
-    return;
-  }
-  const setbackAt = y0 + (height - y0) * (kind === "condo" ? 0.78 : 0.7);
-  const crown = 3.2 + (id % 3) * 0.6;
-  extrudeSpan(accum, pts, y0, setbackAt, wall, roof, y0 > 0.4);
-  const inset = expandFootprint(pts, -(1.3 + (id % 3) * 0.25));
-  extrudeSpan(accum, inset, setbackAt, height - crown, wall, roof, false);
-  const tip = expandFootprint(inset, -1.1);
-  extrudeSpan(accum, tip, height - crown, height, wall, roof, false);
-  const ring = openRing(tip);
-  if (ring.length >= 3) {
-    const center = ringCentroid(ring);
-    const pent = 2.4 + (id % 3) * 0.5;
-    accum.quad(center.x - 3.2, height + pent, center.z + 2.4, center.x + 3.2, height + pent, center.z + 2.4, center.x + 3.2, height + pent, center.z - 2.4, center.x - 3.2, height + pent, center.z - 2.4, roof);
-    accum.quad(center.x - 3.2, height, center.z + 2.4, center.x + 3.2, height, center.z + 2.4, center.x + 3.2, height + pent, center.z + 2.4, center.x - 3.2, height + pent, center.z + 2.4, wall);
-  }
-}
-
-function expandFootprint(pts: number[], meters: number): number[] {
-  const ring = openRing(pts);
-  if (ring.length < 3) return pts;
-  if (ringArea(ring) < 0) ring.reverse();
-  const out: number[] = [];
+/** Real slabs on the nearest condominiums, set on the same floors the shader draws. */
+function addBalconies(accum: MeshAccum, shaft: TowerVolume, floors: number, step: number, color: THREE.Color): void {
+  const floorH = 3.05;
+  const depth = 1.25;
+  const { ring } = shaft;
+  const first = Math.ceil((shaft.y0 + 1) / floorH);
+  const last = Math.min(first + floors, Math.floor((shaft.y1 - 1) / floorH));
   for (let i = 0; i < ring.length; i++) {
-    const prev = ring[(i + ring.length - 1) % ring.length]!;
-    const cur = ring[i]!;
-    const next = ring[(i + 1) % ring.length]!;
-    const e1x = cur[0] - prev[0];
-    const e1z = cur[1] - prev[1];
-    const e2x = next[0] - cur[0];
-    const e2z = next[1] - cur[1];
-    const l1 = Math.hypot(e1x, e1z) || 1;
-    const l2 = Math.hypot(e2x, e2z) || 1;
-    let nx = e1z / l1 + e2z / l2;
-    let nz = -e1x / l1 - e2x / l2;
-    const nl = Math.hypot(nx, nz) || 1;
-    nx /= nl;
-    nz /= nl;
-    out.push(cur[0] + nx * meters, cur[1] + nz * meters);
+    const a = ring[i]!;
+    const b = ring[(i + 1) % ring.length]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 7) continue;
+    const ux = (b[0] - a[0]) / len;
+    const uz = (b[1] - a[1]) / len;
+    const nx = uz * depth;
+    const nz = -ux * depth;
+    const ax = a[0] + ux * 0.9;
+    const az = a[1] + uz * 0.9;
+    const bx = b[0] - ux * 0.9;
+    const bz = b[1] - uz * 0.9;
+    for (let floor = first; floor < last; floor += step) {
+      const y = floor * floorH;
+      const t = y + 0.24;
+      accum.quad(bx + nx, y, bz + nz, ax + nx, y, az + nz, ax + nx, t, az + nz, bx + nx, t, bz + nz, color);
+      accum.quad(ax, t, az, bx, t, bz, bx + nx, t, bz + nz, ax + nx, t, az + nz, color);
+      accum.quad(ax, y, az, ax + nx, y, az + nz, bx + nx, y, bz + nz, bx, y, bz, color);
+    }
   }
-  return out;
+}
+
+function addBox(accum: MeshAccum, cx: number, cz: number, ux: number, uz: number, l: number, w: number, y0: number, y1: number, color: THREE.Color): void {
+  const ring: Ring = ([[-l, -w], [l, -w], [l, w], [-l, w]] as Ring).map(([a, b]) => [cx + a * ux - b * uz, cz + a * uz + b * ux]);
+  extrude(accum, { ring, y0, y1, part: "screen" }, color, false);
 }
 
 function readSkylineParts(): MassingItem[] {
@@ -154,13 +149,15 @@ function readSkylineParts(): MassingItem[] {
     const kind = typeof part.kind === "string" ? part.kind : "yes";
     const minHeight = typeof part.minHeight === "number" ? part.minHeight : Number(part.minHeight ?? 0);
     const numericPts = pts.map((value) => Number(value));
-    const height = recoveredHeight({ id, kind, height: storedHeight, pts: numericPts });
+    if (standsInLake(numericPts)) continue;
+    const height = partHeight({ id, height: storedHeight, minHeight });
     const item: MassingItem = {
       id,
       kind,
       height,
       pts: numericPts,
-      minHeight: Number.isFinite(minHeight) ? minHeight : 0,
+      minHeight: partSupport({ id, pts: numericPts, minHeight: Number.isFinite(minHeight) ? minHeight : 0 }),
+      part: true,
     };
     if (typeof part.name === "string") item.name = part.name;
     if (typeof part.lod === "string") item.lod = part.lod;
@@ -188,68 +185,91 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
   };
   let buildings = 0;
   let nearDetail = 0;
-  const balconyTint = new THREE.Color(0xb9c3c8);
-  const roofGear = new THREE.Color(0x6a7074);
-  const podiumWall = new THREE.Color(0.46, 0.45, 0.42);
-  const podiumRoof = new THREE.Color(0.34, 0.34, 0.33);
+  const balconyTint = new THREE.Color(0xc9cbca);
+  const roofGear = new THREE.Color(0x8b8f91);
+  const louvre = new THREE.Color(0x565c60);
+  const clearings: Clearing[] = [];
+  const accumFor = (key: string): MeshAccum => {
+    let accum = chunks.get(key);
+    if (!accum) {
+      accum = new MeshAccum();
+      accum.tints = [];
+      chunks.set(key, accum);
+    }
+    return accum;
+  };
 
   const drawn = new Set<number>();
   const consider = (building: MassingItem, far: boolean) => {
     if (building.kind === "bridge" || building.kind === "roof") return;
     if (drawn.has(building.id)) return;
     drawn.add(building.id);
-    const ring = openRing(building.pts);
-    if (ring.length < 3) return;
-    const center = ringCentroid(ring);
+    const outline = openRing(building.pts);
+    if (outline.length < 3) return;
+    const center = ringCentroid(outline);
     if (heroSkip(center.x, center.z)) return;
-    const kind = facadeKindFor(building);
-    const tint = kind === "glass" ? (building.id % 3 === 0 ? "dark" : building.id % 3 === 1 ? "teal" : "blue") : "";
+    if (center.z < -1100 && onIsland(center.x, center.z)) clearings.push(clearingFor(outline));
+    const kind = towerKind(building, center.x, center.z);
+    const tint: GlassTint | "" = kind === "glass" ? (building.id % 3 === 0 ? "dark" : building.id % 3 === 1 ? "teal" : "blue") : "";
     const facadeKey = kind === "glass" ? `glass-${tint}` : kind;
-    const key = far
-      ? `far,${facadeKey}`
-      : `${Math.floor(center.x / chunkSize)},${Math.floor(center.z / chunkSize)},${facadeKey},near`;
-    let accum = chunks.get(key);
-    if (!accum) {
-      accum = new MeshAccum();
-      chunks.set(key, accum);
-    }
-    const palette = facadeColor(kind, building.id);
+    const prefix = far ? "far," : `${Math.floor(center.x / chunkSize)},${Math.floor(center.z / chunkSize)},`;
+    const suffix = far ? "" : ",near";
+    const accum = accumFor(prefix + facadeKey + suffix);
+    const look = towerLook(kind, tint, building.id);
     const minHeight = Math.max(0, building.minHeight ?? 0);
     const height = Math.max(minHeight + 3.2, building.height);
-    const wall = colorFrom(palette.wall);
-    const roof = colorFrom(palette.roof);
-    if (height > 36 && minHeight < 1.2) {
-      const podiumH = 6 + (building.id % 5);
-      const grow = 0.7 + (building.id % 3) * 0.12;
-      const podiumPts = expandFootprint(building.pts, grow);
-      const podiumKey = far ? "far,concrete" : `${Math.floor(center.x / chunkSize)},${Math.floor(center.z / chunkSize)},concrete,near`;
-      let podiumAccum = chunks.get(podiumKey);
-      if (!podiumAccum) {
-        podiumAccum = new MeshAccum();
-        chunks.set(podiumKey, podiumAccum);
+    const near = !far && nearCircuit(center.x, center.z, quality === "high" ? 120 : 80);
+    const plan = planTower(
+      {
+        id: building.id,
+        height,
+        minHeight,
+        pts: building.pts,
+        estimated: !building.part && heightIsEstimated(building.id),
+        office: kind !== "condo",
+        part: building.part === true,
+      },
+      far ? 1.4 : near ? 0.12 : 0.45,
+    );
+    for (const volume of plan.volumes) {
+      if (volume.part === "podium") {
+        // Street walls are mostly precast and stone, with some of the tower's own glass.
+        const podium = accumFor(`${prefix}concrete${suffix}`);
+        podium.style = look.style;
+        extrude(podium, volume, towerLook("concrete", "", building.id + 17).wall, false);
+      } else if (volume.part === "screen") {
+        extrude(detailFor(center.x, center.z).roofs, volume, building.id % 3 === 0 ? louvre : roofGear, false);
+      } else if (volume.part === "fin") {
+        extrude(detailFor(center.x, center.z).balcony, volume, balconyTint, false);
+      } else {
+        accum.style = look.style;
+        extrude(accum, volume, look.wall, volume.y0 > 0.4);
       }
-      extrudeSpan(podiumAccum, podiumPts, 0, podiumH, podiumWall, podiumRoof, false);
-      extrudeTower(accum, building.pts, podiumH, height, wall, roof, building.id, kind);
-    } else {
-      extrudeTower(accum, building.pts, minHeight, height, wall, roof, building.id, kind);
     }
     buildings += 1;
-    const near = !far && nearCircuit(center.x, center.z, quality === "high" ? 120 : 80);
-    if (kind === "condo" && height >= 28 && quality !== "low" && (!far || near)) {
-      addBalconies(detailFor(center.x, center.z).balcony, building.pts, height, balconyTint);
+    const waterfront = center.z < -250 && center.z > -1100 && Math.abs(center.x) < 1750;
+    const wrapped = facadeStyle(look.style)[0] < 0.34;
+    if (kind === "condo" && height >= 28 && quality !== "low" && !far && (near || (waterfront && wrapped && quality === "high"))) {
+      for (const shaft of plan.shafts) {
+        if (shaft.ring.length <= 12) addBalconies(detailFor(center.x, center.z).balcony, shaft, near && !wrapped ? 14 : 80, near || quality === "high" ? 1 : 2, balconyTint);
+      }
       if (near) nearDetail += 1;
     }
-    if (!far && height >= 18 && quality !== "low" && building.id % 2 === 0) {
-      const roofs = detailFor(center.x, center.z).roofs;
-      const w = 3.4 + (building.id % 4);
-      const d = 2.6 + (building.id % 3);
-      const y = height + 0.05;
-      const h = 2.2 + (building.id % 3) * 0.4;
-      roofs.quad(center.x - w, y + h, center.z + d, center.x + w, y + h, center.z + d, center.x + w, y + h, center.z - d, center.x - w, y + h, center.z - d, roofGear);
-      roofs.quad(center.x - w, y, center.z + d, center.x + w, y, center.z + d, center.x + w, y + h, center.z + d, center.x - w, y + h, center.z + d, roofGear);
-      roofs.quad(center.x + w, y, center.z - d, center.x - w, y, center.z - d, center.x - w, y + h, center.z - d, center.x + w, y + h, center.z - d, roofGear);
-      roofs.quad(center.x + w, y, center.z + d, center.x + w, y, center.z - d, center.x + w, y + h, center.z - d, center.x + w, y + h, center.z + d, roofGear);
-      roofs.quad(center.x - w, y, center.z - d, center.x - w, y, center.z + d, center.x - w, y + h, center.z + d, center.x - w, y + h, center.z - d, roofGear);
+    if (!far && height >= 18 && height - minHeight < 62 && quality !== "low" && building.id % 2 === 0) {
+      const frame = footprintFrame(plan.shafts[0]!.ring);
+      const top = Math.max(...plan.volumes.map((volume) => volume.y1));
+      addBox(
+        detailFor(center.x, center.z).roofs,
+        frame.cx,
+        frame.cz,
+        frame.ux,
+        frame.uz,
+        Math.min(frame.halfL * 0.4, 2.4 + (building.id % 4)),
+        Math.min(frame.halfW * 0.4, 1.8 + (building.id % 3)),
+        top - 0.1,
+        top + 2.2 + (building.id % 3) * 0.4,
+        roofGear,
+      );
     }
   };
 
@@ -280,8 +300,8 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
     tag(mesh, kind === "glass" || kind === "condo" ? "glass" : kind === "brick" ? "brick" : "concrete", "building");
     group.add(mesh);
   }
-  const balconyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.45, metalness: 0.18 });
-  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0.25 });
+  const balconyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0 });
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.74, metalness: 0.1 });
   for (const [key, detail] of details) {
     const balconyMesh = meshFrom(detail.balcony, balconyMaterial, `skyline-balconies${key}`);
     const roofMesh = meshFrom(detail.roofs, roofMaterial, `skyline-rooftops${key}`);
@@ -294,7 +314,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
     }
   }
 
-  group.add(buildUrbanGround());
+  group.add(buildUrbanGround(quality, clearings));
 
   return { group, materials, stats: { buildings, nearDetail } };
 }

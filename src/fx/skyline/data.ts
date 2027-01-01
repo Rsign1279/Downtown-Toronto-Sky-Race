@@ -3,6 +3,7 @@ import skylineJson from "../../../data/toronto/skyline.json";
 import viewpointsJson from "../../../data/toronto/viewpoints.json";
 import massingJson from "../../../data/toronto/massing-heights.json";
 import { openRing, ringArea, ringCentroid } from "./geom";
+import { inOpenWater, onIsland } from "./islandData";
 import type { FacadeKind, SkylineBuilding, SkylineData, Viewpoint } from "./types";
 
 export const SKYLINE = skylineJson as SkylineData;
@@ -66,23 +67,6 @@ export function facadeKindFor(building: { id: number; kind: string; height: numb
   if (["house", "detached", "semidetached_house", "terrace"].includes(building.kind)) return "brick";
   if (building.kind === "construction") return "concrete";
   return building.id % 3 === 0 ? "brick" : "concrete";
-}
-
-export function facadeColor(kind: FacadeKind, id: number): { wall: [number, number, number]; roof: [number, number, number] } {
-  if (kind === "glass") {
-    const l = 0.34 + (id % 7) * 0.018;
-    return { wall: [0.28, 0.4 + l * 0.2, 0.48 + l * 0.15], roof: [0.22, 0.24, 0.26] };
-  }
-  if (kind === "condo") {
-    return { wall: [0.62 + (id % 5) * 0.03, 0.66, 0.7], roof: [0.35, 0.36, 0.37] };
-  }
-  if (kind === "brick") {
-    return { wall: [0.48 + (id % 4) * 0.03, 0.28, 0.22], roof: [0.28, 0.22, 0.18] };
-  }
-  if (kind === "masonry") {
-    return { wall: [0.72, 0.68, 0.6], roof: [0.4, 0.38, 0.34] };
-  }
-  return { wall: [0.58, 0.57, 0.54], roof: [0.32, 0.32, 0.31] };
 }
 
 export function floorHeight(kind: FacadeKind): number {
@@ -285,7 +269,80 @@ function podiumHeight(building: { id: number; height: number }, parts: { maxHeig
   return podium;
 }
 
+const estimatedIds = new Set<number>();
+
+/** True when the height came from the size of the footprint instead of a tag or a survey. */
+export function heightIsEstimated(id: number): boolean {
+  return estimatedIds.has(id);
+}
+
+/** Cottages, pavilions and hangars on the islands. Guessed heights there would stand above the trees. */
+function islandHeight(building: { id: number; height: number }, area: number): number {
+  const roof = area > 900 ? 10 : area > 260 ? 7.5 : 5.2 + (building.id % 4) * 0.7;
+  return Math.min(roof, Math.max(4, building.height));
+}
+
+/** Parts carry their own surveyed shape and stack on each other, so they are never lowered or guessed. */
+export function partHeight(part: { id: number; height: number; minHeight?: number }): number {
+  const override = SKYLINE.heightOverrides?.[String(part.id)];
+  const height = typeof override === "number" && Number.isFinite(override) ? override : part.height;
+  return Math.max(height, (part.minHeight ?? 0) + 1);
+}
+
+/** Highest solid thing under a raised part, so nothing hovers where the map left a gap. */
+export function partSupport(part: { id: number; pts: number[]; minHeight?: number }): number {
+  const bottom = part.minHeight ?? 0;
+  if (bottom < 1.2) return bottom;
+  const ring = openRing(part.pts);
+  const center = ringCentroid(ring);
+  let support = 0;
+  for (const other of supportParts()) {
+    if (other.id === part.id || other.minHeight >= bottom) continue;
+    if (center.x < other.minX || center.x > other.maxX || center.z < other.minZ || center.z > other.maxZ) continue;
+    if (pointInRing(center.x, center.z, other.ring)) support = Math.max(support, other.height);
+  }
+  return Math.min(bottom, support);
+}
+
+interface SupportPart {
+  id: number;
+  minHeight: number;
+  height: number;
+  ring: Array<[number, number]>;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+let supportCache: SupportPart[] | null = null;
+
+function supportParts(): SupportPart[] {
+  if (supportCache) return supportCache;
+  supportCache = [];
+  for (const part of SKYLINE.parts ?? []) {
+    const ring = openRing(part.pts);
+    if (ring.length < 3) continue;
+    const xs = ring.map((point) => point[0]);
+    const zs = ring.map((point) => point[1]);
+    supportCache.push({
+      id: part.id,
+      minHeight: part.minHeight ?? 0,
+      height: partHeight(part),
+      ring,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minZ: Math.min(...zs),
+      maxZ: Math.max(...zs),
+    });
+  }
+  return supportCache;
+}
+
 export function recoveredHeight(building: { id: number; kind: string; height: number; pts: number[] }): number {
+  const shape = openRing(building.pts);
+  const middle = ringCentroid(shape);
+  const island = shape.length >= 3 && onIsland(middle.x, middle.z);
   const override = SKYLINE.heightOverrides?.[String(building.id)];
   const tagged = typeof override === "number" && Number.isFinite(override);
   let height = tagged ? override : building.height;
@@ -293,6 +350,7 @@ export function recoveredHeight(building: { id: number; kind: string; height: nu
   if (parts.count > 0) {
     return Math.min(3.2, podiumHeight({ id: building.id, height: Math.max(height, parts.maxHeight) }, parts));
   }
+  if (island) return islandHeight(building, Math.abs(ringArea(shape)));
   if (tagged && !isDefaultHeight({ kind: building.kind, height: building.height })) {
     return height;
   }
@@ -302,13 +360,21 @@ export function recoveredHeight(building: { id: number; kind: string; height: nu
   if (cluster !== null && cluster > height) height = cluster;
   const surround = surroundEstimate({ ...building, height });
   if (surround !== null && surround > height) height = surround;
+  if (height > building.height + 0.05 && !(tagged && height === override)) estimatedIds.add(building.id);
+  else estimatedIds.delete(building.id);
   const measured = MASSING.heights[String(building.id)];
   if (typeof measured === "number" && Number.isFinite(measured) && measured >= 6) {
-    if (measured > height) height = measured;
+    if (measured > height) {
+      height = measured;
+      estimatedIds.delete(building.id);
+    }
     else if (isDefaultHeight(building) && measured + 4 < height) {
       const ring = openRing(building.pts);
       const wide = ring.length >= 3 && Math.sqrt(Math.abs(ringArea(ring))) > 42;
-      if (measured >= 24 || wide || building.kind === "roundhouse" || building.kind === "industrial") height = measured;
+      if (measured >= 24 || wide || building.kind === "roundhouse" || building.kind === "industrial") {
+        height = measured;
+        estimatedIds.delete(building.id);
+      }
     }
   }
   if (building.kind === "roundhouse" || building.kind === "industrial") {
@@ -324,9 +390,15 @@ export function recoveredHeight(building: { id: number; kind: string; height: nu
   return height;
 }
 
+/** True for footprints that no mapped shore or island holds up. */
+export function standsInLake(pts: number[]): boolean {
+  const center = ringCentroid(openRing(pts));
+  return inOpenWater(center.x, center.z);
+}
+
 export function coreBuildings(): CityBuilding[] {
   return CITY.buildings
-    .filter((building) => building.kind !== "bridge" && building.kind !== "roof")
+    .filter((building) => building.kind !== "bridge" && building.kind !== "roof" && !standsInLake(building.pts))
     .map((building) => {
       const height = recoveredHeight(building);
       if (Math.abs(height - building.height) < 0.05) return building;
@@ -365,7 +437,7 @@ export function extraBuildings(): SkylineBuilding[] {
   const cell = 60;
   for (const building of merged) {
     const ring = openRing(building.pts);
-    if (ring.length < 3) continue;
+    if (ring.length < 3 || standsInLake(building.pts)) continue;
     const center = ringCentroid(ring);
     const ix = Math.floor(center.x / cell);
     const iz = Math.floor(center.z / cell);

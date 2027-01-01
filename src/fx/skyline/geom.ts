@@ -1,11 +1,19 @@
 import * as THREE from "three";
 
+/** Square root storage keeps dark glass from banding in eight bits. The facade shader squares it again. */
+export function packTint(value: number): number {
+  return Math.round(Math.sqrt(Math.min(1, Math.max(0, value))) * 255);
+}
+
 export class MeshAccum {
   positions: number[] = [];
   normals: number[] = [];
   uvs: number[] = [];
   colors: number[] = [];
   indices: number[] = [];
+  /** Packed rgba per vertex for facades: square root colour plus a style number from 0 to 255. */
+  tints: number[] | null = null;
+  style = 0;
 
   get empty(): boolean {
     return this.indices.length === 0;
@@ -15,7 +23,9 @@ export class MeshAccum {
     this.positions.push(x, y, z);
     this.normals.push(nx, ny, nz);
     this.uvs.push(u, v);
-    this.colors.push(color.r, color.g, color.b);
+    if (this.tints) {
+      this.tints.push(packTint(color.r), packTint(color.g), packTint(color.b), this.style);
+    } else this.colors.push(color.r, color.g, color.b);
   }
 
   quad(
@@ -61,7 +71,8 @@ export class MeshAccum {
     geometry.setAttribute("position", new THREE.Float32BufferAttribute(this.positions, 3));
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(this.uvs, 2));
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
+    if (this.tints) geometry.setAttribute("aTint", new THREE.BufferAttribute(new Uint8Array(this.tints), 4, true));
+    else geometry.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
     geometry.setIndex(this.indices);
     geometry.computeBoundingSphere();
     return geometry;
