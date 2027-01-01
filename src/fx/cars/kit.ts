@@ -2,7 +2,7 @@
 import { adapter } from "./materialsAdapter";
 import { hull, type Body, type Greenhouse } from "./body";
 import {
-  add, Buf, ccw, chaikin, clamp, convexParts, densify, grow, lathe, loft, norm, onCentre, patch, range, ribbon, tess, tube, walls,
+  add, Buf, ccw, chaikin, clamp, convexParts, cross, densify, grow, lathe, loft, norm, onCentre, patch, range, ribbon, sub, tess, tube, walls,
   type P2, type Poly, type Rgb, type Surface, type V3,
 } from "./geom";
 
@@ -336,11 +336,14 @@ export class Kit {
       const mid: V3 = [this.body.p(u, 0.4)[0] - 0.1, arch.y, arch.z];
       walls(this.buf("paint"), edge, lip, false, LIGHT, mid);
       const back = edge.map((p): V3 => [0.46, p[1] + 0.01, p[2]]);
-      walls(this.buf("trim"), lip, back, false, grey(0.06), mid);
       const liner = this.buf("trim");
-      const hub = liner.vert([0.46, arch.y, arch.z], [1, 0, 0], grey(0.02));
-      const ids = back.map((p) => liner.vert(p, [1, 0, 0], grey(0.02)));
+      const first = liner.nor.length;
+      walls(liner, lip, back, false, grey(0.015), mid);
+      const hub = liner.vert([0.46, arch.y, arch.z], [1, 0, 0], grey(0.008));
+      const ids = back.map((p) => liner.vert(p, [1, 0, 0], grey(0.008)));
       for (let i = 0; i < ids.length - 1; i++) liner.tri(hub, ids[i]!, ids[i + 1]!);
+      // Tilted down in the shading, so the faint sheen of the well shows road instead of a crescent of blue sky.
+      for (let i = first; i < liner.nor.length; i++) liner.nor[i] = [0.8, -0.6, 0][i % 3]!;
     }
     this.label("arches", "liners");
   }
@@ -491,12 +494,10 @@ export class Kit {
     this.label("steeringWheel");
   }
 
-  /** Lit gauges, a centre display, vents and a trim strip on the face of the dash. The glow level sits in uv.x. */
-  private instruments(buf: Buf, top: number, face: number, halfWidth: number, race: boolean): void {
+  /** Lit gauges, a centre display, vents and switches on the face of the dash. The glow level sits in uv.x. */
+  private instruments(buf: Buf, top: number, face: number, bend: (x: number) => number, halfWidth: number, race: boolean): void {
     const n: V3 = norm([0, 0.12, -1]);
     let z = face;
-    // The dash curves away towards the doors, so the cluster has to stand further out than the middle.
-    const bend = (x: number): number => (x / halfWidth) ** 2 * 0.18;
     const glow = (x: number, y: number, w: number, h: number, level: number, dz = 0.0175): void => {
       const c = grey(0.3);
       const at = (sx: number, sy: number): number => buf.vert([x + (sx * w) / 2, y + (sy * h) / 2, z - dz], n, c, level, 0.5);
@@ -514,13 +515,34 @@ export class Kit {
       }
       glow(x, y, r * 0.5, r * 0.34, 0.8);
     };
+    /** Seven segment figures. The driver looks along +z, so text runs towards -x. */
+    const figures = (text: string, x: number, y: number, h: number, level: number): void => {
+      const w = h * 0.5;
+      const t = h * 0.12;
+      [...text].forEach((ch, i) => {
+        const cx = x + ((text.length - 1) / 2 - i) * w * 1.5;
+        const on = SEGMENTS[ch] ?? "";
+        const bar = (id: string, sx: number, sy: number, wide: boolean): void => {
+          if (on.includes(id)) glow(cx + (sx * w) / 2, y + (sy * h) / 2, wide ? w - t * 1.3 : t, wide ? t : h / 2 - t * 1.3, level);
+        };
+        bar("a", 0, 1, true);
+        bar("g", 0, 0, true);
+        bar("d", 0, -1, true);
+        bar("f", 1, 0.5, false);
+        bar("b", -1, 0.5, false);
+        bar("e", 1, -0.5, false);
+        bar("c", -1, -0.5, false);
+      });
+    };
     // Driver's cluster, high enough to read over the wheel rim.
     z = face - bend(0.42);
     this.box(buf, [0.34, top - 0.048, z], [0.31, 0.115, 0.03], 0.006, grey(0.04));
     if (race) {
       for (let i = 0; i < 12; i++) glow(0.34 + 0.125 - i * 0.0227, top - 0.005, 0.015, 0.012, i < 7 ? 0.95 : 0.3);
-      glow(0.34, top - 0.055, 0.07, 0.055, 0.9);
-      for (const s of [1, -1]) for (let i = 0; i < 3; i++) glow(0.34 + s * 0.095, top - 0.035 - i * 0.02, 0.06, 0.01, 0.55);
+      figures("4", 0.34, top - 0.037, 0.038, 0.95);
+      figures("92", 0.34 + 0.095, top - 0.036, 0.024, 0.8);
+      figures("104", 0.34 - 0.095, top - 0.036, 0.024, 0.8);
+      for (const s of [1, -1]) for (let i = 0; i < 6; i++) glow(0.34 + s * (0.125 - i * 0.012), top - 0.064, 0.009, 0.007, i < 4 ? 0.7 : 0.25);
     } else {
       dial(0.34 + 0.085, top - 0.052, 0.046, 0.3);
       dial(0.34 - 0.085, top - 0.052, 0.046, 0.45);
@@ -529,7 +551,18 @@ export class Kit {
     }
     // Centre display with a map: a bright route over dim streets.
     z = face;
-    if (!race) {
+    if (race) {
+      // Switch panel: coloured caps in dark wells on a lighter plate.
+      const caps: Rgb[] = [[3.4, 0.25, 0.2, 1], [3.2, 1.9, 0.2, 1], grey(2.6), [0.3, 1.9, 0.5, 1], [0.3, 0.9, 2.8, 1], grey(2.6), [3.2, 1.9, 0.2, 1], [3.4, 0.25, 0.2, 1]];
+      z = face - bend(0.24);
+      this.box(buf, [-0.14, top - 0.09, z], [0.25, 0.108, 0.02], 0.004, grey(0.75));
+      caps.forEach((cap, i) => {
+        const at: V3 = [-0.14 + 0.084 - (i % 4) * 0.056, top - 0.067 - Math.floor(i / 4) * 0.046, z - 0.011];
+        this.box(buf, at, [0.038, 0.034, 0.006], 0.002, grey(0.03));
+        this.box(buf, add(at, [0, 0.004, -0.008]), [0.018, 0.018, 0.014], 0.003, cap, [0.35, 0, 0]);
+      });
+      this.label("switchPanel");
+    } else {
       this.box(buf, [0, top - 0.1, z], [0.27, 0.16, 0.03], 0.006, grey(0.04));
       glow(0, top - 0.1, 0.25, 0.14, 0.12, 0.0165);
       for (let i = 0; i < 5; i++) glow(-0.1 + i * 0.05, top - 0.1, 0.003, 0.14, 0.3, 0.017);
@@ -548,22 +581,34 @@ export class Kit {
     this.label("instruments");
   }
 
-  /** Dash, binnacle, wheel and pillars shown only from the driver's camera. */
-  cockpit(cowlY: number, cowlZ: number, halfWidth: number, race: boolean): void {
+  /** Dash, wheel, instruments and the cabin frame, shown only from the driver's camera. `eye` is that camera's height. */
+  cockpit(cowlY: number, cowlZ: number, halfWidth: number, eye: number, race: boolean): void {
+    // The glass base curves back towards the doors by its own amount, so the dash takes its front edge from there.
+    const base = this.gh.outline(160);
+    const glassZ = (x: number): number => {
+      const ax = Math.abs(x);
+      const i = Math.max(1, base.findIndex((p) => p[0] >= ax));
+      const [a, b] = [base[i - 1]!, base[i]!];
+      return a[1] + ((b[1] - a[1]) * (ax - a[0])) / Math.max(1e-6, b[0] - a[0]);
+    };
+    /** Front edge, tucked well under the painted cowl. Paint is invisible from below, so a short overlap would leave a slit of road. */
+    const tuck = (x: number): V3 => {
+      const z = glassZ(x) + 0.12;
+      return [x, this.body.top(x, z) - 0.012, z];
+    };
+    const front = (x: number): number => Math.min(cowlZ - 0.02 - (Math.abs(x) / halfWidth) ** 2 * 0.18, glassZ(x) - 0.02);
     // Plain dash that fills the footwell behind the cowl, seen through the windshield and from the hood camera.
     const shelf = (x: number): V3[] => {
-      const back = Math.abs(x) / halfWidth;
-      const z = cowlZ - 0.02 - back * back * 0.18;
-      return [[x, cowlY - 0.07, z + 0.2], [x, cowlY - 0.04, z], [x, cowlY - 0.03, z - 0.15], [x, cowlY - 0.6, z - 0.12]];
+      const z = front(x);
+      return [tuck(x), [x, cowlY - 0.04, z], [x, cowlY - 0.03, z - 0.15], [x, cowlY - 0.6, z - 0.12]];
     };
-    loft(this.buf("trim", true), range([4, 8, 12][this.detail]!, -halfWidth, halfWidth).map(shelf), { closed: false, color: grey(0.05), crease: 0.5, from: () => [0, cowlY - 0.6, cowlZ + 0.2] });
-    if (this.detail === 0) return;
+    loft(this.buf("trim", true), range([8, 12, 16][this.detail]!, -halfWidth, halfWidth).map(shelf), { closed: false, color: grey(0.05), crease: 0.5, from: () => [0, cowlY - 0.6, cowlZ + 0.2] });
     const buf = this.buf("cockpit", true);
     const dash = (x: number): V3[] => {
-      const back = Math.abs(x) / halfWidth;
-      const z = cowlZ - 0.02 - back * back * 0.18;
+      const z = front(x);
       const rise = 0.028 * gauss2((x - 0.36) / 0.2);
       return [
+        tuck(x),
         [x, cowlY - 0.012, z],
         [x, cowlY + 0.004 + rise * 0.5, z - 0.08],
         [x, cowlY + 0.002 + rise, z - 0.15],
@@ -572,25 +617,114 @@ export class Kit {
         [x, cowlY - 0.5, z - 0.13],
       ];
     };
-    loft(buf, range(24, -halfWidth, halfWidth).map(dash), { closed: false, color: grey(race ? 0.22 : 0.42), crease: 0.5, from: () => [0, cowlY - 0.6, cowlZ + 0.2] });
-    this.instruments(buf, cowlY, cowlZ - 0.205, halfWidth, race);
-    this.steeringWheel("cockpit", [0.34, cowlY - 0.085, Math.max(cowlZ - 0.27, 0.46)], 0.165, 0.42);
-    const arch = race ? 0.026 : 0.034;
-    for (const s of [1, -1]) {
-      tube(buf, [
-        [s * (halfWidth + 0.02), cowlY - 0.05, cowlZ - 0.18],
-        [s * (halfWidth - 0.03), cowlY + 0.14, cowlZ - 0.42],
-        [s * (halfWidth - 0.12), cowlY + 0.32, cowlZ - 0.68],
-        [s * (halfWidth - 0.17), cowlY + 0.42, cowlZ - 0.86],
-      ], arch, 8, { color: grey(race ? 0.5 : 0.1) });
+    loft(buf, range(28, -halfWidth, halfWidth).map(dash), { closed: false, color: grey(race ? 0.22 : 0.42), crease: 0.5, from: () => [0, cowlY - 0.6, cowlZ + 0.2] });
+    // Rubber along the base of the glass, over the thin edge of paint that would show past the cowl trim at the corners.
+    // Low detail cuts the paint in coarse steps there, hence the wider band.
+    const band = this.detail === 0 ? 0.19 : 0.055;
+    const rail = base.filter((p) => p[1] > front(halfWidth) - 0.05).map(([x, z]): P2 => [x, z + 0.0235 - band / 2]);
+    ribbon(buf, this.body.topSurface(), [...rail.slice(1).reverse().map(([x, z]): P2 => [-x, z]), ...rail], { width: band, offset: 0.003 + this.lift, color: BLACK });
+    /** Flat line on the dash skin. Path points are [x, row], with fractions between the rows above. */
+    const inlay = (path: P2[], width: number, color: Rgb, lift: number): void => {
+      const at = ([x, row]: P2): V3 => {
+        const line = dash(x);
+        const i = Math.min(line.length - 2, Math.floor(row));
+        return add(line[i]!, sub(line[i + 1]!, line[i]!), row - i);
+      };
+      let prev: P2 | null = null;
+      densify(path, 0.05).forEach((q, i, all) => {
+        const p = at(q);
+        const tangent = norm(sub(at(all[Math.min(all.length - 1, i + 1)]!), at(all[Math.max(0, i - 1)]!)));
+        const n = norm(cross(sub(at([q[0], q[1] + 0.02]), at([q[0], q[1] - 0.02])), sub(at([q[0] + 0.01, q[1]]), at([q[0] - 0.01, q[1]]))));
+        const up: V3 = n[1] - n[2] < 0 ? [-n[0], -n[1], -n[2]] : n;
+        const side = norm(cross(tangent, up));
+        const out = add(p, up, lift);
+        const cur: P2 = [buf.vert(add(out, side, width / 2), up, color), buf.vert(add(out, side, -width / 2), up, color)];
+        if (prev) buf.quad(prev[0], prev[1], cur[1], cur[0]);
+        prev = cur;
+      });
+    };
+    const edge = halfWidth - 0.03;
+    if (!race) {
+      const satin = grey(2.3);
+      inlay([[-edge, 4.48], [0.17, 4.48]], 0.011, satin, 0.004);
+      inlay([[0.51, 4.48], [edge, 4.48]], 0.011, satin, 0.004);
+      // Passenger side: airbag lid on top of the dash and the glovebox below the strip.
+      inlay([[-0.17, 3.75], [-0.17, 2.45], [-0.43, 2.45], [-0.43, 3.75]], 0.004, grey(0.13), 0.0012);
+      inlay([[-0.215, 5.5], [-0.215, 5.04], [-0.46, 5.04], [-0.46, 5.5]], 0.0045, grey(0.06), 0.0012);
+      this.label("dashTrim", "glovebox");
     }
-    if (race) {
-      tube(buf, [[-halfWidth + 0.12, cowlY + 0.36, cowlZ - 0.72], [halfWidth - 0.12, cowlY + 0.36, cowlZ - 0.72]], 0.024, 8, { color: grey(0.5) });
-      for (let i = 0; i < 6; i++) this.box(buf, [-0.2 + (i % 3) * 0.045, cowlY - 0.055 - Math.floor(i / 3) * 0.04, cowlZ - 0.205], [0.022, 0.018, 0.012], 0.004, grey(0.6));
-    }
+    this.instruments(buf, cowlY, front(0) - 0.185, (x) => front(0) - front(x), halfWidth, race);
+    this.steeringWheel("cockpit", [0.34, cowlY - (race ? 0.11 : 0.085), Math.max(cowlZ - 0.27, 0.46)], 0.165, 0.42);
+    this.cabinFrame(buf, [halfWidth + 0.03, cowlY - 0.04, front(halfWidth) - 0.02], eye, race);
     this.label("cockpit");
   }
+
+  /**
+   * Pillars, windshield header and mirror. The camera sits ahead of the real roof, so these are staged for its
+   * frame: `at` takes screen slopes (1 is 45 degrees off axis) and a distance ahead of the lens.
+   */
+  private cabinFrame(buf: Buf, foot: V3, eye: number, race: boolean): void {
+    const at = (x: number, y: number, ahead: number): V3 => [x * ahead, eye + y * ahead, 0.15 + ahead];
+    const steps = this.detail === 0 ? 10 : 22;
+    const sides = this.detail === 0 ? 6 : 12;
+    const shade = grey(race ? 0.62 : 0.55);
+    // The edge of the windshield opening: level across the top, rounding down into the pillars.
+    const sill = race ? 0.5 : 0.53;
+    const pillar: V3[] = [foot, at(1.13, 0.235, 0.47), at(0.965, 0.44, 0.47), at(0.84, 0.6, 0.465), at(0.74, 0.74, 0.46)];
+    for (const s of [1, -1]) {
+      const path = pillar.map(([x, y, z]): V3 => [s * x, y, z]);
+      tube(buf, path, race ? 0.0175 : 0.019, sides, { color: shade });
+      if (race) {
+        // Foam sleeve on the cage leg, and a gusset in the corner.
+        tube(buf, [lerp3(path[1]!, path[2]!, 0.35), path[2]!], 0.022, sides, { color: grey(0.12), caps: true });
+        const plate = [at(0.905, 0.5, 0.475), at(0.7, 0.5, 0.475), at(0.985, 0.4, 0.475)].map(([x, y, z]) => buf.vert([s * x, y, z], [0, 0, -1], grey(0.5)));
+        buf.tri(plate[0]!, plate[1]!, plate[2]!);
+      } else {
+        // Rubber seal where the trim meets the glass.
+        const inner = pillar.map(([x, y, z], i): V3 => [s * (x - (i ? 0.018 : 0)), y - (i ? 0.009 : 0), z + 0.013]);
+        tube(buf, inner, 0.0065, 6, { color: grey(0.05) });
+      }
+    }
+    const header = (x: number): V3[] => {
+      const y = sill - 0.03 * Math.min(1, Math.abs(x) / 0.85) ** 4;
+      const lip = at(x, y, 0.5);
+      return [
+        [lip[0], lip[1] + 0.06, lip[2] + 0.03], [lip[0], lip[1] + 0.004, lip[2] + 0.006], lip, [lip[0], lip[1] + 0.003, lip[2] - 0.02],
+        [lip[0], lip[1] + 0.05, lip[2] - 0.1], [lip[0], lip[1] + 0.16, lip[2] - 0.2],
+      ];
+    };
+    loft(buf, range(steps, -1.3, 1.3).map(header), { closed: false, color: race ? grey(0.1) : grey(0.4), crease: 0.6, from: () => at(0, 1.2, 0.5) });
+    if (race) tube(buf, range(6, -0.89, 0.89).map((x) => at(x, sill - 0.005, 0.47)), 0.0165, sides, { color: shade });
+    this.label("cabinPillars", "cabinHeader", "cabinMirror");
+
+    // Rear view mirror on a short stem. The glass holds a still of the rear window, like the other fixed instruments.
+    const wide = race ? 0.098 : 0.077;
+    const tall = 0.0215;
+    const mid = at(0, race ? 0.415 : 0.45, 0.42);
+    tube(buf, [add(mid, [0, 0.01, 0.014]), add(mid, [0, 0.03, 0.03]), at(0, sill + 0.03, 0.49)], 0.0055, 6, { color: grey(0.12) });
+    const round = (w: number, h: number, dz: number): V3[] =>
+      Array.from({ length: 24 }, (_, i): V3 => {
+        const a = (i / 24) * Math.PI * 2;
+        const c = Math.cos(a);
+        const q = Math.sin(a);
+        return [mid[0] + Math.sign(c) * Math.abs(c) ** 0.45 * w, mid[1] + Math.sign(q) * Math.abs(q) ** 0.6 * h, mid[2] + dz];
+      });
+    loft(buf, [round(wide * 0.8, tall * 0.6, 0.02), round(wide, tall, 0.006), round(wide, tall, -0.004), round(wide - 0.003, tall - 0.003, -0.007)], { caps: true, color: grey(0.08), crease: 0.5 });
+    const pane = (w: number, low: number, high: number, top: number, dz: number, a: Rgb, b: Rgb): void => {
+      const v = (x: number, y: number, c: Rgb): number => buf.vert([mid[0] + x, mid[1] + y * tall, mid[2] + dz], [0, 0, -1], c);
+      buf.quad(v(-w, low, a), v(w, low, a), v(w * top, high, b), v(-w * top, high, b));
+    };
+    const rim = round(wide * 0.94, tall * 0.84, -0.0076).map((p) => buf.vert(p, [0, 0, -1], [0.36, 0.38, 0.43, 1]));
+    for (let i = 1; i < rim.length - 1; i++) buf.tri(rim[0]!, rim[i]!, rim[i + 1]!);
+    pane(wide * 0.66, -0.4, 0.06, 0.95, -0.0083, [1.1, 1.08, 1.05, 1], [2.1, 2.05, 2, 1]);
+    pane(wide * 0.63, 0.06, 0.52, 0.88, -0.0083, [3.2, 3.1, 3, 1], [4.6, 4.4, 4.2, 1]);
+  }
 }
+
+/** Lit segments per figure: a top, b and c right, d bottom, e and f left, g middle. */
+const SEGMENTS: Record<string, string> = { "0": "abcdef", "1": "bc", "2": "abged", "4": "fgbc", "9": "abcdfg" };
+
+const lerp3 = (a: V3, b: V3, t: number): V3 => add(a, sub(b, a), t);
 
 const gauss2 = (v: number): number => Math.exp(-v * v);
 

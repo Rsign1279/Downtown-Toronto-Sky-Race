@@ -40,7 +40,7 @@ export class SharedMaterials {
     this.glass = adapter.part("glass", { ...part, color: 0x1c2529, opacity: 0.66 });
     this.glass.depthWrite = false;
     this.metal = adapter.part("metal", { ...part, color: 0xe4e7ea, roughness: 0.18 });
-    this.rim = adapter.part("metal", { ...part, color: 0xffffff, roughness: 0.27 });
+    this.rim = adapter.part("metal", { ...part, color: 0xb4b8bd, roughness: 0.27 });
     this.brake = adapter.part("metal", { ...part, color: 0xffffff, roughness: 0.42 });
     this.tire = adapter.part("rubber", { ...part, color: 0x18191b });
     this.damage = adapter.part("trim", { quality, color: 0xffffff, roughness: 0.8 });
