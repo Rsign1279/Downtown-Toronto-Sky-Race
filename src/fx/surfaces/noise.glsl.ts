@@ -359,12 +359,6 @@ float surfPuddleShape(vec2 p, float wetness, int octaves, float seed) {
   float noise = surfValueNoiseSeeded(p * 0.08, seed);
   return smoothstep(0.85 - wetness * 0.7, 0.92 - wetness * 0.5, noise);
 }
-
-// Simplified dirt mask for low quality
-float surfDirtMask(vec2 p, int octaves, float seed) {
-  float noise = surfValueNoiseSeeded(p * 0.03, seed);
-  return smoothstep(0.4, 0.7, noise);
-}
 `;
 
 // Medium quality subset (includes ridged noise for normal detail)

@@ -218,9 +218,6 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       const roughnessStats = roughnessSystem?.stats() ?? {};
       const aoStats = occlusion?.stats() ?? {};
       return {
-        enabled: toggles.noise,
-        normalsEnabled: toggles.normals,
-        roughnessEnabled: toggles.roughness,
         aoEnabled: toggles.ao,
         layersEnabled: toggles.layers,
         weatherPolishEnabled: toggles.weatherPolish,
@@ -236,6 +233,9 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         ao: aoStats,
         layers: layers?.stats() ?? {},
         weatherPolish: weatherPolish?.stats() ?? {},
+        enabled: toggles.noise,
+        normalsEnabled: toggles.normals,
+        roughnessEnabled: toggles.roughness,
       };
     },
   };
