@@ -101,22 +101,44 @@ function offsetRing(ring: Ring, amount: (x: number, z: number, nx: number, nz: n
   });
 }
 
+/** Hangars, terminal and tower on the island airport: x, z, width, depth, height, colour. */
+const AIRPORT_SHEDS: Array<[number, number, number, number, number, number]> = [
+  [-1180, -1500, 46, 34, 10, 0xd5d8d8],
+  [-1250, -1560, 52, 36, 11, 0xbfc5c7],
+  [-1330, -1625, 48, 40, 12, 0xdcdcd6],
+  [-1415, -1690, 44, 34, 9, 0xaeb6ba],
+  [-1120, -1440, 70, 20, 7, 0xc9ced0],
+  [-1075, -1480, 8, 8, 24, 0xe2e2dc],
+];
+
 function groundGeometry(): THREE.BufferGeometry {
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
-  const grass = new THREE.Color(0x55703a);
-  const meadow = new THREE.Color(0x768548);
+  const grass = new THREE.Color(0x4a6638);
+  const meadow = new THREE.Color(0x66774a);
   const sand = new THREE.Color(0xcdbd99);
   const stone = new THREE.Color(0x77736a);
   const wet = new THREE.Color(0x55534a);
-  const tarmac = new THREE.Color(0x62656a);
-  const paint = new THREE.Color(0xd9dad6);
   const color = new THREE.Color();
   const point = (x: number, y: number, z: number, tone: THREE.Color) => {
     positions.push(x, y, z);
     colors.push(tone.r, tone.g, tone.b);
     return positions.length / 3 - 1;
+  };
+  const block = (x: number, z: number, wide: number, deep: number, tall: number, tone: number, floor: number) => {
+    const wall = new THREE.Color(tone);
+    const roof = wall.clone().multiplyScalar(0.82);
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => [x + sx! * wide * 0.5, z + sz! * deep * 0.5]);
+    const top = corners.map(([px, pz]) => point(px!, floor + tall, pz!, roof));
+    indices.push(top[0]!, top[2]!, top[1]!, top[0]!, top[3]!, top[2]!);
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i]!;
+      const b = corners[(i + 1) % 4]!;
+      const low = [point(a[0]!, floor - 0.5, a[1]!, wall), point(b[0]!, floor - 0.5, b[1]!, wall)];
+      const high = [point(b[0]!, floor + tall, b[1]!, wall), point(a[0]!, floor + tall, a[1]!, wall)];
+      indices.push(low[0]!, high[0]!, low[1]!, low[0]!, high[1]!, high[0]!);
+    }
   };
   for (const island of ISLANDS) {
     const shore = shoreRing(island);
@@ -153,26 +175,7 @@ function groundGeometry(): THREE.BufferGeometry {
     for (const face of THREE.ShapeUtils.triangulateShape(inner.map(([x, z]) => new THREE.Vector2(x, z)), [])) {
       indices.push(rows[3]![face[0]!]!, rows[3]![face[2]!]!, rows[3]![face[1]!]!);
     }
-    const strip = (ax: number, az: number, bx: number, bz: number, wide: number, lift: number, tone: THREE.Color) => {
-      const len = Math.hypot(bx - ax, bz - az);
-      const nx = (-(bz - az) / len) * wide * 0.5;
-      const nz = ((bx - ax) / len) * wide * 0.5;
-      const y = island.rise + lift;
-      const a = point(ax - nx, y, az - nz, tone);
-      const b = point(bx - nx, y, bz - nz, tone);
-      const c = point(bx + nx, y, bz + nz, tone);
-      const d = point(ax + nx, y, az + nz, tone);
-      indices.push(a, c, b, a, d, c);
-    };
-    if (island.id === "airport") {
-      strip(-1880, -1912, -560, -1888, 46, 0.3, tarmac);
-      strip(-1500, -1740, -1090, -1560, 24, 0.3, tarmac);
-      strip(-1380, -1720, -1290, -1900, 20, 0.3, tarmac);
-      for (const t of [0.03, 0.97]) {
-        const x = -1880 + 1320 * t;
-        strip(x - 16, -1912 + 24 * t, x + 16, -1912 + 24 * t, 34, 0.6, paint);
-      }
-    }
+    if (island.id === "airport") for (const shed of AIRPORT_SHEDS) block(...shed, island.rise);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -252,7 +255,7 @@ export function treeSpots(quality: SkylineQuality, clearings: Clearing[] = []): 
         const z = a[1] + ((b[1] - a[1]) * carry) / len - nz * depth;
         const open = noise2(x / 85 + 9, z / 85) > 0.28 + island.woods * 0.72;
         if (open || !pointInRing(x, z, shore)) continue;
-        if (island.id === "airport" && (airfield(x, z) || random() < 0.45)) continue;
+        if (island.id === "airport" && (airfield(x, z) || random() < 0.25)) continue;
         if (island.mainland && nz > 0.2) continue;
         add(x, z, edgeSpacing, true);
       }
@@ -423,12 +426,14 @@ vec3 leafNoise(vec3 p) {
 }
 `;
 
-// The lake mirror is drawn with a strong depth bias. Low ground kilometres away needs a stronger one to stay on top.
-const ABOVE_WATER = { polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -160 };
+// The lake mirror is drawn with a strong depth bias. Low ground kilometres away needs a slightly stronger one to stay
+// on top, and the trees a stronger one again, or the lawn behind would cover their lower half.
+const ABOVE_WATER = { polygonOffset: true, polygonOffsetFactor: -2.4, polygonOffsetUnits: -40 };
+const ABOVE_LAWN = { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -76 };
 
 /** Lambert has no roughness, so the surface pass leaves this leaf shader alone. */
 function leafMaterial(quality: SkylineQuality): THREE.MeshLambertMaterial {
-  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, ...ABOVE_WATER });
+  const material = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, ...ABOVE_LAWN });
   material.name = "skyline-island-leaves";
   const fine = quality !== "low";
   material.onBeforeCompile = (shader) => {
@@ -469,18 +474,35 @@ function groundMaterial(): THREE.MeshLambertMaterial {
       .replace("#include <common>", "#include <common>\nvarying vec3 vLeafWorld;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvLeafWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\n${LEAF_PARS}`)
+      .replace("#include <common>", `#include <common>\n${LEAF_PARS}
+        float strip(vec2 p, vec2 a, vec2 b, float halfWide) {
+          vec2 ab = b - a;
+          float t = dot(p - a, ab) / dot(ab, ab);
+          float off = abs(dot(p - a, vec2(-ab.y, ab.x))) / length(ab);
+          float soft = max(fwidth(off), 0.01);
+          return step(0.0, t) * step(t, 1.0) * clamp((halfWide - off) / soft + 0.5, 0.0, 1.0) * clamp(2.0 * halfWide / soft, 0.0, 1.0);
+        }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         vec3 turfBig = leafNoise(vec3(vLeafWorld.xz * 0.021, 2.0));
         vec3 turfFine = leafNoise(vec3(vLeafWorld.xz * 0.22, 5.0));
         diffuseColor.rgb *= (0.78 + 0.44 * turfBig.x) * (0.88 + 0.24 * turfFine.x);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.12, 1.0, 0.8), turfBig.y);`);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.1, 1.0, 0.86), turfBig.y);
+        // Runways and the apron are painted on, so nothing has to sit a few centimetres above the grass.
+        float pave = max(strip(vLeafWorld.xz, vec2(-1880.0, -1912.0), vec2(-560.0, -1888.0), 23.0),
+          max(strip(vLeafWorld.xz, vec2(-1500.0, -1752.0), vec2(-1110.0, -1508.0), 26.0),
+            max(strip(vLeafWorld.xz, vec2(-1440.0, -1710.0), vec2(-1560.0, -1905.0), 9.0),
+              strip(vLeafWorld.xz, vec2(-1150.0, -1535.0), vec2(-960.0, -1895.0), 9.0))));
+        pave *= step(1.5, vLeafWorld.y) * step(vLeafWorld.y, 2.1);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.134, 0.14) * (0.85 + 0.3 * turfFine.y), pave);
+        float along = (vLeafWorld.x + 1880.0) / 60.0;
+        float line = strip(vLeafWorld.xz, vec2(-1830.0, -1911.1), vec2(-610.0, -1888.9), 1.1) * step(0.45, fract(along));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62), line * step(vLeafWorld.y, 2.1));`);
   };
-  material.customProgramCacheKey = () => "skyline-island-ground-v1";
+  material.customProgramCacheKey = () => "skyline-island-ground-v2";
   return material;
 }
 
-const GREENS = [0x44602f, 0x3a552c, 0x506b33, 0x334d2a, 0x5f7540, 0x3f5d38].map((hex) => new THREE.Color(hex));
+const GREENS = [0x3f5d33, 0x35522f, 0x4a663a, 0x2f4a2b, 0x566f42, 0x3b5a3c].map((hex) => new THREE.Color(hex));
 const SPRUCE = new THREE.Color(0x2b4434);
 
 export function buildIslands(quality: SkylineQuality, clearings: Clearing[] = []): THREE.Group {

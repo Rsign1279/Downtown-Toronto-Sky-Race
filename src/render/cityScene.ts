@@ -314,14 +314,33 @@ export function addWater(group: THREE.Group): void {
   for (let i = 1; i < shore.length; i++) shape.lineTo(shore[i]![0], -shore[i]![1]);
   const east = shore[shore.length - 1]!;
   const west = shore[0]!;
-  // Extend the surveyed shoreline past the far plane, so the lake meets the sky at the horizon.
+  const quad = (x0: number, y0: number, x1: number, y1: number) => {
+    const part = new THREE.Shape();
+    part.moveTo(x0, y0);
+    part.lineTo(x1, y0);
+    part.lineTo(x1, y1);
+    part.lineTo(x0, y1);
+    part.closePath();
+    return part;
+  };
+  // The surveyed shoreline closes just offshore. Open water beyond it is a grid that runs past the far plane, so the
+  // lake meets the sky. Moderate cells matter: a few huge triangles cost depth precision and fight with the mirror.
   const reach = 26000;
-  shape.lineTo(reach, -east[1]);
-  shape.lineTo(reach, reach);
-  shape.lineTo(-reach, reach);
-  shape.lineTo(-reach, -west[1]);
+  const offshore = Math.max(...shore.map(([, z]) => -z)) + 60;
+  const cells = 10;
+  const columns = Array.from({ length: cells + 1 }, (_, i) => -5540 + (11000 * i) / cells);
+  const rows = Array.from({ length: 6 }, (_, i) => offshore + ((5780 - offshore) * i) / 5);
+  shape.lineTo(5460, -east[1]);
+  for (let i = cells; i >= 0; i--) shape.lineTo(columns[i]!, offshore);
+  shape.lineTo(-5540, -west[1]);
   shape.closePath();
   const shapes = [shape];
+  const xs = [-reach, ...columns, reach];
+  const ys = [...rows, reach];
+  for (let i = 0; i < xs.length - 1; i++) {
+    for (let j = 0; j < ys.length - 1; j++) shapes.push(quad(xs[i]!, ys[j]!, xs[i + 1]!, ys[j + 1]!));
+  }
+  shapes.push(quad(-reach, -west[1], -5540, offshore), quad(5460, -east[1], reach, offshore));
   for (const slip of CITY.water.slips) {
     const ring = openRing(slip);
     if (ring.length < 3) continue;
