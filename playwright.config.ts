@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const ci = (globalThis as typeof globalThis & { process?: { env: { CI?: string } } }).process?.env.CI;
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: false,
@@ -14,7 +15,9 @@ export default defineConfig({
     video: "off",
     screenshot: "off",
     launchOptions: {
-      args: ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist"],
+      args: ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist",
+        ...(ci ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : []),
+      ],
     },
   },
   webServer: {
@@ -28,7 +31,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        channel: "chrome",
+        channel: ci ? "chromium" : "chrome",
         viewport: { width: 1440, height: 900 },
       },
     },
