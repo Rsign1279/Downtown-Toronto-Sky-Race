@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { createFog } from "./fog";
 import { createGi, evaluateCornellBleed, enclosedDarkerThanOpen } from "./gi";
+import { skyLookFor } from "./look";
 import { mountLightingPanel, syncLightingPanel, unmountLightingPanel } from "./panel";
 import { loadToggles, saveToggles, type LightingToggles } from "./persist";
 import { createReflections, reflectionMarkerError } from "./reflections";
@@ -115,9 +116,11 @@ export function createModule(ctx: LightingContext): LightingModule {
       if (ctx.scene.userData.environmentMuted) ctx.scene.environmentIntensity = 0;
       // Ambient balance belongs to the scene, not to the shadow toggle.
       // It is set before the mirror pass so reflections match the main view.
-      if (!lastState.inMenu && lastState.timeOfDay === "day" && lastState.weather === "dry") {
-        ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.26);
-        ctx.scene.environmentIntensity = Math.min(ctx.scene.environmentIntensity, 0.16);
+      if (!lastState.inMenu) {
+        const look = skyLookFor(lastState.timeOfDay, lastState.weather);
+        // Without the sky map, the flat light has to carry what that map gave the shade.
+        ctx.hemi.intensity = ctx.scene.userData.environmentMuted ? look.hemi * 2.2 : look.hemi;
+        ctx.scene.environmentIntensity = Math.min(ctx.scene.environmentIntensity, look.environment);
       }
       for (const feature of LIGHTING_FEATURES) {
         if (!toggles[feature.id]) continue;

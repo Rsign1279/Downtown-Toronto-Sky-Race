@@ -72,10 +72,17 @@ const hazeUniforms = {
   hazeAmbient: { value: new THREE.Vector3() },
   hazeSun: { value: new THREE.Vector3() },
   hazeSunDirection: { value: new THREE.Vector3(0, 1, 0) },
+  // Distance over which the mirror hands over to the plain fogged lake.
+  fadeNear: { value: 1500 },
+  fadeFar: { value: 9800 },
 };
 
 export function syncReflectionHaze(scene: THREE.Scene): typeof hazeUniforms {
   const haze = scene.userData.haze as SceneHaze | undefined;
+  if (scene.fog && "far" in scene.fog) {
+    hazeUniforms.fadeNear.value = scene.fog.near;
+    hazeUniforms.fadeFar.value = scene.fog.far;
+  }
   hazeUniforms.hazeFog.value = haze?.fog ?? 0;
   hazeUniforms.hazeAerial.value = haze?.aerial ?? 0;
   if (haze) {
@@ -132,6 +139,8 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       uniform vec3 hazeAmbient;
       uniform vec3 hazeSun;
       uniform vec3 hazeSunDirection;
+      uniform float fadeNear;
+      uniform float fadeFar;
       varying vec4 vUv;
       varying vec3 vWorld;
       varying vec3 vView;
@@ -178,6 +187,7 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
         float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
         float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
         float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
+        alpha *= 1.0 - smoothstep(fadeNear, fadeFar, distance(cameraPosition, vWorld));
         if (alpha < 0.03) discard;
         gl_FragColor = vec4(refl, alpha);
       }

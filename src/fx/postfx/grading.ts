@@ -99,8 +99,9 @@ void main() {
     if (exposure < 0.05) exposure = uExposure;
   }
   vec3 mapped = acesFilmic(hdr, exposure);
-  if (uApplyLut > 0.5) mapped = sampleLut(mapped);
+  // The grade is written for display values. Applied before this, its lift and contrast crushed shade to black.
   mapped = linearToSrgb(mapped);
+  if (uApplyLut > 0.5) mapped = sampleLut(mapped);
   float dither = (ign(vUv * uResolution) - 0.5) * uDither;
   mapped += vec3(dither);
   gl_FragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
