@@ -190,7 +190,7 @@ export function lightingFor(time: TimeOfDay, weather: Weather): LightingState {
     return {
       sky: weather === "snow" ? 0xd9dde2 : weather === "rain" ? 0x93a4b0 : 0xa9cce6,
       fog: weather === "snow" ? 0xd9dde2 : weather === "rain" ? 0x93a4b0 : 0xc6d8e4,
-      sunColor: weather === "dry" ? 0xffdcae : 0xe9e6de,
+      sunColor: weather === "dry" ? 0xffd09a : 0xe9e6de,
       sunIntensity: weather === "dry" ? 1.72 : 0.8 * overcast,
       hemiIntensity: weather === "dry" ? 0.95 : 0.78,
       sunHeight: 78,

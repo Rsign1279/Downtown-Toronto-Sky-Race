@@ -52,7 +52,7 @@ const SKY_GRADE = [
   "  float rim = 0.78 + forward(toward, 0.6) * 1.5 * (1.0 - 0.6 * puff.a);",
   "  vec3 body = lookCloudSun * puff.r * rim + lookCloudSky * puff.g + lookCloudBase * max(puff.a - puff.g, 0.0);",
   // Far clouds sink into the haze in front of them.
-  "  float haze = 1.0 - exp(-0.055 / viewDir.y);",
+  "  float haze = 1.0 - exp(-0.038 / viewDir.y);",
   "  body = mix(body, mapped * puff.a, haze);",
   "  clear = clear * (1.0 - puff.a) + body;",
   "}",
@@ -162,7 +162,8 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
         material.envMap = texture;
         material.needsUpdate = true;
       }
-      material.envMapIntensity = (before.level * look.mirror) / look.envGain;
+      // The same number also scales the sky light on a dull wall, so it never drops below the rest of the street.
+      material.envMapIntensity = Math.max((before.level * look.mirror) / look.envGain, look.environment);
     }
   };
 

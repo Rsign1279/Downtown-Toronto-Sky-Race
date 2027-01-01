@@ -156,11 +156,11 @@ vec4 heaps(vec3 dir) {
 
 // Rain and snow cloud: one unbroken deck with rolls and darker bellies.
 float deckAt(vec2 p) {
-  vec3 big = textureLod(map, p / TILE, 0.0).gba;
-  vec2 warp = (big.xy - 0.5) * 2600.0;
-  float rolls = textureLod(map, (p * vec2(1.0, 1.2) + warp * 1.6) / (TILE * 0.5), 0.0).b;
-  float lumps = textureLod(map, (p + warp * 0.9) / (TILE * 0.3), 0.0).g;
-  return big.x * 0.42 + rolls * 0.34 + lumps * 0.24;
+  vec2 big = textureLod(map, p / TILE, 0.0).gb;
+  vec2 warp = (big - 0.5) * 900.0;
+  float rolls = textureLod(map, (p * vec2(0.8, 1.15) + warp) / (TILE * 0.5), 0.0).b;
+  float lumps = textureLod(map, (p.yx + warp) / (TILE * 0.55), 0.0).a;
+  return big.x * 0.34 + rolls * 0.36 + lumps * 0.3;
 }
 
 vec4 deck(vec3 dir) {

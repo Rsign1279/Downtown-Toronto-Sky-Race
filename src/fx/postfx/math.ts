@@ -375,7 +375,7 @@ export function volumeTune(time: TimeOfDay, weather: Weather, wetness: number): 
     return { fog: 0.0022 * rainBoost, shafts: 0.16, cones: 0.14 * rainBoost, aerial: 0.1 };
   }
   if (weather !== "dry") {
-    return { fog: 0.0048 * rainBoost * snowBoost, shafts: 0.08, cones: 0.08, aerial: 0.26 };
+    return { fog: 0.0024 * rainBoost * snowBoost, shafts: 0.06, cones: 0.08, aerial: 0.2 };
   }
   // Clear air. The far city keeps its colour and only the sun side shows a veil.
   if (time === "morning") return { fog: 0.0014, shafts: 0.16, cones: 0.02, aerial: 0.13 };

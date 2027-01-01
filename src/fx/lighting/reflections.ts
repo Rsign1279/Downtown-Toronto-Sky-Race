@@ -169,7 +169,10 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       }
       void main() {
         vec2 uv = vUv.xy / max(vUv.w, 1e-4);
-        float ripple = water > 0.5 ? 0.0055 : 0.0018 * wetness;
+        float away = distance(cameraPosition, vWorld);
+        // Ripples finer than a pixel would alias into speckle. Far water is smeared up and down instead.
+        float fine = 1.0 - smoothstep(0.4, 2.2, max(length(dFdx(vWorld.xz)), length(dFdy(vWorld.xz))));
+        float ripple = (water > 0.5 ? 0.0055 : 0.0018 * wetness) * fine;
         uv += ripple * vec2(
           sin(vWorld.x * 0.85 + time * 1.1) + 0.4 * sin(vWorld.z * 1.35 + time * 0.7),
           cos(vWorld.z * 0.78 + time * 0.85) + 0.4 * cos(vWorld.x * 1.15 - time * 0.6)
@@ -180,14 +183,22 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
         vec3 refl = texture2D(tDiffuse, uv).rgb;
         refl += texture2D(tDiffuse, uv + vec2(blur, 0.0)).rgb;
         refl += texture2D(tDiffuse, uv - vec2(blur, 0.0)).rgb;
-        refl += texture2D(tDiffuse, uv + vec2(0.0, blur)).rgb;
-        refl *= 0.25;
+        float tall = blur + (1.0 - fine) * water * 0.03;
+        refl += texture2D(tDiffuse, clamp(uv + vec2(0.0, tall), 0.001, 0.999)).rgb;
+        if (water > 0.5) {
+          refl += texture2D(tDiffuse, clamp(uv - vec2(0.0, tall), 0.001, 0.999)).rgb;
+          refl += texture2D(tDiffuse, clamp(uv + vec2(0.0, tall * 2.0), 0.001, 0.999)).rgb;
+          refl += texture2D(tDiffuse, clamp(uv - vec2(0.0, tall * 2.0), 0.001, 0.999)).rgb;
+          refl /= 7.0;
+        } else refl *= 0.25;
         vec3 viewDir = normalize(cameraPosition - vWorld);
         refl = throughHaze(refl, uv, vec3(-viewDir.x, abs(viewDir.y), -viewDir.z));
         float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
         float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
         float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
-        alpha *= 1.0 - smoothstep(fadeNear, fadeFar, distance(cameraPosition, vWorld));
+        alpha *= 1.0 - smoothstep(fadeNear, fadeFar, away);
+        // Wind breaks up the picture with distance and leaves the blue of the lake.
+        if (water > 0.5) alpha *= mix(1.0, 0.5, smoothstep(500.0, 2600.0, away) * (1.0 - fine * 0.5));
         if (alpha < 0.03) discard;
         gl_FragColor = vec4(refl, alpha);
       }
