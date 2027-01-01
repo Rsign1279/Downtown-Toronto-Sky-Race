@@ -200,14 +200,17 @@ const DIRT = /* glsl */ `
 const WATER = /* glsl */ `
   if (uCarWear.y > 0.01) {
     float carUp = smoothstep(0.1, 0.75, vCarNor.y);
-    vec4 bead = carMap(${at(LAYER.drops)}, 0.24, vec2(0.0));
-    vec4 fine = carMap(${at(LAYER.drops)}, 0.115, vec2(0.37, 0.19));
+    vec4 bead = carMap(${at(LAYER.drops)}, 0.52, vec2(0.0));
+    vec4 fine = carMap(${at(LAYER.drops)}, 0.23, vec2(0.37, 0.19));
     float keep = CAR_KEEP * uCarWear.y;
-    float beads = bead.b * step(bead.a, keep * (0.45 + 0.5 * carUp)), small = fine.b * step(fine.a, keep * 0.55);
+    // Beads smaller than a pixel would only read as grain, so each size goes as it gets too small to draw.
+    float texel = max(length(carDx), length(carDy));
+    float big = 1.0 - smoothstep(0.003, 0.009, texel), little = 1.0 - smoothstep(0.0012, 0.0035, texel);
+    float beads = big * bead.b * step(bead.a, keep * (0.12 + 0.2 * carUp)), small = little * fine.b * step(fine.a, keep * 0.2);
     float slide = uCarTime * 0.05;
     vec4 run = carMap(${at(LAYER.runs)}, 0.62, vec2(uCarWear.w * uCarTime * 0.09, slide));
     float runs = run.b * uCarWear.y * (1.0 - carUp);
-    carCoat += (bead.rg - 0.5) * step(0.001, beads) * 1.5 + (fine.rg - 0.5) * step(0.001, small) * 1.1 + (run.rg - 0.5) * 1.3 * step(0.02, runs);
+    carCoat += (bead.rg - 0.5) * step(0.001, beads) * big * 1.3 + (fine.rg - 0.5) * step(0.001, small) * little * 0.9 + (run.rg - 0.5) * step(0.02, runs) * big * 1.1;
     carWater = clamp(max(beads, max(small * 0.8, runs)), 0.0, 1.0);
     carDirt *= 1.0 - 0.75 * runs;
   }
@@ -237,7 +240,7 @@ const PAINT = /* glsl */ `
   // Flakes lie flat in the base coat, so it is brightest face on and sinks towards the edges of each panel.
   float carEdge = pow(1.0 - carFace, 1.6);
   diffuseColor.rgb *= mix(1.0 + 0.22 * uCarFinish.z, 1.0 - uCarFinish.z, carEdge);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.gbr * 0.6 + vec3(0.05, 0.07, 0.13), uCarFinish.y * carEdge * 0.34);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.7 + vec3(0.2, 0.17, 0.24), uCarFinish.y * carEdge * 0.45);
 #ifdef CAR_FINE
   vec4 wear = carMap(${at(LAYER.wear)}, 0.46, vec2(0.0));
   carHair = wear.r * uCarFinish.w * (1.0 - smoothstep(2.5, 9.0, carFar));
@@ -299,7 +302,7 @@ const TRIM = /* glsl */ `
     carGloss = 1.0;
   }
   ${SNOW}
-  diffuseColor.rgb = mix(diffuseColor.rgb, carSoil, carDirt * 0.8);
+  diffuseColor.rgb = mix(diffuseColor.rgb, carSoil, carDirt * 0.5);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), carSnow);
 `;
 

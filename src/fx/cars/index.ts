@@ -56,6 +56,8 @@ export interface CarsModule extends FxModule {
   attach(views: CarView[], ghost: CarView | null): void;
   stats(): CarsStats;
   toggles(): Toggles;
+  /** Sets dirt, water or snow on one car, or on all of them. For tests and photos. */
+  setWear(wear: Partial<Wear>, index?: number): void;
 }
 
 const STORAGE_KEY = "toronto-fx-cars";
@@ -667,6 +669,9 @@ export function createModule(ctx: FxContext): CarsModule {
     },
     resize() {},
     toggles: () => ({ ...toggles }),
+    setWear(wear, index) {
+      for (const entry of entries) if (index === undefined || entry.index === index) entry.wear = { ...(entry.wear ?? startWear("dry")), ...wear };
+    },
     stats() {
       const cars = entries.map((entry): CarStats => {
         let meshes = 0;
@@ -730,6 +735,7 @@ export function createModule(ctx: FxContext): CarsModule {
       setEnabled: module.setEnabled,
       setQuality: module.setQuality,
       toggles: module.toggles,
+      setWear: module.setWear,
       stats: module.stats,
     };
   }
@@ -761,5 +767,6 @@ export interface CarsApi {
   setEnabled(featureId: string, on: boolean): void;
   setQuality(q: Quality): void;
   toggles(): Toggles;
+  setWear: CarsModule["setWear"];
   stats(): CarsStats;
 }

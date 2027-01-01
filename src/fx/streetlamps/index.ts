@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { buildFixture, triangleCount, type Lod } from "./fixtures";
 import { haloGeometry, haloMaterial, poolGeometry, poolMaterial } from "./glow";
 import { LAMP_TYPES, lampPlan, type LampSpot, type LampType, type PointObstacle } from "./placement";
+import { mountPanel } from "../cars/panel";
 import { pinMaterial, Veils } from "./handover";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
@@ -647,6 +648,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
       saveToggles(toggles);
       if (featureId === "fixtures") applyToggles();
       else showGlow();
+      panel.sync();
     },
     setQuality(next) {
       if (disposed || !PRESETS[next]) return;
@@ -681,6 +683,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
       swapBase(false);
       veils.lift();
       restoreLights();
+      panel.dispose();
       disposed = true;
       root.removeFromParent();
       for (const set of sets) {
@@ -753,6 +756,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
   };
 
   applyToggles();
+  const panel = mountPanel("fx-streetlamps-panel", "Street lights", "right:96px;top:330px", FEATURES, () => ({ ...module.toggles() }), module.setEnabled);
   expose(
     {
       module,
