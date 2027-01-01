@@ -33,6 +33,7 @@ test.describe("FX Particles Module", () => {
     });
     expect(off.toggles.wheelSpray).toBe(false);
     expect(off.stats.hidesBase).toBe(true);
+    expect(off.stats.hidesBase).toBe(true);
 
     await page.evaluate(() => {
       const fx = (window as unknown as { __fx: { particles: { setEnabled: (id: string, on: boolean) => void } } }).__fx.particles;

@@ -178,10 +178,9 @@ function wetLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shader
         float damp = clamp(0.90 + wet * 0.10, 0.0, 1.0);
         if (uWetness < 0.08) discard;
         float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
-        // Reflections lift the wet road well above dry asphalt. Puddle centres
-        // take the stronger multiply so the bright reflection blobs darken,
-        // while the surrounding wet film keeps a weaker multiply for shine.
-        float roadFactor = mix(0.18, 0.08, smoothstep(0.34, 0.78, puddle));
+        // Wet film darkens albedo and still leaves reflection contrast.
+        // Puddle centres take the stronger multiply so leftover blobs stay dark.
+        float roadFactor = mix(0.70, 0.52, smoothstep(0.34, 0.78, puddle));
         float walkFactor = mix(0.40, 0.50, smoothstep(0.34, 0.78, puddle));
         float factor = mix(walkFactor, roadFactor, uRoad);
         factor = mix(1.0, factor, wetAmount);

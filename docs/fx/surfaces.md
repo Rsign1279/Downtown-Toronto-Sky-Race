@@ -282,9 +282,9 @@ Screen space AO is not used. Only the postfx lane owns the final render, so this
 - Props, curbs, and building bases get smaller contact strips. Curb strips sit on the road beside the curb and clear the 0.14 m curb top.
 - Water is skipped.
 - Car shade stays on while `car-contact-shadows` is visible. The decal reaches past the body, and its falloff stays strong outside the silhouette so the contact ring reads in chase view.
-- Darkening is capped at 32 percent per decal and tinted toward the sky colour. Canopy and curb decals use enough strength to reach that cap at the contact centre.
+- Darkening is capped at 34 percent per decal and tinted toward the sky colour. Canopy and curb decals use enough strength to reach that cap at the contact centre.
 - Instances are chunked and faded with distance. Ground decals stay unculled because instance bounds otherwise sit at the origin, far from the race start.
-- Contact shade is drawn after the surface overlays so later ground layers do not cover it.
+- Contact shade is drawn after wet, polish, and roughness overlays so later ground layers do not cover it.
 
 Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High uses at most 4 extra draws through chunked instancing plus the car batch when cars are near.
 
@@ -292,7 +292,7 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 `layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces, sidewalks, and curb tops, and stays thinner on the driven road. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder and add thin scratch lines on the cloned paint.
 
-Rain haze lifts the wet chase road. Surfaces multiply the rain road albedo down by about 51 percent versus the same rain frame with wet layers off, from luma 129.4 to 63.8. The dry chase road sits at luma 18.9. Rain with reflections off and wet layers off still sits at luma 70.9, and the darkest rain road pixels stay near luma 53. Pulling the rain road 15 to 35 percent below the dry road needs lighting and postfx tuning outside this lane.
+Rain haze lifts the wet chase road. After wetness settles, surfaces multiply the rain road from luma 125.4 to 82.0, a 34.6 percent cut versus the same rain frame with wet layers and polish off. With reflections off, the rain road falls from luma 72.7 to 62.5, a 13.9 percent albedo cut. The dry chase road sits at luma 18.9. Rain with reflections off still leaves the darkest road pixels near luma 55. Pulling the rain road 15 to 35 percent below the dry road, or lifting the reflections-off albedo cut to 15 percent, needs lighting and postfx tuning outside this lane. A heavier wet multiply pushed the chase cut over 35 percent and still left the albedo cut under 15 percent. The wet multiply stays mild enough that reflection toggles still change the wet road.
 
 ## Rain and snow polish
 
@@ -315,13 +315,13 @@ Snow breakup, normal detail, and roughness overlays draw after the snow coat so 
 1. **Snow breakup**: Luma std dev of snow-covered ground rises 25%+ over flat look, mean luma within 8%. On the live chase crop of road and sidewalks, noise only versus the flat look raises std by 39.5 percent and moves mean luma by 2.2 percent. The road crop raises std by 28.3 percent and moves mean luma by 7.1 percent. The right sidewalk crop raises std by 121 percent, but its mean luma moves by 16.5 percent, which is outside the 8 percent mean bar. That right sidewalk mean is the remaining gap.
 
 Last chase round, HUD hidden:
-- Rain road mean luma 63.8 versus dry 18.9. Wet albedo darkens, and the rain haze floor keeps the rain road brighter than dry.
-- Rain puddles stay dark. Road pixels above luma 180 fall from 15.6 percent with wet layers off to 0.1 percent with surfaces on.
-- Snow road crop fraction 33.7 percent. Wheel paths are 20.6 percent darker than curb tops.
-- Chase snow flakes stay visible after the base sprites hide. Snow wheel spray is live at 112 instances above 40 km/h.
-- Ice highlight p95 rises 10.9 percent, from 184.6 to 204.7. The earlier 30 percent bar is still open.
-- Dry asphalt 64x64 tile std rises 132 percent. Snow track cross-section range is 71.0 with normals on and 77.6 with normals off.
-- Left curb contact drops 16.8 percent on dry and 15.0 percent in snow. Car contact drops 9.1 to 10.1 percent on dry and 8.7 to 9.1 percent in snow.
+- Rain road mean luma 80.4 versus dry 18.9. Settled chase cut versus wet layers off is 34.6 percent. Reflections-off albedo cut is 13.9 percent. The rain haze floor keeps the rain road brighter than dry.
+- Rain puddles stay dark. Road pixels above luma 180 fall from 15.0 percent with wet layers off to 0.1 percent with surfaces on.
+- Snow road crop fraction 23.4 percent. Wheel paths are 26.9 percent darker than curb tops.
+- Chase snow flakes stay visible after the base sprites hide. Flake toggle mean abs delta is 6.63. Snow wheel spray is live at 112 instances at 86 km/h, with spray toggle mean abs delta 43.1.
+- Ice highlight p95 rises 8.9 percent, from 205.4 to 223.7.
+- Dry asphalt 64x64 tile std rises 21.5 percent, from 10.15 to 12.32. Snow track cross-section range is 143.4 with normals on and 140.4 with normals off. The snow slope cap is 0.068. The remaining range is the cleared lane against the snow banks.
+- Left curb contact drops 17.9 percent on dry and 32.5 percent in snow. Car contact drops 22.5 percent on dry and 19.2 percent in snow. Dry asphalt is already near luma 19, so the dry curb drop is a few luma levels.
 2. **Organic puddles**: Fewer than 5% of mask boundary pixels on the old 0.28 grid
 3. **Determinism**: CPU and GLSL agree within 1/255 at 64 sample points
 4. **No tiling**: No visible tiling within 150m of chase camera

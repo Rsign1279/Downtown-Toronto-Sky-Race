@@ -15,7 +15,7 @@ export const AO_BUDGETS = {
   high: { instances: 1400, distance: 170, chunks: 3 },
 } as const;
 
-export const AO_MAX_DARKENING = 0.32;
+export const AO_MAX_DARKENING = 0.34;
 export const AO_CAR_STRENGTH = 0.32;
 export const AO_CAR_CONTACT_SCALE = 1;
 
@@ -283,7 +283,7 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
       const nz = dx / length;
       // Sit on the road beside the curb. The curb mesh tops out at 0.14 m, so
       // the decal has to clear that face or the near chase crop stays unchanged.
-      const half = Math.max(0.6, road.width * 0.5 - 0.42);
+      const half = Math.max(0.6, road.width * 0.5 - 0.92);
       // Overlap neighbouring strips so the chase curb stays a continuous contact line.
       const steps = Math.max(1, Math.round(length / 3.0));
       for (let s = 0; s < steps; s++) {
@@ -291,10 +291,10 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
         for (const side of [-1, 1]) {
           curbs.push({
             x: x0 + dx * t + nx * half * side,
-            y: 0.16,
+            y: 0.22,
             z: z0 + dz * t + nz * half * side,
-            radius: 2.05,
-            strength: 0.46,
+            radius: 2.55,
+            strength: 0.58,
             kind: "curb",
             yaw: Math.atan2(-dz, dx),
             length: Math.min(6.4, length / steps + 2.2),
@@ -375,7 +375,7 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
   const carMesh = new THREE.InstancedMesh(geometry, carMaterial, 12);
   carMesh.name = "surfaces-ao-cars";
   carMesh.frustumCulled = false;
-  carMesh.renderOrder = 111;
+  carMesh.renderOrder = 117;
   markContactOverlay(carMesh);
   carMesh.count = 0;
   const carStrength = new THREE.InstancedBufferAttribute(new Float32Array(12), 1);
@@ -407,8 +407,8 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       // starts far from (0, 0), so culling would hide every ground decal.
       mesh.frustumCulled = false;
       markContactOverlay(mesh);
-      // Draw after the surface overlays so contact shade stays on the finished ground.
-      mesh.renderOrder = 110;
+      // Draw after wet, polish, and roughness so later overlays do not cover contact shade.
+      mesh.renderOrder = 116;
       slice.forEach((item, index) => {
         dummy.position.set(item.x, item.y, item.z);
         dummy.rotation.set(0, item.yaw ?? 0, 0);
