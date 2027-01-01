@@ -15,6 +15,7 @@ export function defaultToggles(): DressingToggles {
       rail: true,
       waterfront: true,
       traffic: true,
+      lod: true,
     },
   };
 }

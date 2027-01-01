@@ -267,7 +267,7 @@ function attachPostfx(): void {
 // Viewpoints and flyover move the camera, so shadows and sky are fitted afterwards. Fitting them
 // resets the projection, so the skyline mirrors it again before anything is drawn.
 function updateView(dt: number, inMenu: boolean): void {
-  crowd?.update(dt);
+  crowd?.update(dt, view.camera, dressing?.detail());
   skyline?.update(dt, skylineState(inMenu));
   lighting?.update(dt, lightingState());
   skyline?.alignCamera();

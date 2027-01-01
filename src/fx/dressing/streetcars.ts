@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { CITY } from "../../world/cityData";
 import { polylineLength, samplePolyline } from "./geom";
+import { finishPacked } from "./detail";
+import type { Detail } from "./lod";
 import { DressingRng } from "./rng";
 import { DRESSING_SEED, type Quality } from "./types";
 
@@ -206,17 +208,42 @@ export function buildStreetcars(
   return { group, agents, mesh };
 }
 
-export function updateStreetcars(agents: StreetcarAgent[], mesh: THREE.InstancedMesh | null, dt: number): void {
+const dummy = new THREE.Object3D();
+
+export function updateStreetcars(
+  agents: StreetcarAgent[],
+  mesh: THREE.InstancedMesh | null,
+  dt: number,
+  camera?: THREE.Camera,
+  detail: Detail | null = null,
+): void {
   if (!mesh) return;
-  const dummy = new THREE.Object3D();
-  agents.forEach((agent, index) => {
+  const cam = detail && camera ? camera.position : null;
+  let count = 0;
+  for (let index = 0; index < agents.length; index++) {
+    const agent = agents[index]!;
     agent.distance = (agent.distance + agent.speed * dt) % Math.max(8, agent.length);
     const sample = samplePolyline(agent.pts, agent.distance);
-    if (!sample) return;
+    if (!sample) continue;
+    if (cam && Math.hypot(sample.x - cam.x, sample.z - cam.z) > detail!.range) continue;
     dummy.position.set(sample.x, 0.04, sample.z);
     dummy.rotation.set(0, sample.yaw, 0);
     dummy.updateMatrix();
-    mesh.setMatrixAt(index, dummy.matrix);
-  });
+    mesh.setMatrixAt(cam ? count : index, dummy.matrix);
+    count += 1;
+  }
+  if (cam) {
+    mesh.count = count;
+    finishPacked(mesh);
+    mesh.userData.packed = true;
+    return;
+  }
+  if (mesh.userData.packed) {
+    mesh.userData.packed = false;
+    mesh.count = agents.length;
+    mesh.visible = true;
+    mesh.boundingSphere = null;
+    mesh.instanceMatrix.clearUpdateRanges();
+  }
   mesh.instanceMatrix.needsUpdate = true;
 }
