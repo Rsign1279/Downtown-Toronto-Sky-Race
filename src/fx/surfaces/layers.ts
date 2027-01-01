@@ -114,13 +114,18 @@ function snowLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
       void main() {
         if (uEnabled < 0.5 || uSnowCover <= 0.05) discard;
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
-        float curb = smoothstep(0.02, 0.12, vWorldPos.y);
-        float settle = smoothstep(0.22, 0.88, upFacing) * (0.55 + curb * 0.45);
+        // Curb tops sit near y 0.14. The driven road stays thinner so tire
+        // paths keep the darker asphalt showing through the snow.
+        float curbTop = smoothstep(0.08, 0.13, vWorldPos.y);
+        float road = 1.0 - smoothstep(0.02, 0.05, abs(vWorldPos.y - 0.035));
+        float settle = smoothstep(0.22, 0.88, upFacing) * mix(0.42, 1.0, curbTop);
         float mask = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed) * settle;
+        mask *= mix(1.0, 0.55, road);
         if (mask < 0.05) discard;
         float grain = surfFbmSeeded(vWorldPos.xz * 0.4, 2, uSeed + 17.0);
-        vec3 color = mix(vec3(0.70, 0.74, 0.80), vec3(0.88, 0.90, 0.94), grain);
-        gl_FragColor = vec4(color, mask * 0.42);
+        vec3 color = mix(vec3(0.74, 0.78, 0.84), vec3(0.90, 0.92, 0.95), grain);
+        float alpha = mask * mix(0.22, 0.48, curbTop);
+        gl_FragColor = vec4(color, alpha);
       }
     `,
   });
@@ -156,10 +161,13 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         if (upFacing < 0.25) discard;
         float wet = surfWetPatchMask(vWorldPos.xz, uWetness, int(uOctaves), uSeed);
         float puddle = surfPuddleMask(vWorldPos.xz, uWetness, int(uOctaves), uSeed);
-        float mask = clamp(wet * 0.7 + puddle, 0.0, 1.0);
-        if (mask < 0.04) discard;
-        vec3 color = mix(vec3(0.16, 0.17, 0.18), vec3(0.10, 0.12, 0.14), puddle);
-        gl_FragColor = vec4(color, mask * uWetness * 0.28);
+        // Rain covers the porous road. Damp asphalt darkens hard enough to sit
+        // below the dry road, while puddle centres stay open for highlights.
+        float damp = clamp(0.86 + wet * 0.14, 0.0, 1.0);
+        if (uWetness < 0.08) discard;
+        // Puddle centres stay more open so sky highlights remain visible.
+        float alpha = mix(0.94, 0.55, smoothstep(0.28, 0.7, puddle)) * damp * smoothstep(0.08, 0.28, uWetness);
+        gl_FragColor = vec4(vec3(0.01, 0.012, 0.016), alpha);
       }
     `,
   });
@@ -180,8 +188,8 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
   const wetMesh = new THREE.Mesh(roadGeometry, wetMat);
   snowMesh.position.y = 0.035;
   wetMesh.position.y = 0.018;
-  snowMesh.renderOrder = 97;
-  wetMesh.renderOrder = 94;
+  snowMesh.renderOrder = 104;
+  wetMesh.renderOrder = 106;
   snowMesh.name = "surfaces-layer-snow";
   wetMesh.name = "surfaces-layer-wet";
   group.add(snowMesh, wetMesh);

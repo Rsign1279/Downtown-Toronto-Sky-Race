@@ -578,7 +578,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         float slope = (asphaltNormal.x + asphaltNormal.z) * 0.55
           + (mudNormal.x + mudNormal.z) * 0.28
           + (trackNormal.x + trackNormal.z) * 0.85;
-        float modulate = 0.5 + clamp(slope, -0.13, 0.13) * upFacing;
+        float modulate = 0.5 + clamp(slope, -0.18, 0.18) * upFacing;
         if (abs(modulate - 0.5) < 0.004) discard;
         gl_FragColor = vec4(vec3(modulate), 1.0);
       }

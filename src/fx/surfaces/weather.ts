@@ -96,9 +96,10 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         if (puddle < 0.08 && uSnowCover < 0.08) discard;
         float rings = sin(length(vWorldPos.xz) * 7.5 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
-        float slush = uSnowCover * smoothstep(0.15, 0.55, surfFbmSeeded(vWorldPos.xz * vec2(0.35, 0.04), 2, 9.0));
-        vec3 color = mix(vec3(0.18, 0.24, 0.30), vec3(0.78, 0.82, 0.86), slush);
-        float alpha = clamp(ripple * 0.35 + slush * 0.18, 0.0, 0.42);
+        float path = surfFbmSeeded(vWorldPos.xz * vec2(0.35, 0.04), 2, 9.0);
+        float slush = uSnowCover * smoothstep(0.42, 0.72, path) * (1.0 - smoothstep(0.08, 0.13, vWorldPos.y));
+        vec3 color = mix(vec3(0.05, 0.06, 0.07), vec3(0.55, 0.58, 0.62), slush);
+        float alpha = clamp(ripple * 0.22 + slush * 0.16, 0.0, 0.28);
         if (alpha < 0.02) discard;
         gl_FragColor = vec4(color, alpha);
       }
@@ -107,7 +108,7 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "surfaces-weather-polish";
   mesh.position.y = 0.028;
-  mesh.renderOrder = 98;
+  mesh.renderOrder = 105;
   ctx.scene.add(mesh);
 
   return {
