@@ -183,7 +183,7 @@ function waterSide(ax: number, az: number, bx: number, bz: number): number {
   return mz - 8 < mz + 8 && !isWet(mx, mz + 10) ? -1 : 1;
 }
 
-function isWet(x: number, z: number): boolean {
+export function isWet(x: number, z: number): boolean {
   if (DRESSING.marinas.some((marina) => pointInRing(x, z, marina.pts))) return true;
   if (CITY.water.slips.some((slip) => pointInRing(x, z, slip))) return true;
   return z < shorelineZ(x) - 1.5;
