@@ -38,14 +38,25 @@ uniform sampler2D cloudNext;
 uniform vec2 cloudShiftNow;
 uniform vec2 cloudShiftNext;
 uniform float cloudBlend;
+uniform vec2 cloudTexel;
 vec2 cloudUv(vec3 dir, vec2 shift) {
   vec3 d = normalize(vec3(dir.x - shift.x * dir.y, dir.y, dir.z - shift.y * dir.y));
   float up = asin(clamp(d.y, 0.0, 1.0)) * 0.63661977;
   return vec2(atan(d.z, d.x) * 0.15915494 + 0.5, pow(up, ${ROW_CURVE.toFixed(4)}));
 }
+// Four taps half a texel apart round off the grid that one tap shows when the picture is stretched.
+vec4 cloudTap(sampler2D picture, vec2 uv) {
+#ifdef CLOUD_SMOOTH
+  vec4 o = vec4(0.3, 0.55, -0.3, -0.55) * cloudTexel.xyxy;
+  return 0.25 * (textureLod(picture, uv + o.xw, 0.0) + textureLod(picture, uv + o.zy, 0.0)
+    + textureLod(picture, uv + vec2(0.55, 0.3) * cloudTexel, 0.0) + textureLod(picture, uv - vec2(0.55, 0.3) * cloudTexel, 0.0));
+#else
+  return textureLod(picture, uv, 0.0);
+#endif
+}
 vec4 cloudAt(vec3 dir) {
-  vec4 seen = textureLod(cloudNow, cloudUv(dir, cloudShiftNow), 0.0);
-  if (cloudBlend > 0.0) seen = mix(seen, textureLod(cloudNext, cloudUv(dir, cloudShiftNext), 0.0), cloudBlend);
+  vec4 seen = cloudTap(cloudNow, cloudUv(dir, cloudShiftNow));
+  if (cloudBlend > 0.0) seen = mix(seen, cloudTap(cloudNext, cloudUv(dir, cloudShiftNext)), cloudBlend);
   return seen;
 }
 `;
@@ -71,16 +82,21 @@ float roofAt(vec2 p) {
 float density(vec3 p, bool fine) {
   float h = p.y - BASE;
   if (h < 0.0 || h > DEPTH) return 0.0;
-  float roof = roofAt(p.xz);
-  if (roof < 8.0) return 0.0;
+  if (roofAt(p.xz) < 4.0) return 0.0;
+  // Bending the map by the billows gives the sides overhangs and hides the grid it is stored on.
+  float puff = textureLod(billow, p / 1400.0, 0.0).r;
+  float twist = textureLod(billow, p.zxy / 1100.0 + 0.5, 0.0).r;
+  float roof = roofAt(p.xz + (vec2(puff, twist) - 0.5) * 300.0);
   float inside = roof - h;
-  if (inside < -20.0) return 0.0;
-  float puff = textureLod(billow, p / 1500.0, 0.0).r;
-  float carve = (0.86 - puff) * mix(170.0, 420.0, smoothstep(150.0, 900.0, roof));
-  if (fine) carve += (0.72 - textureLod(billow, p / 330.0 + 0.37, 0.0).r) * 95.0;
-  float body = smoothstep(0.0, 46.0, inside - carve);
+  if (inside < 0.0) return 0.0;
+  float carve = (0.84 - puff) * mix(150.0, 470.0, smoothstep(150.0, 900.0, roof));
+  if (fine) {
+    carve += (0.74 - textureLod(billow, p / 420.0 + 0.37, 0.0).r) * 150.0;
+    carve += (0.7 - textureLod(billow, p / 150.0 + 0.61, 0.0).r) * 42.0;
+  }
+  float body = smoothstep(0.0, 34.0, inside - carve);
   // The base is level but not ruled with a ruler.
-  return body * smoothstep(0.0, 70.0, h - 36.0 * puff);
+  return body * smoothstep(0.0, 60.0, h - 40.0 * puff);
 }
 
 float toSun(vec3 p) {
@@ -98,10 +114,10 @@ float toSun(vec3 p) {
 vec4 heaps(vec3 dir) {
   float start = BASE / dir.y;
   float end = (BASE + DEPTH) / dir.y;
-  float fine = max(26.0, start * 0.0062);
+  // Presets with fewer samples take longer strides over the same path.
+  float fine = max(20.0, start * 0.005) * 84.0 / float(STEPS);
   float t = start + fine * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  float coarse = min((end - start) / float(STEPS) * 2.2, fine * 7.0);
-  coarse = max(coarse, fine * 2.0);
+  float coarse = max(fine * 2.6, (end - start) / float(STEPS) * 0.6);
   float through = 1.0;
   float lit = 0.0;
   float sky = 0.0;
@@ -142,8 +158,8 @@ vec4 heaps(vec3 dir) {
 float deckAt(vec2 p) {
   vec3 big = textureLod(map, p / TILE, 0.0).gba;
   vec2 warp = (big.xy - 0.5) * 2600.0;
-  float rolls = textureLod(map, (p * vec2(1.0, 1.7) + warp) / (TILE * 0.42), 0.0).b;
-  float lumps = textureLod(map, (p + warp * 0.6) / (TILE * 0.2), 0.0).g;
+  float rolls = textureLod(map, (p * vec2(1.0, 1.2) + warp * 1.6) / (TILE * 0.5), 0.0).b;
+  float lumps = textureLod(map, (p + warp * 0.9) / (TILE * 0.3), 0.0).g;
   return big.x * 0.42 + rolls * 0.34 + lumps * 0.24;
 }
 
@@ -212,6 +228,7 @@ export function createCloudPanorama(renderer: THREE.WebGLRenderer, first: CloudB
     cloudShiftNow: { value: new THREE.Vector2() },
     cloudShiftNext: { value: new THREE.Vector2() },
     cloudBlend: { value: 0 },
+    cloudTexel: { value: new THREE.Vector2() },
   };
 
   const makeTarget = (): THREE.WebGLRenderTarget => {
@@ -260,6 +277,7 @@ export function createCloudPanorama(renderer: THREE.WebGLRenderer, first: CloudB
     now = makeTarget();
     uniforms.cloudNow!.value = now.texture;
     uniforms.cloudNext!.value = now.texture;
+    uniforms.cloudTexel!.value.set(1 / budget.width, 1 / budget.height);
     lastKey = "";
     slice = -1;
     blend = 0;

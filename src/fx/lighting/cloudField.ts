@@ -35,27 +35,28 @@ export function cloudHeaps(seed = 11): CloudHeap[] {
     const d = Math.abs(a - b);
     return Math.min(d, CLOUD_TILE - d);
   };
-  for (let tries = 0; tries < 2600 && heaps.length < 210; tries++) {
+  for (let tries = 0; tries < 5200 && heaps.length < 300; tries++) {
     const big = rand();
-    const radius = heaps.length < 26 ? 950 + big * 750 : 200 + big * big * 800;
+    const radius = heaps.length < 34 ? 700 + big * 600 : 160 + big * big * 560;
     const x = rand() * CLOUD_TILE;
     const z = rand() * CLOUD_TILE;
     if (heaps.some((h) => Math.hypot(wrapped(h.x, x), wrapped(h.z, z)) < (h.radius + radius) * 1.06 + 140)) continue;
     const stretch = 0.6 + rand() * 0.35;
     const turn = rand() * Math.PI;
     const bubbles: CloudHeap["bubbles"] = [];
-    const count = Math.round(9 + (radius / 1500) * 34);
+    const count = Math.round(12 + (radius / 1300) * 44);
     for (let i = 0; i < count; i++) {
       const a = rand() * Math.PI * 2;
       const out = Math.sqrt(rand()) * 0.86;
       const along = Math.cos(a) * out * radius;
       const across = Math.sin(a) * out * radius * stretch;
-      // Bubbles shrink and sink toward the rim, so the heap is tallest off centre and ragged at the edge.
-      const size = radius * (0.46 - 0.3 * out) * (0.65 + rand() * 0.7);
+      // Bubbles shrink toward the rim. A few near the middle climb, so the top is a cluster of towers, not a cone.
+      const size = radius * (0.4 - 0.22 * out) * (0.6 + rand() * 0.75);
+      const climb = rand();
       bubbles.push({
         x: along * Math.cos(turn) - across * Math.sin(turn),
         z: along * Math.sin(turn) + across * Math.cos(turn),
-        y: size * 0.15 + (1 - out) * radius * 0.5 * rand(),
+        y: radius * (out < 0.6 ? 0.06 + 0.52 * climb * climb : 0.1 * climb),
         r: size,
       });
     }

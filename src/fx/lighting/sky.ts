@@ -31,7 +31,7 @@ float forward(float c, float g) {
 const SKY_GRADE = [
   "vec3 viewDir = normalize(vWorldPosition - cameraPosition);",
   "float up = max(viewDir.y, 0.0);",
-  "float low = exp(-up * 9.0);",
+  "float low = exp(-up * 11.0);",
   "vec3 mapped = mix(lookMiddle, lookZenith, 1.0 - exp(-up * 2.6));",
   "mapped = mix(mapped, lookHorizon, low);",
   "vec3 physical = max(texColor - sundiscColor, vec3(0.0));",
@@ -39,7 +39,7 @@ const SKY_GRADE = [
   "mapped *= mix(1.0, clamp(0.72 + 0.56 * dot(physical, vec3(0.3, 0.5, 0.2)), 0.8, 1.2), 0.5);",
   "float toward = dot(viewDir, vSunDirection);",
   "float side = 0.5 + 0.5 * dot(normalize(viewDir.xz + vec2(1e-5)), normalize(vSunDirection.xz));",
-  "float wide = side * side * exp(-up * 4.5);",
+  "float wide = side * side * exp(-up * 6.0);",
   "mapped += lookSunSide * wide * (1.0 - 0.55 * low);",
   "vec3 halo = lookGlow * (forward(toward, 0.72) * 0.55 + forward(toward, 0.93) * 0.9);",
   "mapped += halo * (1.0 - envPass);",
@@ -58,6 +58,8 @@ const SKY_GRADE = [
   "}",
   "mapped = mix(lookHorizon, clear, smoothstep(0.0, 0.045, viewDir.y));",
   "if (envPass > 0.5) {",
+  // Open shade is cool, not navy. Haze and bright walls take some of the blue out before it lands.
+  "  mapped = mix(mapped, vec3(dot(mapped, vec3(0.2126, 0.7152, 0.0722))), 0.45);",
   "  mapped = mix(lookGround, mapped, smoothstep(-0.12, 0.02, viewDir.y)) * envGain;",
   "}",
   "gl_FragColor = vec4(max(mapped, vec3(0.0)), 1.0);",
@@ -88,7 +90,15 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     // The panorama replaces the flat noise layer that comes with the addon.
     .replace("direction.y > 0.0 && cloudCoverage > 0.0", "false")
     .replace("gl_FragColor = vec4( texColor, 1.0 );", SKY_GRADE);
-  sky.material.needsUpdate = true;
+  const smooth = (): void => {
+    const on = quality !== "low" && !software;
+    if (Boolean(sky.material.defines.CLOUD_SMOOTH) === on) return;
+    if (on) sky.material.defines.CLOUD_SMOOTH = 1;
+    else delete sky.material.defines.CLOUD_SMOOTH;
+    sky.material.needsUpdate = true;
+  };
+  sky.material.defines ??= {};
+  smooth();
   ctx.scene.add(sky);
   const pmrem = new THREE.PMREMGenerator(ctx.renderer);
   let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -200,6 +210,7 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
       quality = q;
       envKey = "";
       clouds3d.setBudget(cloudBudget(q, software));
+      smooth();
     },
     update(dt, state) {
       time += dt;

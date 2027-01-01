@@ -31,36 +31,36 @@ export interface SkyLook {
 }
 
 const MORNING: SkyLook = {
-  zenith: [0.13, 0.27, 0.56],
-  middle: [0.3, 0.5, 0.76],
-  horizon: [0.62, 0.72, 0.8],
-  sunSide: [0.5, 0.3, 0.1],
-  glow: [0.95, 0.7, 0.42],
+  zenith: [0.055, 0.17, 0.45],
+  middle: [0.155, 0.34, 0.65],
+  horizon: [0.4, 0.53, 0.65],
+  sunSide: [0.4, 0.22, 0.05],
+  glow: [0.7, 0.5, 0.28],
   disc: 26,
-  cloudSun: [1.3, 1.1, 0.86],
-  cloudSky: [0.5, 0.6, 0.74],
-  cloudBase: [0.4, 0.45, 0.55],
+  cloudSun: [0.98, 0.8, 0.58],
+  cloudSky: [0.32, 0.39, 0.5],
+  cloudBase: [0.24, 0.28, 0.36],
   ground: [0.14, 0.13, 0.12],
-  envGain: 2.6,
-  environment: 0.2,
+  envGain: 4.0,
+  environment: 0.24,
   mirror: 0.9,
-  hemi: 0.36,
+  hemi: 0.55,
   hemiSky: 0xe4ecf6,
-  hemiGround: 0x6d655a,
+  hemiGround: 0x857a6c,
 };
 
 const DAY: SkyLook = {
-  zenith: [0.085, 0.215, 0.53],
-  middle: [0.235, 0.44, 0.76],
-  horizon: [0.57, 0.71, 0.83],
+  zenith: [0.045, 0.145, 0.43],
+  middle: [0.125, 0.3, 0.64],
+  horizon: [0.35, 0.515, 0.68],
   sunSide: [0.1, 0.07, 0.03],
-  glow: [0.6, 0.55, 0.45],
+  glow: [0.42, 0.38, 0.3],
   disc: 30,
-  cloudSun: [1.34, 1.28, 1.18],
-  cloudSky: [0.5, 0.58, 0.7],
-  cloudBase: [0.36, 0.42, 0.52],
+  cloudSun: [0.98, 0.93, 0.85],
+  cloudSky: [0.3, 0.36, 0.45],
+  cloudBase: [0.2, 0.245, 0.32],
   ground: [0.16, 0.155, 0.145],
-  envGain: 2.6,
+  envGain: 4.0,
   environment: 0.16,
   mirror: 0.9,
   hemi: 0.26,
@@ -69,34 +69,34 @@ const DAY: SkyLook = {
 };
 
 const DUSK: SkyLook = {
-  zenith: [0.085, 0.125, 0.27],
-  middle: [0.3, 0.27, 0.35],
-  horizon: [0.66, 0.44, 0.32],
-  sunSide: [0.62, 0.24, 0.03],
-  glow: [1.1, 0.55, 0.2],
+  zenith: [0.035, 0.09, 0.25],
+  middle: [0.12, 0.19, 0.34],
+  horizon: [0.42, 0.325, 0.23],
+  sunSide: [0.42, 0.17, 0.01],
+  glow: [0.5, 0.23, 0.075],
   disc: 16,
-  cloudSun: [1.05, 0.55, 0.3],
-  cloudSky: [0.27, 0.25, 0.36],
-  cloudBase: [0.4, 0.22, 0.2],
+  cloudSun: [0.85, 0.42, 0.19],
+  cloudSky: [0.12, 0.14, 0.24],
+  cloudBase: [0.15, 0.105, 0.135],
   ground: [0.09, 0.075, 0.07],
-  envGain: 2.4,
-  environment: 0.24,
+  envGain: 3.4,
+  environment: 0.28,
   mirror: 0.9,
-  hemi: 0.34,
+  hemi: 0.5,
   hemiSky: 0xb9c4e0,
   hemiGround: 0x6a5548,
 };
 
 const NIGHT: SkyLook = {
-  zenith: [0.0035, 0.005, 0.0095],
-  middle: [0.0075, 0.0095, 0.015],
-  horizon: [0.03, 0.03, 0.034],
+  zenith: [0.005, 0.0075, 0.014],
+  middle: [0.011, 0.014, 0.022],
+  horizon: [0.05, 0.046, 0.048],
   sunSide: [0, 0, 0],
   glow: [0, 0, 0],
   disc: 0,
   cloudSun: [0.006, 0.007, 0.01],
-  cloudSky: [0.008, 0.009, 0.012],
-  cloudBase: [0.026, 0.023, 0.022],
+  cloudSky: [0.01, 0.0115, 0.016],
+  cloudBase: [0.036, 0.032, 0.032],
   ground: [0.03, 0.024, 0.016],
   envGain: 2.4,
   environment: 0.5,
@@ -120,6 +120,7 @@ const DAY_RAIN: SkyLook = {
   environment: 0.22,
   hemi: 0.42,
   hemiSky: 0xdfe5ea,
+  envGain: 3.2,
 };
 
 const DAY_SNOW: SkyLook = {
@@ -172,7 +173,7 @@ export function skyLookFor(time: LightingTimeOfDay, weather: LightingWeather): S
 /** The clear sky gradient by height, the same curve the dome shader draws. */
 export function skyGradient(look: SkyLook, up: number): [number, number, number] {
   const y = Math.min(1, Math.max(0, up));
-  const low = Math.exp(-y * 9);
+  const low = Math.exp(-y * 11);
   const high = 1 - Math.exp(-y * 2.6);
   return [0, 1, 2].map((i) => {
     const body = look.middle[i]! + (look.zenith[i]! - look.middle[i]!) * high;
