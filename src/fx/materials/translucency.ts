@@ -7,11 +7,11 @@ export const LEAF_THROUGH = [0.17, 0.3, 0.03] as const;
 /** The same colour as a tint for sky light, which fills the shade without changing it much. */
 export const LEAF_TINT = [1.2, 1.15, 0.35] as const;
 /** Leaves scatter most of what they pass straight on, so the glow peaks looking into the sun. */
-export const LEAF_FORWARD = 2.6;
+export const LEAF_FORWARD = 3;
 export const LEAF_FORWARD_POWER = 3;
 /** A crown is one or two leaves deep at its rim and many in the middle. */
-export const LEAF_RIM = 1.5;
-export const LEAF_CORE = 0.5;
+export const LEAF_RIM = 2.2;
+export const LEAF_CORE = 0.45;
 /** Share of the sky light on the far side of a leaf that reaches the near side, by day. */
 export const LEAF_SKY = 1;
 /** The leaf textures are near twice as pale as a real leaf, which makes lamps turn trees to lime. */
