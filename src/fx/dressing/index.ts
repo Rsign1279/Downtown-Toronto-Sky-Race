@@ -11,7 +11,6 @@ import {
   lampGeometry,
   shelterGeometry,
   signalGeometry,
-  spectatorGeometry,
   streetlightGeometry,
   loadScannedStreetProps,
 } from "./geometries";
@@ -59,9 +58,6 @@ function concreteMaterial(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.88, metalness: 0.04 });
 }
 
-function fabricMaterial(): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.82, metalness: 0.02 });
-}
 
 const PROP_LOD = 140;
 
@@ -226,17 +222,6 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       surface: "metal",
       kind: "prop",
     }),
-    spectators: new ChunkedLayer({
-      name: "dressing-spectators",
-      geometry: spectatorGeometry("high"),
-      lodGeometry: spectatorGeometry("low"),
-      lodDistance: PROP_LOD,
-      material: fabricMaterial(),
-      surface: "fabric",
-      kind: "prop",
-      varyColor: true,
-      tintMode: "prop",
-    }),
   };
 
   for (const layer of Object.values(layers)) root.add(layer.group);
@@ -266,7 +251,6 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     layers.barriers?.setPlacements(plan.barriers);
     layers.cones?.setPlacements(plan.cones);
     layers.fences?.setPlacements(plan.fences);
-    layers.spectators?.setPlacements(plan.spectators);
   }
 
   function clearGroup(group: THREE.Group | null): void {
