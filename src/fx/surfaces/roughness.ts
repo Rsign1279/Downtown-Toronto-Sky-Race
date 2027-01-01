@@ -392,7 +392,10 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.NormalBlending,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.SrcColorFactor,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -8,
@@ -421,7 +424,11 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         vec2 worldXZ = vWorldPos.xz;
         
         // Calculate roughness at this position
-        float roughness = surfaceRoughness(worldXZ, 0.7);
+        float puddle = surfPuddleMask(worldXZ, uWetness, uOctaves, uSeed);
+        float wet = surfWetPatchMask(worldXZ, uWetness, uOctaves, uSeed);
+        float ice = surfIcePatchMask(worldXZ, uSnowCover, uWetness, uOctaves, uSeed);
+        float roughness = 0.78 - wet * 0.22 - puddle * 0.58 - ice * 0.62;
+        roughness = clamp(roughness, 0.04, 0.96);
         
         // Distance fade (roughness detail fades at distance)
         float distFade = 1.0 - smoothstep(50.0, 150.0, vDistToCamera);
@@ -441,10 +448,8 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         // < 0.5 roughness = brighter (more specular)
         // > 0.5 roughness = darker (more matte)
         float lumaDelta = clamp((neutralRoughness - roughness) * 0.22, -0.07, 0.09);
-        vec3 color = vec3(0.5 + lumaDelta);
-        
-        float alpha = deviation * distFade * upFacing * 0.14;
-        gl_FragColor = vec4(color, alpha);
+        float modulate = 0.5 + lumaDelta * distFade * upFacing;
+        gl_FragColor = vec4(vec3(modulate), 1.0);
       }
     `,
   });
@@ -564,7 +569,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
       uniforms.uTrackCenter.value.set(trackBuffer.getCenter().x, trackBuffer.getCenter().z);
 
       // Sync track buffer
-      trackBuffer.sync();
+      if (state.wetness > 0.05 || state.snowCover > 0.05) trackBuffer.sync();
 
       // Show overlay only when relevant and not in menu
       overlayMesh.visible = enabled && !state.inMenu;

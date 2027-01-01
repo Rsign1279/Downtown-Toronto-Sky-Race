@@ -48,6 +48,12 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // Modulate the existing snow: 0.5 leaves the pixel unchanged, so mean luma stays put
+    // while darker and lighter patches raise local contrast.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.SrcColorFactor,
     // Slight lift to avoid z-fighting (1-2 cm)
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -82,20 +88,13 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         
         // Mix lighter and darker patches so breakup raises local contrast
         // without lifting the mean into a flat white sheet.
-        float coarse = surfFbmSeeded(vWorldPos.xz * 0.09, 3, uSeed + 200.0);
-        float fine = surfFbmSeeded(vWorldPos.xz * 0.72, 2, uSeed + 211.0);
-        float variation = clamp(coarse * 0.68 + fine * 0.32, 0.0, 1.0);
-        vec3 snowColor = mix(
-          vec3(0.52, 0.56, 0.62),
-          vec3(0.90, 0.92, 0.95),
-          variation
-        );
-        
-        float sparkle = step(0.97, surfHash3(vec3(vWorldPos.xz * 2.0, uTime * 0.5)));
-        snowColor += sparkle * 0.03;
-        
-        float alpha = snow * upFacing * (0.20 + variation * 0.30);
-        gl_FragColor = vec4(snowColor, alpha);
+        float coarse = surfFbmSeeded(vWorldPos.xz * 0.07, 3, uSeed + 200.0);
+        float fine = surfFbmSeeded(vWorldPos.xz * 0.42, 3, uSeed + 211.0);
+        float grain = surfFbmSeeded(vWorldPos.xz * 1.6, 2, uSeed + 223.0);
+        float signedNoise = (coarse - 0.585) * 1.95 + (fine - 0.525) * 1.34 + (grain - 0.494) * 0.84;
+        float sparkle = step(0.97, surfHash3(vec3(vWorldPos.xz * 2.4, uSeed)));
+        float modulate = 0.5 + signedNoise * snow * upFacing - 0.392 * snow + sparkle * 0.004;
+        gl_FragColor = vec4(vec3(clamp(modulate, 0.30, 0.78)), 1.0);
       }
     `,
   });
@@ -225,7 +224,7 @@ export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
 
       // Only show overlays when relevant
       snowMesh.visible = uniforms.uEnabled.value > 0.5 && state.snowCover > 0.01;
-      dirtMesh.visible = uniforms.uEnabled.value > 0.5 && state.snowCover < 0.9;
+      dirtMesh.visible = uniforms.uEnabled.value > 0.5 && state.snowCover < 0.12;
     },
 
     dispose() {

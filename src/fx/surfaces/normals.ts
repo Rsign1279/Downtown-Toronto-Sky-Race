@@ -78,17 +78,18 @@ export class TrackRingBuffer {
   private centerX = 0;
   private centerZ = 0;
   private fadeAccumulator = 0;
+  private dirty = true;
 
   constructor(size: number, coverage: number) {
     this.size = size;
     this.coverage = coverage;
     this.data = new Float32Array(size * size);
     this.texture = new THREE.DataTexture(
-      new Float32Array(size * size),
+      new Uint8Array(size * size),
       size,
       size,
       THREE.RedFormat,
-      THREE.FloatType
+      THREE.UnsignedByteType
     );
     this.texture.minFilter = THREE.LinearFilter;
     this.texture.magFilter = THREE.LinearFilter;
@@ -141,6 +142,7 @@ export class TrackRingBuffer {
     if (Math.abs(offsetX) >= this.size || Math.abs(offsetZ) >= this.size) {
       // Complete shift, clear everything
       this.data.fill(0);
+      this.dirty = true;
     } else {
       // Partial shift, copy valid data
       const newData = new Float32Array(this.size * this.size);
@@ -154,6 +156,7 @@ export class TrackRingBuffer {
         }
       }
       this.data = newData;
+      this.dirty = true;
     }
 
     this.centerX = newCenterX;
@@ -224,6 +227,7 @@ export class TrackRingBuffer {
         this.data[idx] = Math.min(1, this.data[idx]! + depression);
       }
     }
+    this.dirty = true;
   }
 
   /**
@@ -252,15 +256,20 @@ export class TrackRingBuffer {
     for (let i = 0; i < this.data.length; i++) {
       this.data[i] = Math.max(0, this.data[i]! - fadeRate);
     }
+    this.dirty = true;
   }
 
   /**
    * Update GPU texture from CPU data
    */
   sync(): void {
-    const textureData = this.texture.image.data as Float32Array;
-    textureData.set(this.data);
+    if (!this.dirty) return;
+    const textureData = this.texture.image.data as Uint8Array;
+    for (let i = 0; i < this.data.length; i++) {
+      textureData[i] = Math.round(Math.min(1, Math.max(0, this.data[i]!)) * 255);
+    }
     this.texture.needsUpdate = true;
+    this.dirty = false;
   }
 
   /**
@@ -394,7 +403,7 @@ vec3 sampleTrackNormal(vec2 worldXZ) {
   vec2 rel = worldXZ - uTrackCenter;
   float halfCov = uTrackCoverage * 0.5;
   if (abs(rel.x) > halfCov || abs(rel.y) > halfCov) {
-    return vec3(0.0, 0.0, 1.0);
+    return vec3(0.0, 1.0, 0.0);
   }
   
   vec2 uv = rel / uTrackCoverage + 0.5;
@@ -418,54 +427,25 @@ uniform float uAsphaltDetailStrength;
 uniform float uDetailFadeNear;
 uniform float uDetailFadeFar;
 
+float asphaltHeight(vec2 worldXZ) {
+  float cracks = surfRidgedNoise(worldXZ * 1.15, 2, 2.0, 0.5, 2.4);
+  float patchCenter = surfFbmSeeded(worldXZ * 0.09, 2, 3.1);
+  float patchEdge = smoothstep(0.58, 0.66, patchCenter) - smoothstep(0.78, 0.84, patchCenter);
+  float aggregate = surfFbmSeeded(worldXZ * 5.4, 2, 17.2);
+  float grain = surfFbmSeeded(worldXZ * 9.5, 2, 21.4);
+  return cracks * 0.42 + patchEdge * 0.18 + aggregate * 0.46 + grain * 0.28;
+}
+
 vec3 asphaltDetailNormal(vec2 worldXZ, float distanceToCamera) {
   float distFade = 1.0 - smoothstep(uDetailFadeNear, uDetailFadeFar, distanceToCamera);
-  if (distFade < 0.01) return vec3(0.0, 0.0, 1.0);
-  
-  vec2 w = surfDomainWarp(worldXZ * 0.05, 9.5, 2, 0.0) * 20.0;
-  
-  // Cracks
-  float crackA = surfRidgedNoise(w * 0.37, 3, 2.0, 0.5, 2.4);
-  float crackB = surfRidgedNoise(vec2(w.x * 0.21 + w.y * 0.33, w.y * 0.19 - w.x * 0.28), 2, 2.0, 0.5, 11.6);
-  float crackMask = smoothstep(0.38, 0.62, surfFbmSeeded(w * 0.068, 2, 5.8));
-  float cracks = max(crackA, crackB * 0.85) * crackMask;
-  
-  // Patch edges
-  float patchCenter = surfFbmSeeded(w * 0.048, 2, 3.1);
-  float patchEdge = smoothstep(0.54, 0.64, patchCenter) - smoothstep(0.76, 0.82, patchCenter);
-  
-  // Aggregate
-  float aggregate = surfFbmSeeded(w * 3.4, 2, 17.2);
-  
-  // Compute normal from combined height
-  float eps = 0.5;
-  float h0 = cracks + patchEdge * 0.3 + aggregate * 0.15;
-  
-  vec2 w1 = surfDomainWarp((worldXZ + vec2(eps, 0.0)) * 0.05, 9.5, 2, 0.0) * 20.0;
-  float crackA1 = surfRidgedNoise(w1 * 0.37, 3, 2.0, 0.5, 2.4);
-  float crackB1 = surfRidgedNoise(vec2(w1.x * 0.21 + w1.y * 0.33, w1.y * 0.19 - w1.x * 0.28), 2, 2.0, 0.5, 11.6);
-  float crackMask1 = smoothstep(0.38, 0.62, surfFbmSeeded(w1 * 0.068, 2, 5.8));
-  float cracks1 = max(crackA1, crackB1 * 0.85) * crackMask1;
-  float patchCenter1 = surfFbmSeeded(w1 * 0.048, 2, 3.1);
-  float patchEdge1 = smoothstep(0.54, 0.64, patchCenter1) - smoothstep(0.76, 0.82, patchCenter1);
-  float aggregate1 = surfFbmSeeded(w1 * 3.4, 2, 17.2);
-  float hR = cracks1 + patchEdge1 * 0.3 + aggregate1 * 0.15;
-  
-  vec2 w2 = surfDomainWarp((worldXZ + vec2(0.0, eps)) * 0.05, 9.5, 2, 0.0) * 20.0;
-  float crackA2 = surfRidgedNoise(w2 * 0.37, 3, 2.0, 0.5, 2.4);
-  float crackB2 = surfRidgedNoise(vec2(w2.x * 0.21 + w2.y * 0.33, w2.y * 0.19 - w2.x * 0.28), 2, 2.0, 0.5, 11.6);
-  float crackMask2 = smoothstep(0.38, 0.62, surfFbmSeeded(w2 * 0.068, 2, 5.8));
-  float cracks2 = max(crackA2, crackB2 * 0.85) * crackMask2;
-  float patchCenter2 = surfFbmSeeded(w2 * 0.048, 2, 3.1);
-  float patchEdge2 = smoothstep(0.54, 0.64, patchCenter2) - smoothstep(0.76, 0.82, patchCenter2);
-  float aggregate2 = surfFbmSeeded(w2 * 3.4, 2, 17.2);
-  float hU = cracks2 + patchEdge2 * 0.3 + aggregate2 * 0.15;
-  
-  float dx = (hR - h0) / eps;
-  float dz = (hU - h0) / eps;
-  
-  vec3 normal = normalize(vec3(-dx * uAsphaltDetailStrength, 1.0, -dz * uAsphaltDetailStrength));
-  return mix(vec3(0.0, 0.0, 1.0), normal, distFade);
+  if (distFade < 0.01) return vec3(0.0, 1.0, 0.0);
+
+  float e = 0.06;
+  float h = asphaltHeight(worldXZ);
+  float dx = (asphaltHeight(worldXZ + vec2(e, 0.0)) - h) / e;
+  float dz = (asphaltHeight(worldXZ + vec2(0.0, e)) - h) / e;
+  vec3 normal = normalize(vec3(-dx * uAsphaltDetailStrength * 0.72, 1.0, -dz * uAsphaltDetailStrength * 0.72));
+  return mix(vec3(0.0, 1.0, 0.0), normal, distFade);
 }
 `;
 
@@ -474,42 +454,22 @@ uniform float uMudDetailStrength;
 
 vec3 mudDetailNormal(vec2 worldXZ, float wetness, float distanceToCamera) {
   float distFade = 1.0 - smoothstep(20.0, 60.0, distanceToCamera);
-  if (distFade < 0.01 || wetness < 0.05) return vec3(0.0, 0.0, 1.0);
+  if (distFade < 0.01 || wetness < 0.05) return vec3(0.0, 1.0, 0.0);
   
   int octaves = 2;
   float seed = 0.0;
   
   // Dirt mask
   float dirt = surfDirtMask(worldXZ, octaves, seed);
-  
-  // Rut pattern
   float rut = surfRidgedNoise(worldXZ * vec2(0.15, 0.4), 2, 2.0, 0.5, seed + 31.0);
-  
-  // Gutter proximity
   float gutter = smoothstep(0.55, 0.8, surfFbmSeeded(worldXZ * vec2(0.02, 0.15), 2, seed + 73.0));
-  
   float wetBoost = 1.0 + wetness * 0.5;
   float depth = dirt * rut * (0.3 + gutter * 0.5) * wetBoost;
-  
-  // Derive normal
-  float eps = 0.3;
-  float h0 = depth;
-  
-  float dirt1 = surfDirtMask(worldXZ + vec2(eps, 0.0), octaves, seed);
-  float rut1 = surfRidgedNoise((worldXZ + vec2(eps, 0.0)) * vec2(0.15, 0.4), 2, 2.0, 0.5, seed + 31.0);
-  float gutter1 = smoothstep(0.55, 0.8, surfFbmSeeded((worldXZ + vec2(eps, 0.0)) * vec2(0.02, 0.15), 2, seed + 73.0));
-  float hR = dirt1 * rut1 * (0.3 + gutter1 * 0.5) * wetBoost;
-  
-  float dirt2 = surfDirtMask(worldXZ + vec2(0.0, eps), octaves, seed);
-  float rut2 = surfRidgedNoise((worldXZ + vec2(0.0, eps)) * vec2(0.15, 0.4), 2, 2.0, 0.5, seed + 31.0);
-  float gutter2 = smoothstep(0.55, 0.8, surfFbmSeeded((worldXZ + vec2(0.0, eps)) * vec2(0.02, 0.15), 2, seed + 73.0));
-  float hU = dirt2 * rut2 * (0.3 + gutter2 * 0.5) * wetBoost;
-  
-  float dx = (hR - h0) / eps;
-  float dz = (hU - h0) / eps;
+  float dx = dFdx(depth);
+  float dz = dFdy(depth);
   
   vec3 normal = normalize(vec3(-dx * uMudDetailStrength, 1.0, -dz * uMudDetailStrength));
-  return mix(vec3(0.0, 0.0, 1.0), normal, distFade);
+  return mix(vec3(0.0, 1.0, 0.0), normal, distFade);
 }
 `;
 
@@ -535,7 +495,7 @@ function createNormalDetailUniforms(): NormalDetailUniforms {
     uTrackCenter: { value: new THREE.Vector2(0, 0) },
     uTrackCoverage: { value: TRACK_BUFFER_COVERAGE },
     uTrackHeightScale: { value: 0.05 },
-    uAsphaltDetailStrength: { value: 0.34 },
+    uAsphaltDetailStrength: { value: 0.40 },
     uMudDetailStrength: { value: 0.16 },
     uDetailFadeNear: { value: DETAIL_FADE_NEAR },
     uDetailFadeFar: { value: DETAIL_FADE_FAR },
@@ -567,7 +527,10 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.NormalBlending,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.SrcColorFactor,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -6,
@@ -600,7 +563,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec2 worldXZ = vWorldPos.xz;
         
         // Track normal (tire tracks in snow)
-        vec3 trackNormal = vec3(0.0, 0.0, 1.0);
+        vec3 trackNormal = vec3(0.0, 1.0, 0.0);
         if (uSnowCover > 0.05) {
           trackNormal = sampleTrackNormal(worldXZ);
         }
@@ -611,29 +574,13 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         // Mud detail normal
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
-        // Blend all normals using RNM
-        vec3 combined = blendNormalsRNM(asphaltNormal, mudNormal);
-        combined = blendNormalsRNM(combined, trackNormal);
-        
-        // Convert to color for normal map overlay
-        // Store as RGB where normal = color * 2 - 1
-        vec3 normalColor = combined * 0.5 + 0.5;
-        
-        // Compute strength based on how much the normal deviates from up
-        float deviation = 1.0 - combined.y;
-        float strength = clamp(deviation * 3.0, 0.0, 1.0) * upFacing;
-        
-        if (strength < 0.02) discard;
-        
-        // Output perturbed lighting as luminance variation
-        vec3 lightDir = normalize(vec3(0.4, 1.0, 0.3));
-        float baseLit = max(dot(vec3(0.0, 1.0, 0.0), lightDir), 0.0);
-        float detailLit = max(dot(combined, lightDir), 0.0);
-        
-        float lumaDelta = clamp((detailLit - baseLit) * 1.25, -0.34, 0.34);
-        vec3 color = vec3(0.5 + lumaDelta);
-        
-        gl_FragColor = vec4(color, clamp(strength * 0.64, 0.0, 0.74));
+        // Signed screen-space slope keeps mean luma stable while raising local contrast.
+        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.55
+          + (mudNormal.x + mudNormal.z) * 0.28
+          + (trackNormal.x + trackNormal.z) * 0.85;
+        float modulate = 0.5 + clamp(slope, -0.13, 0.13) * upFacing;
+        if (abs(modulate - 0.5) < 0.004) discard;
+        gl_FragColor = vec4(vec3(modulate), 1.0);
       }
     `,
   });
@@ -708,7 +655,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
       // Update detail strengths
       const strength = DETAIL_STRENGTHS[q];
-      uniforms.uAsphaltDetailStrength.value = 0.34 * strength;
+      uniforms.uAsphaltDetailStrength.value = 0.40 * strength;
       uniforms.uMudDetailStrength.value = 0.16 * strength;
 
       // Rebuild material
@@ -753,7 +700,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
       // Fade tracks as snow accumulates
       trackBuffer.fade(dt, state.snowCover);
-      trackBuffer.sync();
+      if (state.snowCover > 0.05) trackBuffer.sync();
 
       // Show overlay only when relevant
       overlayMesh.visible = enabled && !state.inMenu;

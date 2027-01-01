@@ -21,6 +21,10 @@ void main() {
   vKind = iKind;
   vLife = iLife;
   vUv = uv;
+  if (age < 0.0 || age > iLife) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
+  }
   vec3 pos = iSpawn + iVel * age;
   if (iKind < 0.5) pos.y -= 9.0 * age * age;
   else if (iKind < 1.5) pos.y -= 1.1 * age * age;

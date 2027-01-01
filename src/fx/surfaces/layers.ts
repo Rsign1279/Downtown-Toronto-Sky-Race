@@ -8,7 +8,7 @@ import * as THREE from "three";
 import { CITY } from "../../world/cityData";
 import { dirtMask, puddleMask, snowMask } from "./masks";
 import { getNoiseGlsl } from "./noise.glsl";
-import { MASK_GLSL_ALL } from "./masks";
+import { MASK_GLSL_SNOW, MASK_GLSL_PUDDLE, MASK_GLSL_WET } from "./masks";
 import { clamp01, fbm, smoothstep } from "./noise";
 import { createOverlayGeometry } from "./overlayGeom";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
@@ -104,7 +104,7 @@ function snowLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
     vertexShader: LAYER_VERTEX,
     fragmentShader: /* glsl */ `
       ${getNoiseGlsl(quality)}
-      ${MASK_GLSL_ALL}
+      ${MASK_GLSL_SNOW}
       uniform float uSnowCover;
       uniform float uOctaves;
       uniform float uSeed;
@@ -142,7 +142,8 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
     vertexShader: LAYER_VERTEX,
     fragmentShader: /* glsl */ `
       ${getNoiseGlsl(quality)}
-      ${MASK_GLSL_ALL}
+      ${MASK_GLSL_PUDDLE}
+      ${MASK_GLSL_WET}
       uniform float uWetness;
       uniform float uOctaves;
       uniform float uSeed;
