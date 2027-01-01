@@ -128,7 +128,7 @@ export class ReflectionEnv {
     const scene = new THREE.Scene();
     scene.add(new THREE.Mesh(geometry, material));
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const next = pmrem.fromScene(scene, 0.012, 0.1, 50, { size: softwareRenderer(renderer) ? 64 : 256 });
+    const next = pmrem.fromScene(scene, 0.012, 0.1, 50, { size: softwareRenderer(renderer) ? 128 : 256 });
     pmrem.dispose();
     geometry.dispose();
     material.dispose();

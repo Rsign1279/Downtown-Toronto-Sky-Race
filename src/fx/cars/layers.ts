@@ -163,7 +163,7 @@ varying vec3 vCarZ;
 vec2 carUv, carDx, carDy;
 vec3 carU, carV;
 float carDirt = 0.0, carSnow = 0.0, carWater = 0.0, carHair = 0.0, carGloss = 0.0;
-vec2 carCoat = vec2(0.0), carFlake = vec2(0.0);
+vec2 carCoat = vec2(0.0), carFlake = vec2(0.0), carDrift = vec2(0.0);
 // Flat projection along the axis the panel faces. Gradients come from the position, so the switch leaves no seam of blurry pixels.
 void carProject() {
   vec3 n = abs(vCarNor);
@@ -217,8 +217,12 @@ const SNOW = /* glsl */ `
   if (uCarWear.z > 0.01) {
     vec4 crust = carMap(${at(LAYER.runs)}, 0.5, vec2(0.0));
     float lump = carMap(${at(LAYER.wear)}, 0.8, vec2(0.6, 0.2)).g;
-    float lie = vCarNor.y + (lump - 0.5) * 0.34 + (crust.a - 0.5) * 0.12;
-    carSnow = smoothstep(0.98 - 0.42 * uCarWear.z, 1.1 - 0.42 * uCarWear.z, lie + 0.08) * smoothstep(0.35, 0.6, carHigh);
+    // Flat panels fill first. The ragged edge creeps down the shoulders as more falls, and the crust catches light on its lumps.
+    float ragged = (1.0 - smoothstep(0.86, 0.97, vCarNor.y)) * 0.34 + 0.1;
+    float lie = vCarNor.y + (lump - 0.5) * ragged + (crust.a - 0.5) * ragged * 0.5;
+    float line = 1.02 - 0.44 * uCarWear.z;
+    carSnow = smoothstep(line - 0.1, line + 0.07, lie) * smoothstep(0.35, 0.6, carHigh);
+    carDrift = (vec2(carMap(0.0, 0.8, vec2(0.62, 0.2)).g, carMap(0.0, 0.8, vec2(0.6, 0.22)).g) - lump) * -2.2 - (crust.a - 0.5) * 0.22;
     carSnow = max(carSnow, 0.22 * uCarWear.z * smoothstep(0.55, 0.8, crust.a) * smoothstep(-0.1, 0.5, vCarNor.y));
   }
 `;
@@ -239,11 +243,11 @@ const PAINT = /* glsl */ `
   carHair = wear.r * uCarFinish.w * (1.0 - smoothstep(2.5, 9.0, carFar));
   // Orange peel: the lacquer never dries perfectly flat. Only readable from about a metre away.
   carCoat += (carMap(${at(LAYER.wear)}, 0.3, vec2(0.5)).ba - 0.5) * 0.05 * (1.0 - smoothstep(0.8, 3.2, carFar));
-  if (uCarFinish.x > 0.0 && carFar < 7.0) {
+  if (uCarFinish.x > 0.0 && carFar < 3.4) {
     vec4 flake = carMap(${at(LAYER.flake)}, 0.62, vec2(0.0));
-    float near = 1.0 - smoothstep(1.6, 7.0, carFar);
+    float near = 1.0 - smoothstep(0.5, 3.4, carFar);
     carFlake = (flake.rg - 0.5) * 2.0 * uCarFinish.x * near;
-    diffuseColor.rgb *= 1.0 + (flake.b - 0.5) * 0.5 * near * uCarFinish.x / 0.34;
+    diffuseColor.rgb *= 1.0 + (flake.b - 0.5) * 0.36 * near * uCarFinish.x / 0.34;
   }
   #define CAR_KEEP 1.0
   ${WATER}
@@ -376,7 +380,7 @@ export function weaveFragment(source: string, part: LayerPart, fine: boolean): s
     out = out
       .replace("#include <clearcoat_normal_fragment_begin>", `
   if (uCarOn > 0.5) {
-    normal = carTilt(normal, carFlake * (1.0 - carDirt) * (1.0 - carSnow));
+    normal = carTilt(normal, carFlake * (1.0 - carDirt) * (1.0 - carSnow) + carDrift * carSnow);
     #ifndef USE_CLEARCOAT
       normal = carTilt(normal, carCoat * (1.0 - carSnow));
     #endif
