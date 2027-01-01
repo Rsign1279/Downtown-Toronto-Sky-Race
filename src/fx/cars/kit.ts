@@ -336,11 +336,14 @@ export class Kit {
       const mid: V3 = [this.body.p(u, 0.4)[0] - 0.1, arch.y, arch.z];
       walls(this.buf("paint"), edge, lip, false, LIGHT, mid);
       const back = edge.map((p): V3 => [0.46, p[1] + 0.01, p[2]]);
-      walls(this.buf("trim"), lip, back, false, grey(0.015), mid);
       const liner = this.buf("trim");
+      const first = liner.nor.length;
+      walls(liner, lip, back, false, grey(0.015), mid);
       const hub = liner.vert([0.46, arch.y, arch.z], [1, 0, 0], grey(0.008));
       const ids = back.map((p) => liner.vert(p, [1, 0, 0], grey(0.008)));
       for (let i = 0; i < ids.length - 1; i++) liner.tri(hub, ids[i]!, ids[i + 1]!);
+      // Tilted down in the shading, so the faint sheen of the well shows road instead of a crescent of blue sky.
+      for (let i = first; i < liner.nor.length; i++) liner.nor[i] = [0.8, -0.6, 0][i % 3]!;
     }
     this.label("arches", "liners");
   }

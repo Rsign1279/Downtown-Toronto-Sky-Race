@@ -16,7 +16,7 @@ All shapes, plates, numbers and stripes are fictional. No external assets are us
 Saved in `localStorage["toronto-fx-cars"]`, exposed at `window.__fx.cars`.
 
 - `bodies`: the detailed cars. Off restores the base meshes exactly.
-- `reflections`: a small procedural street canyon (sky, rooftops, horizon, lamps) matched to time and weather, mirrored by paint, glass, rims, lamps and decals. Off, those parts fall back to `scene.environment`, which is the plain dim sky of the lighting stream.
+- `reflections`: a small procedural street canyon (sky, rooftops, horizon, lamps) matched to time and weather, mirrored by paint, glass, rims, lamps and decals. At dusk and night it holds soft vertical glows and one long lamp streak per side instead of windows and lamp dots, which the curved hood turned into blotches. Off, those parts fall back to `scene.environment`, which is the plain dim sky of the lighting stream.
 - `contactShadow`: the soft shadow under each car. See below for who draws it.
 
 ## Working next to the other streams
@@ -25,6 +25,13 @@ Saved in `localStorage["toronto-fx-cars"]`, exposed at `window.__fx.cars`.
 - **Contact shadows.** The lighting stream draws one per car while a race runs with its shadows on. Ours shows only when that one is hidden: in the menu, or with lighting shadows off. The toggle covers both, by hiding theirs through its layer mask. `stats().contact` says `lighting`, `cars` or `off`. With `bodies` off the lighting shadow always stays.
 - **Lamps.** Post-processing multiplies emissive intensities every frame, on the hidden base car too. `carMesh.sync` therefore records plain values in `rig.lights`, and the cars read those. The menu and replays never call `sync`, so there the headlights follow the time of day and brake lights stay off.
 - **Shadow maps.** The lighting scan makes everything of kind `car` cast. Only paint, tires and high detail trim should, so all other parts carry `userData.distant`, the mark that scan skips. Hidden base meshes have layer mask 0 and do not cast.
+
+## Driver's view
+
+- The `cockpit` mesh is drawn only for the player's inside camera, in place of roof, cabin and glass. It holds dash, instruments, steering wheel, and a cabin frame: pillars, windshield header and mirror, or cage tubes and a switch panel in `lakeshore-rs`.
+- The cockpit camera in `main.ts` sits ahead of the real roof. `Kit.cabinFrame` therefore stages the frame for that camera, in screen slopes, and takes the camera height as `eye` from each style. If the camera or the car height changes, change `eye` too.
+- The front edge of the dash follows the base of the glass and runs 12 cm under the hood. Paint is invisible from below, so a shorter overlap shows a slit of road.
+- The inside cameras trail the car by up to a metre at top speed. `chooseInterior` moves the visible shell by the same amount, so pillars and dash stay put in the frame. The physics body, the contact shadow and outside views are not affected.
 
 ## Contract
 
@@ -53,9 +60,11 @@ Triangles per car with four wheels. Draw calls count the contact shadow and excl
 
 | Level | harbor-gt | lakeshore-rs | queen-compact | don-valley-v8 | Draw calls |
 | --- | --- | --- | --- | --- | --- |
-| high | 45.2k | 48.7k | 43.9k | 44.4k | 11 |
-| medium | 16.2k | 19.0k | 15.6k | 16.5k | 10 |
-| low | 5.1k | 5.9k | 4.9k | 4.9k | 9 |
+| high | 45.2k | 48.7k | 44.0k | 44.4k | 11 |
+| medium | 16.2k | 19.0k | 15.7k | 16.5k | 10 |
+| low | 5.1k | 5.9k | 5.0k | 4.9k | 9 |
+
+The cockpit adds 2.0k to 3.0k triangles in the player's car, only while the camera is inside. Its one draw call replaces the glass.
 
 The preset caps the level. On high, opponents drop to medium at 16 m and to low at 55 m; on medium they drop to low at 42 m. The player's car holds each level 1.7 times further, and a 15% margin stops flicker.
 
@@ -73,6 +82,8 @@ The race moves a little between the two captures, so treat these as single sampl
 
 `tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. It also runs the module next to the real contact shadows, shadow scan, emitter boost and materials pass from the other streams. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths.
 
+`tests/fx/cars/cockpit.test.ts` draws the driver's view of every car with a small rasterizer (`driverView.ts`) and checks that no road shows between hood and dash, that pillars, header and mirror are in the 16:9 frame, and that the road ahead is clear. It also checks that the shell follows the trailing camera, and that the dusk and night reflection settings stay soft.
+
 ## Known gaps
 
 - Every level is above its first triangle target for some cars: medium aimed for 8k to 12k and low for 2k to 3k.
@@ -80,7 +91,8 @@ The race moves a little between the two captures, so treat these as single sampl
 - On low, grilles and lamps are flat panels and wheel arches look faceted up close.
 - The hood camera is fixed close to the cowl, so the shell sinks 13 to 17 cm for that view only. A dark strip of cowl still shows along the bottom.
 - Reflections show a generic street fixed to the compass, not the buildings around the car.
-- Instruments are a fixed picture and do not follow speed or revs.
+- Instruments and the picture in the mirror are fixed and do not follow speed, revs or traffic.
+- On low, the hood edge at the base of the windshield looks stepped from the driver's seat.
 - Wheels do not turn and brake lights stay off in replays, because replays only store the pose.
 - On a CPU renderer the large skyline ground plane can cover the road and the bottom of the wheels when the camera is low. Hiding `skyline-surround-ground` clears it. That plane belongs to the skyline stream.
 - Tires do not deform, and damage is a scuff on the front corner without dents.
