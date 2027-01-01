@@ -27,7 +27,8 @@ export const ATLAS = {
   accent: [0.75, 0.25],
   second: [0.75, 0.62],
   /** Soft dark line across u, for panel gaps. */
-  seam: [0.04, 0.46, 0.25],
+  /** Few texels across and empty space on both sides. A wide strip shrinks to a mip level that mixes in the number and the accents. */
+  seam: [116 / 512, 140 / 512, 0.25],
 } as const;
 
 export class Kit {

@@ -118,7 +118,7 @@ const undo = setPlayerCarFactory((ctx, opts) => {
 - Base meshes are hidden with `layers.mask = 0`, never through `visible`, because the base code drives `visible` itself.
 - `views[0]` is the player and keeps `def.paint`. Others take a fixed colour by index, stepping over any that is close to the player's. The ghost stays translucent and casts no shadow.
 - Every level of detail is built once per car and switched by visibility. No mesh, geometry or material is swapped or added while driving, because the materials module restores the first one it saw.
-- Paint colour and lamp intensity are written to this module's own materials. Reflections are applied to whichever material a mesh carries at that moment. Panel gaps are soft lines in the decal texture, so they stay even when thinner than a pixel.
+- Paint colour and lamp intensity are written to this module's own materials. Reflections are applied to whichever material a mesh carries at that moment. Panel gaps are decals whose shader works out how much of each pixel the gap covers (`evenGaps`), so they stay even lines when thinner than a pixel and do not twinkle as the springs settle.
 - Each mesh has `userData.surface`, `userData.kind = "car"` and `userData.part`.
 
 ## What comes from PR #4 (`src/fx/materials`)

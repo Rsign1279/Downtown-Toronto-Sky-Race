@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { createLayeredPaint, type LayeredPaint, type LayeredPaintOptions } from "../../../src/fx/cars";
+import { evenGaps } from "../../../src/fx/cars/materials";
 import { CLEAN, FINISHES, type LayerUniforms } from "../../../src/fx/cars/layers";
 
 const made: LayeredPaint[] = [];
@@ -111,5 +112,17 @@ describe("standalone layered paint", () => {
     const { fragmentShader } = compile(paintOf(0xffffff, { quality: "low" }));
     expect(fragmentShader).not.toContain("#define CAR_FINE");
     expect(fragmentShader).toContain("carSoil, carDirt)");
+  });
+});
+
+describe("panel gaps", () => {
+  it("are measured per pixel in the decal shader instead of looked up", () => {
+    const material = new THREE.MeshStandardMaterial();
+    const plain = material.customProgramCacheKey();
+    evenGaps(material);
+    const { fragmentShader } = compile(material);
+    expect(fragmentShader).toContain("float gapCover(");
+    expect(fragmentShader.indexOf("gapDark = ")).toBeGreaterThan(fragmentShader.indexOf("#include <map_fragment>"));
+    expect(material.customProgramCacheKey()).not.toBe(plain);
   });
 });

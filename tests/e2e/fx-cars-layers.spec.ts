@@ -101,6 +101,24 @@ test("close paint carries a sharp highlight, scratches and flake, and the toggle
   expect(errors).toEqual([]);
 });
 
+test("panel gaps show as lines and hold still while the car stands", async ({ page }) => {
+  await open(page);
+  await start(page, { car: "lakeshore-rs", quality: "high" });
+  const beside = await view(page, ...SIDE);
+  await settle(page, beside.on(SHOULDER), 0.03);
+  const moved: number[] = [];
+  await grab(page, "gap0", 2);
+  for (let i = 1; i <= 8; i++) {
+    await grab(page, `gap${i}`, 2);
+    moved.push((await compare(page, `gap${i - 1}`, `gap${i}`, beside.on(SILL))).delta);
+  }
+  console.log("gaps", moved);
+  // The springs still work by a tenth of a pixel. Gaps drawn through a texture answered that by twinkling, 2 or more here.
+  expect(Math.max(...moved)).toBeLessThan(0.3);
+  const door = beside.on([[0.95, 0.24, 0.6], [0.95, 0.34, 0.6], [0.95, 0.34, -0.4], [0.95, 0.24, -0.4]]);
+  expect((await spread(page, "gap8", door)).rough, "the gap is there").toBeGreaterThan(0.5);
+});
+
 test("road dirt gathers along the sills and leaves the shoulders mostly clean", async ({ page }) => {
   const errors = watchErrors(page);
   await open(page);
