@@ -21,6 +21,7 @@ interface Cell {
   levels: Int8Array;
   box: THREE.Box3;
   last: THREE.Vector3;
+  step: number;
   counts: number[];
   meshes: THREE.InstancedMesh[];
 }
@@ -81,6 +82,7 @@ export class DetailField {
         levels: new Int8Array(list.length).fill(-1),
         box: new THREE.Box3().setFromPoints(list.map((item) => new THREE.Vector3(item.x, item.y, item.z))),
         last: new THREE.Vector3(Infinity, 0, 0),
+        step: 0,
         counts: levels.map(() => 0),
         meshes,
       });
@@ -99,12 +101,13 @@ export class DetailField {
     for (const cell of this.cells) {
       const moved = cam.distanceTo(cell.last);
       // Distant cells change slowly, so they wait longer between sorts.
-      const step = Math.max(STEP, cell.box.distanceToPoint(cam) * 0.05);
-      if (settled && moved < step) continue;
+      const step = Math.max(STEP, cell.box.distanceToPoint(cam) * 0.025);
+      if (settled && moved < Math.min(step, cell.step)) continue;
       if (moved > Math.max(JUMP, step * 2)) cell.levels.fill(-1);
       const empty = cell.box.distanceToPoint(cam) > this.cuts[this.cuts.length - 1]! * (1 + BAND) + step;
       sorted = true;
       cell.last.copy(cam);
+      cell.step = step;
       if (empty) {
         cell.levels.fill(-1);
         cell.counts.fill(0);
@@ -158,19 +161,24 @@ export class DetailField {
       if (this.fade) level = distance < limit ? Math.min(level, levels.length - 1) : levels.length;
       cell.levels[i] = level;
       if (forced !== null && forced < 0) continue;
-      if (level < levels.length) {
-        if (forced !== null) level = Math.min(forced, levels.length - 1);
-        cell.counts[level]! += 1;
-      } else if (!this.fade || forced !== null) continue;
       if (!this.fade || forced !== null) {
-        this.write(cell, level, i, cam);
+        if (level < levels.length) {
+          if (forced !== null) level = Math.min(forced, levels.length - 1);
+          cell.counts[level]! += 1;
+          this.write(cell, level, i, cam);
+        }
         continue;
       }
       // Inside a band both meshes are drawn, and the dither gives each pixel to one of them.
+      let written = false;
       for (let k = 0; k < levels.length; k++) {
         const band = bands[k]!;
-        if (distance > band.x - step && distance < band.w + step) this.write(cell, k, i, cam);
+        if (distance > band.x - step && distance < band.w + step) {
+          this.write(cell, k, i, cam);
+          written = true;
+        }
       }
+      if (written) cell.counts[Math.min(level, levels.length - 1)]! += 1;
     }
     for (let k = 0; k < levels.length; k++) finishPacked(cell.meshes[k]!);
   }

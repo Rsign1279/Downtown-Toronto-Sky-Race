@@ -322,7 +322,7 @@ describe("lod toggle", () => {
         const seen = trees(ctx.scene).flatMap(positions);
         const reach = software ? 200 : 2400;
         const cam = ctx.camera.position;
-        const at = (tree: Placement) => `${tree.x.toFixed(2)},${tree.z.toFixed(2)}`;
+        const at = (tree: Placement) => `${Math.fround(tree.x).toFixed(2)},${Math.fround(tree.z).toFixed(2)}`;
         const within = (limit: number) => new Set(module.plan().trees
           .filter((tree) => Math.hypot(tree.x - cam.x, tree.y - cam.y, tree.z - cam.z) < limit).map(at));
         const drawn = new Set(seen);
