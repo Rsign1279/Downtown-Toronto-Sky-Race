@@ -41,6 +41,8 @@ Toggles are saved under `toronto-fx-streetlamps` and available at `window.__fx.s
 - The base point lights are raised to the head height, tinted per type and rescaled each frame. A light with no lamp of its own moves to a free fixture within 22 m. Everything is handed back on disable.
 - Poles and lenses compress very strong direct light, because the point light hangs 0.35 m under the head it belongs to.
 
+- Ground pools are additive quads 6 cm above the ground with normal depth testing, so barriers, cars and walls hide them. Heritage pools reach 11 m across the street, because the posts stand behind the race barriers. LED pools reach 15 m along it, less than half the gap between lamps on one side, so the row does not merge into an even wash. Low has fewer lit walls, so its pools are 1.5 times as strong as on high, and 1.25 times on medium.
+
 ## Presets
 
 Instance buffers are refilled only when the camera moves 6 m or turns 10 degrees. Chunks outside the view cone are skipped.
@@ -61,11 +63,13 @@ The old town loop chase view costs 6, 9 and 9 draw calls and 13,500, 39,500 and 
 
 ## Tests
 
-`tests/fx/streetlamps/streetlamps.test.ts` checks placement against the raw map data, geometry per level, the anchor swap and restore, glow by time of day, budgets per preset, refill thresholds, that no lamp inside the frustum is missing, light scaling, the dressing handover, disposal and storage. A second group covers the other streams: one set of lamps for every order of the toggles, scanned props arriving late, the postfx cores and boost, glow with a boosted or reset base material, the materials pass, the shadow scan, stray lights, poles against the dressing barriers, and repeated rebuilds on one city.
+`tests/fx/streetlamps/streetlamps.test.ts` checks placement against the raw map data, geometry per level, the anchor swap and restore, glow by time of day, budgets per preset, refill thresholds, that no lamp inside the frustum is missing, light scaling, the dressing handover, disposal and storage. A second group covers the other streams: one set of lamps for every order of the toggles, scanned props arriving late, the postfx cores and boost, glow with a boosted or reset base material, the materials pass, the shadow scan, stray lights, poles against the dressing barriers, and repeated rebuilds on one city. Pool reach, peak strength per preset and depth testing have their own test.
 
 ## Known gaps
 
 - Lit walls and cars come from the 6 (high) or 3 (medium) base point lights. Further away, only the ground pools show light.
+- On Church Street, and at some other low camera positions, the pools and the painted road lines can vanish from the near ground. The lamps are not the cause. `skyline-surround-ground` is an 18 km plane made of two triangles, 15 cm below the road, and it draws over the road, the pools and the feet of the barriers. Seen in Chrome with SwiftShader (24 bit depth), not checked on a real GPU. From the same camera, hiding that mesh, or only splitting it into 96 by 96 segments, brings back both the lines and the pools, and lifting the pools' depth test shows they were drawn all along. The likely reason is lost depth precision across triangles that large. No offset on our side is safe: one big enough to beat the plane would also show pools through barriers. The fix belongs in `src/fx/skyline/ground.ts`.
+- From the sidewalk on King Street East the pools look broken up because barriers and concrete blocks stand in front of them. Hiding the surround plane changes nothing there.
 - Pools are additive, so they brighten dark asphalt and pale sidewalk by the same amount.
 - With `fixtures` off after a circuit change, the base lamps stay at their day glow, because the atmosphere writes to a copy of their material that the materials module resets. That is the base game's behaviour. Traffic lights are affected too.
 - The spot lights that cast lamp shadows at night still sit at 5.45 m, under the tall heads and just above the heritage ones.
