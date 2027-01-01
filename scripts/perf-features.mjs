@@ -40,7 +40,12 @@ async function trial(options) {
     if (!sharedPage) {
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
-      await page.addInitScript(() => { window.__PERF_GPU__ = window.__PERF_FIXED__ = true; });
+      await page.addInitScript(quality => {
+        window.__PERF_GPU__ = window.__PERF_FIXED__ = true;
+        // Avoid allocating the high quality city before measuring a lower preset.
+        if (quality !== "high") localStorage.setItem("toronto-sky-race-v1",
+          JSON.stringify({ version: 1, settings: { graphics: quality } }));
+      }, options.quality);
       await page.goto(server.resolvedUrls.local[0], { waitUntil: "commit" });
       await page.waitForFunction(() => window.__RACE_TEST__?.ready, null, { timeout: 180000 });
       if (values.reuse) sharedPage = page;
@@ -62,6 +67,10 @@ try {
       ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])],
   });
   for (const quality of qualities) for (const scenario of scenarios) {
+    if (sharedPage && scenario === scenarios[0]) {
+      await sharedPage.close();
+      sharedPage = undefined;
+    }
     const run = { quality, scenario, samples, warmup, reuse: !!values.reuse };
     const baseline = await trial(run);
     console.log(JSON.stringify({ ...run, baseline }));
@@ -77,7 +86,9 @@ try {
         throw new Error("Mismatched driving samples for " + feature + ". Check the production build.");
       }
       const calibration = baseline.calibration.includes(feature);
-      const limits = featureLimits(defaults, overrides, feature, calibration, !!values.native);
+      if (off.renderer !== on.renderer) throw new Error("Renderer changed while measuring " + feature);
+      const hardware = !!values.native && !/swiftshader|llvmpipe|softpipe|unknown/i.test(on.renderer);
+      const limits = featureLimits(defaults, overrides, feature, calibration, hardware);
       const delta = {};
       for (const key of Object.keys(defaults["*"])) {
         delta[key] = on[key] === null || off[key] === null ? null : on[key] - off[key];

@@ -137,7 +137,11 @@ export async function measure({ scenario, quality, feature, on, samples, warmup 
     for (let i = 0; i < 12 && frames.some(frame => frame.gpuPending); i++) await nextRender();
     const gpu = frames.map(frame => frame.gpuMs).filter(Number.isFinite);
     const peak = key => Math.max(...frames.map(frame => frame[key]));
+    const gl = document.getElementById("view").getContext("webgl2");
+    const debug = gl.getExtension("WEBGL_debug_renderer_info");
     return {
+      renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : "unknown",
+      timerSupported: !!gl.getExtension("EXT_disjoint_timer_query_webgl2"),
       ...(!feature && {
         features: [...switches.keys()].sort(),
         calibration: Object.entries(required).flatMap(([lane, ids]) => ids.map(id => lane + "." + id)),
