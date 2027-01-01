@@ -434,6 +434,12 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         }
         if (uSnowCover > 0.05) {
           ice = surfIcePatchMask(worldXZ, uSnowCover, uWetness, uOctaves, uSeed);
+          // The shared ice mask stays below the old highlight gate on the
+          // near chase road, so a second sheet puts readable patches there.
+          float sheet = surfFbmSeeded(worldXZ * 0.11, 3, 19.0);
+          float ribbon = surfFbmSeeded(worldXZ * vec2(0.05, 0.19), 2, 27.0);
+          float bite = surfFbmSeeded(worldXZ * 0.27, 2, 33.0);
+          ice = max(ice, smoothstep(0.67, 0.78, sheet) * smoothstep(0.54, 0.72, ribbon) * smoothstep(0.44, 0.64, bite) * smoothstep(0.12, 0.40, uSnowCover));
         }
         float roughness = 0.78 - wet * 0.22 - puddle * 0.58 - ice * 0.62;
         roughness = clamp(roughness, 0.04, 0.96);
@@ -449,7 +455,7 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         
         // Only show overlay where there's significant deviation from neutral.
         // Ice often lands near 0.5 roughness, so that gate must not hide ice.
-        float iceHighlight = smoothstep(0.34, 0.56, ice);
+        float iceHighlight = smoothstep(0.34, 0.54, ice);
         float neutralRoughness = 0.5;
         float deviation = abs(roughness - neutralRoughness);
         if (iceHighlight < 0.06 && deviation < 0.05) discard;
@@ -463,13 +469,12 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         if (uSnowCover > 0.08 && iceHighlight < 0.06) discard;
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float graze = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 1.15);
-        float iceCore = smoothstep(0.28, 0.58, ice);
-        // Ice body stays a little darker; the core and grazing angle carry the gloss.
-        float iceBody = -0.05 * iceHighlight;
-        float iceSpec = iceHighlight * (0.58 + 0.18 * graze) + iceCore * 0.16;
-        float wetLift = iceHighlight * 0.74;
+        float iceCore = smoothstep(0.36, 0.62, ice);
+        // Ice only lifts. A dark ice body was pulling the chase highlight down.
+        float iceSpec = iceHighlight * (1.08 + 0.22 * graze) + iceCore * 0.22;
+        float wetLift = iceHighlight * 1.18;
         float lumaDelta = uSnowCover > 0.08
-          ? clamp(iceBody + iceSpec, -0.06, wetLift)
+          ? clamp(iceSpec, 0.0, wetLift)
           : clamp((neutralRoughness - roughness) * 0.16, -0.025, 0.0);
         float modulate = 0.5 + lumaDelta * distFade * upFacing;
         gl_FragColor = vec4(vec3(modulate), 1.0);
