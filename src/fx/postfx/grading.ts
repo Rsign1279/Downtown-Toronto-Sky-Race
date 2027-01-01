@@ -119,8 +119,11 @@ void main() {
     seed += dot(seed, seed.yzx + 33.33);
     float noise = fract((seed.x + seed.y) * seed.z) - 0.5;
     float gray = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
-    // Keep grain above the film toe even for saturated colors in dark corners.
-    mapped = max(vec3(6.0 / 255.0), mapped + noise * uGrain * (4.0 * gray * (1.0 - gray)));
+    mapped = mapped + noise * uGrain * (4.0 * gray * (1.0 - gray));
+  }
+  // Keep the film toe lifted whenever the grading LUT runs, including presets with grain off.
+  if (uApplyLut > 0.5) {
+    mapped = max(vec3(6.0 / 255.0), mapped);
   }
   float dither = (ign(vUv * uResolution) - 0.5) * uDither;
   mapped += vec3(dither);

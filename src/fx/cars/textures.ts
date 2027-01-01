@@ -121,6 +121,7 @@ export function decalAtlas(number: string, plate: string, accent: string, second
   g.fillText(plate, 384, 74, 226);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  // Flat swatch decals reuse a single UV point, where anisotropic filtering corrupts tiles on Mesa llvmpipe.
+  texture.anisotropy = 1;
   return texture;
 }
