@@ -369,7 +369,7 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
   carMaterial.uniforms = material.uniforms;
   carMaterial.fragmentShader = AO_FRAG.replace(
     "float fall = 1.0 - smoothstep(0.04, 1.0, d);\n  fall *= fall;",
-    "float fall = 1.0 - smoothstep(0.42, 1.0, d);\n  fall *= fall;",
+    "float fall = 1.0 - smoothstep(0.55, 1.0, d);\n  fall *= fall;",
   );
   carMaterial.needsUpdate = true;
   const carMesh = new THREE.InstancedMesh(geometry, carMaterial, 12);
@@ -478,10 +478,10 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       if (enabled && !state.inMenu) {
         for (const child of ctx.scene.children) {
           if (child.userData.kind !== "car" || !child.visible || carCount >= 12) continue;
-          dummy.position.set(child.position.x, 0.12, child.position.z);
+          dummy.position.set(child.position.x, 0.15, child.position.z);
           dummy.rotation.set(0, child.rotation.y, 0);
           // Reach past the body so chase view sees a contact ring, not a hidden patch.
-          dummy.scale.set(8.8, 1, 5.6);
+          dummy.scale.set(13.4, 1, 8.6);
           dummy.updateMatrix();
           carMesh.setMatrixAt(carCount, dummy.matrix);
           carStrength.setX(carCount, lightingContact ? AO_CAR_STRENGTH * AO_CAR_CONTACT_SCALE : AO_CAR_STRENGTH);
