@@ -27,6 +27,7 @@ import {
 } from "./roughness";
 import { createOcclusionSystem, type OcclusionSystem } from "./occlusion";
 import { createLayerSystem, type LayerSystem } from "./layers";
+import { createWeatherPolishSystem, mapWeatherState, smoothWeather, type WeatherPolishSystem } from "./weather";
 import {
   mountSurfacesPanel,
   syncSurfacesPanel,
@@ -115,7 +116,10 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   let roughnessSystem: RoughnessSystem | null = createRoughnessSystem(ctx);
   let occlusion: OcclusionSystem | null = createOcclusionSystem(ctx);
   let layers: LayerSystem | null = createLayerSystem(ctx);
+  let weatherPolish: WeatherPolishSystem | null = createWeatherPolishSystem(ctx);
   const cameraPos = new THREE.Vector3();
+  let smoothWetness = 0;
+  let smoothSnow = 0;
   let lastState: SurfacesFrameState = {
     timeOfDay: "day",
     weather: "dry",
@@ -133,6 +137,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
     roughnessSystem?.setEnabled(toggles.roughness);
     occlusion?.setEnabled(toggles.ao);
     layers?.setEnabled(toggles.layers);
+    weatherPolish?.setEnabled(toggles.weatherPolish);
     saveToggles(storage(), toggles);
     syncSurfacesPanel(toggles);
   };
@@ -155,16 +160,27 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       roughnessSystem?.setQuality(q);
       occlusion?.setQuality(q);
       layers?.setQuality(q);
+      weatherPolish?.setQuality(q);
     },
 
     update(dt: number, state: SurfacesFrameState) {
       lastState = { ...state, timeOfDay: normalizeTimeOfDay(String(state.timeOfDay)) };
+      if (toggles.weatherPolish) {
+        smoothWetness = smoothWeather(smoothWetness, lastState.wetness, dt);
+        smoothSnow = smoothWeather(smoothSnow, lastState.snowCover, dt);
+        lastState = { ...lastState, wetness: smoothWetness, snowCover: smoothSnow };
+      } else {
+        smoothWetness = lastState.wetness;
+        smoothSnow = lastState.snowCover;
+      }
+      void mapWeatherState(lastState);
       ctx.camera.getWorldPosition(cameraPos);
       if (overlays && toggles.noise) overlays.update(dt, lastState);
       if (normalDetail && toggles.normals) normalDetail.update(dt, lastState, cameraPos);
       if (roughnessSystem && toggles.roughness) roughnessSystem.update(dt, lastState);
       if (occlusion && toggles.ao) occlusion.update(dt, lastState, cameraPos);
       if (layers && toggles.layers) layers.update(dt, lastState);
+      if (weatherPolish && toggles.weatherPolish) weatherPolish.update(dt, lastState);
       updateSurfacesWeatherReadout(lastState.wetness, lastState.snowCover);
     },
 
@@ -189,6 +205,8 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       occlusion = null;
       layers?.dispose();
       layers = null;
+      weatherPolish?.dispose();
+      weatherPolish = null;
       unmountSurfacesPanel();
       const fx = host();
       if (fx.surfaces) delete fx.surfaces;
@@ -205,6 +223,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         roughnessEnabled: toggles.roughness,
         aoEnabled: toggles.ao,
         layersEnabled: toggles.layers,
+        weatherPolishEnabled: toggles.weatherPolish,
         quality,
         octaves: budget.octaves,
         textureSize: budget.textureSize,
@@ -216,6 +235,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         ...roughnessStats,
         ao: aoStats,
         layers: layers?.stats() ?? {},
+        weatherPolish: weatherPolish?.stats() ?? {},
       };
     },
   };
@@ -289,3 +309,4 @@ export {
   createLayerSystem,
   type LayerSystem,
 } from "./layers";
+export { mapWeatherState, smoothWeather, rippleParams, togglesCompose, createWeatherPolishSystem, type WeatherDrive, type WeatherPolishSystem } from "./weather";

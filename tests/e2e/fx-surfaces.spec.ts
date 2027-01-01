@@ -364,12 +364,14 @@ test.describe("FX Surfaces Module", () => {
     await page.evaluate(() => {
       const fx = (window as unknown as { __fx: { surfaces: { setEnabled: (id: string, on: boolean) => void } } }).__fx.surfaces;
       fx.setEnabled("layers", false);
+      fx.setEnabled("weatherPolish", false);
       fx.setEnabled("ao", false);
     });
     await page.waitForTimeout(80);
     await page.evaluate(() => {
       const fx = (window as unknown as { __fx: { surfaces: { setEnabled: (id: string, on: boolean) => void } } }).__fx.surfaces;
       fx.setEnabled("layers", true);
+      fx.setEnabled("weatherPolish", true);
       fx.setEnabled("ao", true);
     });
     await page.evaluate(() => window.__RACE_TEST__!.setWeather("rain"));
@@ -379,6 +381,7 @@ test.describe("FX Surfaces Module", () => {
       return { stats: fx.stats(), toggles: fx.toggles() };
     });
     expect(rain.toggles.layers).toBe(true);
+    expect(rain.toggles.weatherPolish).toBe(true);
     expect((rain.stats.wetness as number)).toBeGreaterThan(0);
     expect(errors).toEqual([]);
   });

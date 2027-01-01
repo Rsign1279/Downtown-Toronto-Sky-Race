@@ -291,6 +291,10 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 `layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces and sheltered spots. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder.
 
+## Rain and snow polish
+
+`weather.ts` maps wetness and snowCover onto puddle fill and ripple strength, and smooths weather changes so the chase view does not jump in a single frame. Rain puddles get animated ripple rings. Snow wheel paths pick up a slush tint. The surfaces panel shows the live wetness and snowCover readout.
+
 ## Quality Presets
 
 | Preset | Texture Size | Octaves |
