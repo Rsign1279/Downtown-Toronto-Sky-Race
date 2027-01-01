@@ -1,13 +1,13 @@
 import { softwareRenderer } from "../../render/software";
 import { applyMaterials, refreshBevels, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
 import { bevelBox, CAMERA_BEVEL_STEP } from "./bevel";
-import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
-import { sssGate } from "./sss";
+import { createDirtState, dirtAmount, resetDirt, roadCost, stepDirt, type RoadCost } from "./imperfections";
+import { activeSun, sssGate } from "./sss";
 import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
 import { mountPanel, loadToggles, saveToggles, type MaterialsToggles } from "./panel";
 import { disposeMaps, mapStats } from "./textures";
 import { disposeFoliage, ensureFoliage } from "./foliage";
-import { disposeWearMaps, loadWearMaps, wearMapBytes } from "./wearMaps";
+import { disposeWearMaps, ensureWearMaps, wearMapBytes } from "./wearMaps";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
 export { getMaterial } from "./library";
@@ -22,6 +22,7 @@ export interface MaterialsModule extends FxModule {
     snow: number;
     textureBytes: number;
     textureCount: number;
+    road: RoadCost;
   };
   refresh(): void;
   resetRaceDirt(): void;
@@ -61,7 +62,10 @@ export function createModule(ctx: FxContext): MaterialsModule {
   let disposed = false;
   const apply = () => {
     if (disposed) return;
-    if (!softwareRenderer(ctx.renderer)) ensureMaps(anisotropy, quality);
+    const software = softwareRenderer(ctx.renderer);
+    if (!software) ensureMaps(anisotropy, quality);
+    const roadFiltering = software || quality === "low" ? 2 : quality === "medium" ? 4 : 8;
+    ensureWearMaps(Math.min(roadFiltering, anisotropy));
     if (ctx.city) {
       const existing = ctx.scene.getObjectByName("fx-foliage") as { instanceMatrix?: { array: ArrayLike<number> } } | undefined;
       const matrix = existing?.instanceMatrix?.array;
@@ -75,7 +79,6 @@ export function createModule(ctx: FxContext): MaterialsModule {
   };
 
   apply();
-  void loadWearMaps(anisotropy).then(() => apply());
   if (typeof document !== "undefined") {
     panel = mountPanel(toggles, () => apply());
   }
@@ -113,7 +116,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
       } else if (!state.inReplay) {
         stepDirt(dirt, dt, state.speedKmh, state.weather, state.wetness, toggles.imperfections);
       }
-      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time, sssGate(ctx.sun.intensity, state.timeOfDay), toggles.sss);
+      const sun = activeSun(ctx.scene, ctx.sun);
+      syncLiveMaterials(ctx.scene, wetness, snow, dirtAmount(dirt), time, sssGate(sun.intensity, state.timeOfDay), toggles.sss, sun.crownReach);
     },
     resize(_w: number, _h: number) {
       /* materials are resolution independent */
@@ -134,7 +138,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
         wetness,
         snow,
         textureBytes: maps.bytes + wearMapBytes(),
-        textureCount: maps.count + (wearMapBytes() > 0 ? 4 : 0),
+        textureCount: maps.count + (wearMapBytes() > 0 ? 3 : 0),
+        road: roadCost(softwareRenderer(ctx.renderer) ? "low" : quality),
       };
     },
     resetRaceDirt() {

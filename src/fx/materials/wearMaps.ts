@@ -1,90 +1,67 @@
 import * as THREE from "three";
+import { bakeRoadGrain, bakeRoadIron, roadTexture, roadWearPixels } from "./roadWear";
 
+/** Asphalt wear packed into three textures, so the road stays well inside 16 texture units. */
 export interface WearMaps {
-  asphalt: THREE.Texture;
-  asphaltRough: THREE.Texture;
-  damage: THREE.Texture;
-  damageOpacity: THREE.Texture;
+  grain: THREE.Texture;
+  wear: THREE.Texture;
+  iron: THREE.Texture;
   ready: boolean;
 }
 
-let white: THREE.DataTexture | null = null;
+let blank: THREE.DataTexture | null = null;
 let maps: WearMaps | null = null;
-let loading: Promise<WearMaps> | null = null;
 
+/** Middle grey reads as flat, crack free asphalt. */
 function fallback(): THREE.DataTexture {
-  if (white) return white;
-  white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-  white.needsUpdate = true;
-  white.userData.shared = true;
-  return white;
-}
-
-function configure(texture: THREE.Texture, colorSpace: THREE.ColorSpace, anisotropy: number): THREE.Texture {
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = colorSpace;
-  texture.anisotropy = anisotropy;
-  texture.generateMipmaps = true;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.userData.shared = true;
-  return texture;
+  if (blank) return blank;
+  blank = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1);
+  blank.needsUpdate = true;
+  blank.userData.shared = true;
+  return blank;
 }
 
 export function wearMaps(): WearMaps {
   if (maps) return maps;
-  const blank = fallback();
-  maps = {
-    asphalt: blank,
-    asphaltRough: blank,
-    damage: blank,
-    damageOpacity: blank,
-    ready: false,
-  };
+  const flat = fallback();
+  maps = { grain: flat, wear: flat, iron: flat, ready: false };
   return maps;
 }
 
-export function loadWearMaps(anisotropy: number): Promise<WearMaps> {
+/** Bakes the road textures on first use. Later calls only adjust filtering. */
+export function ensureWearMaps(anisotropy: number): WearMaps {
   const current = wearMaps();
-  if (current.ready || typeof document === "undefined") return Promise.resolve(current);
-  if (loading) return loading;
-  const loader = new THREE.TextureLoader();
-  const load = (url: string, colorSpace: THREE.ColorSpace) =>
-    new Promise<THREE.Texture>((resolve, reject) => {
-      loader.load(
-        url,
-        (texture) => resolve(configure(texture, colorSpace, anisotropy)),
-        undefined,
-        () => reject(new Error(url)),
-      );
-    });
-  loading = Promise.all([
-    load("/fx/materials/asphalt-color.jpg", THREE.SRGBColorSpace),
-    load("/fx/materials/asphalt-rough.jpg", THREE.NoColorSpace),
-    load("/fx/materials/damage-color.jpg", THREE.SRGBColorSpace),
-    load("/fx/materials/damage-opacity.jpg", THREE.NoColorSpace),
-  ])
-    .then(([asphalt, asphaltRough, damage, damageOpacity]) => {
-      maps = { asphalt, asphaltRough, damage, damageOpacity, ready: true };
-      return maps;
-    })
-    .catch(() => current);
-  return loading;
+  if (typeof document === "undefined") return current;
+  if (current.ready) {
+    for (const texture of [current.grain, current.wear, current.iron]) {
+      if (texture.anisotropy === anisotropy) continue;
+      texture.anisotropy = anisotropy;
+      texture.needsUpdate = true;
+    }
+    return current;
+  }
+  maps = {
+    grain: roadTexture(bakeRoadGrain(), anisotropy),
+    wear: roadTexture(roadWearPixels(), anisotropy),
+    iron: roadTexture(bakeRoadIron(), anisotropy),
+    ready: true,
+  };
+  return maps;
 }
 
 export function wearMapBytes(): number {
   const current = wearMaps();
   if (!current.ready) return 0;
-  return 1024 * 1024 * 4 * 4;
+  return [current.grain, current.wear, current.iron].reduce((sum, texture) => {
+    const { width, height } = texture.image as { width: number; height: number };
+    return sum + Math.round((width * height * 4 * 4) / 3);
+  }, 0);
 }
 
 export function disposeWearMaps(): void {
   if (!maps?.ready) return;
-  maps.asphalt.dispose();
-  maps.asphaltRough.dispose();
-  maps.damage.dispose();
-  maps.damageOpacity.dispose();
+  maps.grain.dispose();
+  maps.wear.dispose();
+  maps.iron.dispose();
   maps = null;
-  loading = null;
 }
