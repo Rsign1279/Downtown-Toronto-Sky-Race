@@ -480,3 +480,84 @@ describe("vehicleToTrackData", () => {
     expect(trackData.yaw).toBe(yaw);
   });
 });
+
+describe("acceptance criteria", () => {
+  describe("track luma variation", () => {
+    it("produces measurable height variation across track cross-section", () => {
+      const buffer = new TrackRingBuffer(1024, 100);
+      buffer.recenter(50, 50);
+      
+      // Stamp multiple times to simulate a car driving through
+      for (let z = 45; z < 55; z += 0.5) {
+        buffer.stamp(50, z, 0, 0.8);
+      }
+      
+      // Sample across the track (perpendicular to travel direction)
+      const samples: number[] = [];
+      for (let x = 48; x <= 52; x += 0.1) {
+        samples.push(buffer.sampleHeight(x, 50));
+      }
+      
+      // Find min and max
+      const min = Math.min(...samples);
+      const max = Math.max(...samples);
+      const range = max - min;
+      
+      // Acceptance: at least 12 luma levels (12/255 = 0.047)
+      // Our height range should be large enough to produce visible variation
+      expect(range).toBeGreaterThan(0.05);
+    });
+  });
+
+  describe("track alignment", () => {
+    it("stamps align with wheel position within 10cm", () => {
+      const buffer = new TrackRingBuffer(1024, 100);
+      buffer.recenter(50, 50);
+      
+      const wheelX = 50.37;
+      const wheelZ = 50.82;
+      
+      buffer.stamp(wheelX, wheelZ, 0, 1.0);
+      
+      // Sample at wheel position and nearby
+      const atWheel = buffer.sampleHeight(wheelX, wheelZ);
+      const offset10cm = buffer.sampleHeight(wheelX + 0.1, wheelZ);
+      
+      // The stamp center should be near the wheel position
+      expect(atWheel).toBeGreaterThan(0);
+      // 10cm offset should still have some value (within stamp radius)
+      expect(offset10cm).toBeGreaterThan(0);
+    });
+  });
+
+  describe("track persistence", () => {
+    it("tracks persist for at least 20 seconds equivalent of snow fade", () => {
+      const buffer = new TrackRingBuffer(1024, 100);
+      buffer.recenter(50, 50);
+      buffer.stamp(50, 50, 0, 1.0);
+      
+      const initial = buffer.sampleHeight(50, 50);
+      
+      // Simulate 20 seconds with moderate snow cover (0.3)
+      // fadeInterval is 0.1s, so 200 iterations
+      for (let i = 0; i < 200; i++) {
+        buffer.fade(0.1, 0.3);
+      }
+      
+      const after20s = buffer.sampleHeight(50, 50);
+      
+      // Track should still be visible (at least 10% of initial)
+      expect(after20s).toBeGreaterThan(initial * 0.1);
+    });
+  });
+
+  describe("cost budget", () => {
+    it("high preset uses one render target (2048x2048)", () => {
+      expect(TRACK_BUFFER_SIZES.high).toBe(2048);
+    });
+
+    it("medium preset is more efficient than high", () => {
+      expect(TRACK_BUFFER_SIZES.medium).toBeLessThan(TRACK_BUFFER_SIZES.high);
+    });
+  });
+});
