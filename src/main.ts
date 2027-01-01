@@ -15,6 +15,7 @@ import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
 import { createModule as createMaterialsModule, type MaterialsModule } from "./fx/materials";
 import { RaceEffects } from "./render/effects";
 import { qualityBudget } from "./render/quality";
+import { createModule as createCrowd } from "./fx/crowd";
 import { createModule as createDressing, type DressingModule } from "./fx/dressing";
 import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
 import type { FxState } from "./fx/postfx/types";
@@ -86,6 +87,7 @@ let paintedScreen: Screen | null = null;
 let webglFailed = false;
 let replayTime = 0;
 let atmosphere: AtmosphereStats | null = null;
+let crowd: ReturnType<typeof createCrowd> | null = null;
 let dressing: DressingModule | null = null;
 let postfx: PostfxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
@@ -179,6 +181,7 @@ function attachDressing(world: RaceSession["world"]): void {
     city: view.city,
     quality: settings.graphics,
   }, dressingCircuit(world));
+  crowd = createCrowd(view.scene, dressing.plan().spectators);
 }
 
 function dressingState() {
@@ -228,6 +231,7 @@ function attachPostfx(): void {
 // Viewpoints and flyover move the camera, so shadows and sky are fitted afterwards. Fitting them
 // resets the projection, so the skyline mirrors it again before anything is drawn.
 function updateView(dt: number, inMenu: boolean): void {
+  crowd?.update(dt);
   skyline?.update(dt, skylineState(inMenu));
   lighting?.update(dt, lightingState());
   skyline?.alignCamera();
@@ -291,6 +295,8 @@ function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
   materialsFx?.dispose();
   materialsFx = null;
+  crowd?.dispose();
+  crowd = null;
   dressing?.dispose();
   lighting?.dispose();
   lighting = null;
