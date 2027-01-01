@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { skinShaft } from "./skin";
 import { heroWorld, type HeroSpec } from "../data";
 import { tag } from "../geom";
 import type { SkylineQuality } from "../types";
@@ -194,6 +195,8 @@ function std(
     roughness,
     metalness,
   });
+  // Trim is painted metal and concrete, not chalk. Pale tones clip to white in full sun.
+  if (!map) material.color.multiplyScalar(0.62);
   material.envMapIntensity = 0.72;
   return material;
 }
@@ -213,6 +216,7 @@ function glassMat(
     emissiveIntensity: 0.04,
     side: THREE.FrontSide,
   });
+  if (!map) material.color.multiplyScalar(0.42);
   material.envMapIntensity = 0.92;
   return material;
 }
@@ -444,59 +448,6 @@ function boxWindows(
         const px = face.nz !== 0 ? x + along : x + face.nx * (width * 0.5 + outset);
         const pz = face.nx !== 0 ? z + along : z + face.nz * (depth * 0.5 + outset);
         poses.push({ x: px, y: y + floorH * 0.48, z: pz, ry: face.ry });
-      }
-    }
-  }
-  return poses;
-}
-
-function footprintWindows(
-  points: Array<[number, number]>,
-  y0: number,
-  y1: number,
-  floorH: number,
-  bayW: number,
-  step: number,
-  outset: number,
-): Pose[] {
-  const poses: Pose[] = [];
-  if (points.length < 3) return poses;
-  let cx = 0;
-  let cz = 0;
-  for (const point of points) {
-    cx += point[0];
-    cz += point[1];
-  }
-  cx /= points.length;
-  cz /= points.length;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i]!;
-    const b = points[(i + 1) % points.length]!;
-    const dx = b[0] - a[0];
-    const dz = b[1] - a[1];
-    const len = Math.hypot(dx, dz);
-    if (len < bayW * 0.8) continue;
-    let nx = -dz / len;
-    let nz = dx / len;
-    const mx = (a[0] + b[0]) * 0.5;
-    const mz = (a[1] + b[1]) * 0.5;
-    if ((mx - cx) * nx + (mz - cz) * nz < 0) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const cols = Math.max(1, Math.floor(len / bayW));
-    const used = cols * bayW;
-    const start = (len - used) * 0.5 + bayW * 0.5;
-    const ry = Math.atan2(nx, nz);
-    for (let y = y0; y < y1; y += floorH * step) {
-      for (let c = 0; c < cols; c++) {
-        const t = (start + c * bayW) / len;
-        poses.push({
-          x: a[0] + dx * t + nx * outset,
-          y: y + floorH * 0.48,
-          z: a[1] + dz * t + nz * outset,
-          ry,
-        });
       }
     }
   }
@@ -825,11 +776,11 @@ function addCibcSquare(group: THREE.Group, spec: HeroSpec, quality: SkylineQuali
   const glass = glassMat(0x1a2a32, 0.2, 0.34, glassMap);
   const dark = glassMat(0x16242c, 0.22, 0.32, tiledMap(facadeTexture("dark-glass", 0x16242c, quality), w / 14, h / 26));
   const frame = new THREE.MeshStandardMaterial({
-    color: 0xf4f8fb,
+    color: 0xb4bbbf,
     roughness: 0.26,
     metalness: 0.38,
     emissive: 0xe8f1f6,
-    emissiveIntensity: 0.14,
+    emissiveIntensity: 0.03,
   });
   frame.envMapIntensity = 0.7;
   const podiumH = 18;
@@ -840,8 +791,10 @@ function addCibcSquare(group: THREE.Group, spec: HeroSpec, quality: SkylineQuali
   const mainW = w * 0.6;
   const sideH = h * 0.76;
   const sideW = w * 0.52;
-  box(group, glass, "glass", mainW, mainH, d * 0.92, x + w * 0.18, podiumH + mainH * 0.5, z, `hero-${spec.id}`);
-  box(group, dark, "glass", sideW, sideH - podiumH, d * 0.86, x - w * 0.42, podiumH + (sideH - podiumH) * 0.5, z);
+  const shaft = box(group, glass, "glass", mainW, mainH, d * 0.92, x + w * 0.18, podiumH + mainH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "glass", tint: "dark", color: 0x2c414d, style: 40, floorH: 3.9 }, quality);
+  const side = box(group, dark, "glass", sideW, sideH - podiumH, d * 0.86, x - w * 0.42, podiumH + (sideH - podiumH) * 0.5, z, `hero-${spec.id}-side`);
+  skinShaft(side, { kind: "glass", tint: "dark", color: 0x263a46, style: 40, floorH: 3.9 }, quality);
   box(group, std(0x24343c, 0.34, 0.28), "metal", w * 0.08, mainH * 0.98, d * 0.96, x - w * 0.08, podiumH + mainH * 0.49, z);
 
   const crownH = 12;
@@ -869,10 +822,6 @@ function addCibcSquare(group: THREE.Group, spec: HeroSpec, quality: SkylineQuali
   const barT = quality === "low" ? 2.7 : 2.35;
   instanceBoxes(group, frame, "metal", "hero-cibc-square-diagrid", [barT, 1, barT], bars);
 
-  if (quality !== "low") {
-    const windows = boxWindows(mx, z, mainW * 0.9, d * 0.88, podiumH + 4, h - 12, 3.8, 4.4, quality === "high" ? 1 : 2, 0.18);
-    instancePlanes(group, glassMat(0x6f93a4, 0.2, 0.3), "glass", "hero-cibc-square-windows", [2.2, 2.5], windows);
-  }
 }
 
 function addLTower(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality): void {
@@ -906,6 +855,7 @@ function addLTower(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality):
   );
   shaft.position.set(x, podiumH, z);
   shaft.name = `hero-${spec.id}`;
+  skinShaft(shaft, { kind: "condo", color: 0x5f7684, style: 12, floorH: 3.15, floorBase: podiumH + 3.6, around: Math.PI * (rx + rz) }, quality);
   addMesh(group, shaft, "glass");
 
   const crownH = 14;
@@ -980,7 +930,8 @@ function addAura(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality): v
   addPodium(group, x, z, w * 1.36, d * 1.42, podiumH, 0x727b81, quality);
   const crownReserve = 38;
   const shaftH = h - podiumH - crownReserve;
-  box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "condo", color: 0x5d7686, style: 9, floorH: 3.05, floorBase: podiumH + 4 }, quality);
   addBalconyBands(
     group,
     x,
@@ -996,11 +947,6 @@ function addAura(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality): v
     0.62,
     2.15,
   );
-
-  if (quality === "high") {
-    const windows = boxWindows(x, z, w, d, podiumH + 3, podiumH + shaftH - 2, 3.05, 3.4, 2, 0.12);
-    instancePlanes(group, glassMat(0x6d8b9c, 0.18, 0.3), "glass", "hero-aura-windows", [1.8, 2.05], windows);
-  }
 
   const crownY = podiumH + shaftH;
   box(group, glass, "glass", w * 0.88, 10, d * 0.88, x, crownY + 5, z);
@@ -1048,6 +994,7 @@ function addTenYork(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality)
   const shaft = new THREE.Mesh(geom, glass);
   shaft.position.set(x, podiumH, z);
   shaft.name = `hero-${spec.id}`;
+  skinShaft(shaft, { kind: "condo", color: 0x5c7482, style: 61, floorH: 3.1, floorBase: podiumH + 5 }, quality);
   addMesh(group, shaft, "glass");
 
   const crownGeom = new THREE.ExtrudeGeometry(tenYorkShape(w * 0.88, d * 0.88), {
@@ -1068,11 +1015,6 @@ function addTenYork(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality)
     .map((point) => [x + point.x, z - point.y] as [number, number]);
   const balconyRing = simplifyRing(outline, segs(quality, 6, 8, 10));
   addFootprintBalconies(group, balconyRing, podiumH + 5, podiumH + shaftH - 3, 3.1, quality === "low" ? 2 : 1, 0xdce6ec, "hero-ten-york-balconies");
-
-  if (quality === "high") {
-    const windows = footprintWindows(outline, podiumH + 3, podiumH + shaftH - 3, 3.1, 3.4, 2, 0.28);
-    instancePlanes(group, glassMat(0x6f8fa0, 0.18, 0.3), "glass", "hero-ten-york-windows", [1.7, 2.1], windows);
-  }
 
   const fins: Pose[] = [];
   const finCount = segs(quality, 4, 6, 8);
@@ -1133,7 +1075,8 @@ function addConstructionTower(
   addMesh(group, core, "concrete");
 
   const cladH = cladTop - podiumH;
-  box(group, cladGlass, "glass", shaftW, cladH, shaftD, x, podiumH + cladH * 0.5, z);
+  const clad = box(group, cladGlass, "glass", shaftW, cladH, shaftD, x, podiumH + cladH * 0.5, z, `hero-${spec.id}-clad`);
+  skinShaft(clad, { kind: sky ? "glass" : "condo", color: sky ? 0x47606f : 0x566c7a, style: sky ? 40 : 30, floorH: 3.25, floorBase: podiumH + 3 }, quality);
   addFloorBands(group, x, z, shaftW, shaftD, podiumH + 3, cladTop - 2, 3.25, floorStep(quality), 0xc5d0d6, `hero-${spec.id}-clad-floors`);
   if (!sky) {
     addBalconyBands(group, x, z, shaftW, shaftD, podiumH + 3, cladTop - 2, 3.25, floorStep(quality), 0xd5dee4, `hero-${spec.id}-clad-balconies`, 0.48, 1.35);
@@ -1200,7 +1143,8 @@ function addEyTower(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality)
   const podiumH = 16;
   addPodium(group, x, z, w * 1.24, d * 1.26, podiumH, 0x667076, quality);
   const shaftH = h - podiumH - 10;
-  box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "glass", color: 0x3f5868, style: 40, floorH: 3.6, floorBase: podiumH + 4 }, quality);
   addFloorBands(group, x, z, w, d, podiumH + 4, podiumH + shaftH - 2, 3.6, floorStep(quality), 0xc5d0d6, `hero-${spec.id}-floors`);
   box(group, glassMat(0x6f8b99, 0.18, 0.3), "glass", w * 0.86, 8, d * 0.86, x, h - 5, z);
   box(group, std(0xd5dee4, 0.3, 0.32), "metal", w * 0.62, 2.4, d * 0.62, x, h - 1.2, z);
@@ -1230,7 +1174,8 @@ function addTdTerrace(group: THREE.Group, spec: HeroSpec, quality: SkylineQualit
   addPodium(group, x, z, w * 1.58, d * 1.64, podiumH, 0x5f6d74, quality);
   box(group, std(0x4f8a4a, 0.86, 0.04), "stone", w * 1.22, 0.7, d * 1.18, x, podiumH + 0.35, z);
   const shaftH = h - podiumH - 16;
-  box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "condo", color: 0x4a6577, style: 30, floorH: 3.1, floorBase: podiumH + 4 }, quality);
   addBalconyBands(group, x, z, w, d, podiumH + 4, podiumH + shaftH - 2, 3.1, quality === "low" ? 2 : 1, 0xd8e0e6, "hero-td-terrace-balconies", 0.95, 2.2);
   box(group, glass, "glass", w * 0.82, 8, d * 0.82, x, podiumH + shaftH + 4, z);
   box(group, std(0xd5dde2, 0.32, 0.3), "metal", w * 0.58, 6.4, d * 0.58, x, h - 3.2, z);
@@ -1258,7 +1203,8 @@ function addShangriLa(group: THREE.Group, spec: HeroSpec, quality: SkylineQualit
   box(group, hotel, "glass", w * 1.2, podiumH - 14, d * 1.18, x, 14 + (podiumH - 14) * 0.5, z);
   addFloorBands(group, x, z, w * 1.2, d * 1.18, 16, podiumH - 2, 3.4, 1, 0xc5d0d6, "hero-shangri-la-hotel-floors");
   const shaftH = h - podiumH - 14;
-  box(group, glass, "glass", w * 0.92, shaftH, d * 0.9, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w * 0.92, shaftH, d * 0.9, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "condo", color: 0x5a6f7c, style: 52, floorH: 3.15, floorBase: podiumH + 4 }, quality);
   addBalconyBands(group, x, z, w * 0.92, d * 0.9, podiumH + 4, podiumH + shaftH - 2, 3.15, quality === "low" ? 2 : 1, 0xdce4ea, "hero-shangri-la-balconies", 0.95, 2.15);
   box(group, glassMat(0x9bb4c2, 0.18, 0.3), "glass", w * 0.7, 8, d * 0.68, x, h - 9, z);
   box(group, std(0xd8e0e6, 0.3, 0.3), "metal", w * 0.46, 4.4, d * 0.44, x, h - 2.2, z);
@@ -1278,7 +1224,8 @@ function addStRegis(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality)
   const podiumH = 18;
   addPodium(group, x, z, w * 1.3, d * 1.32, podiumH, 0x6b7378, quality);
   const shaftH = h - podiumH - 20;
-  box(group, glass, "glass", w * 0.92, shaftH, d * 0.9, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w * 0.92, shaftH, d * 0.9, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "glass", color: 0x566c7a, style: 19, floorH: 3.4, floorBase: podiumH + 4 }, quality);
 
   const fins: Pose[] = [];
   const finCount = segs(quality, 4, 6, 8);
@@ -1315,7 +1262,8 @@ function addMassey(group: THREE.Group, spec: HeroSpec, quality: SkylineQuality):
   instancePlanes(group, glassMat(0x3d4a52, 0.24, 0.28), "glass", "hero-massey-hall-windows", [1.5, 2.0], hallWindows);
   const podiumH = 16;
   const shaftH = h - podiumH - 12;
-  box(group, glass, "glass", w, shaftH, d, x - w * 0.12, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w, shaftH, d, x - w * 0.12, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "condo", color: 0x4c606d, style: 71, floorH: 3.05, floorBase: podiumH + 4 }, quality);
   addBalconyBands(group, x - w * 0.12, z, w, d, podiumH + 4, podiumH + shaftH - 2, 3.05, quality === "low" ? 2 : 1, 0xd8e0e6, "hero-massey-balconies", 0.9, 2.05);
   box(group, glassMat(0x8aa4b2, 0.18, 0.3), "glass", w * 0.72, 7, d * 0.72, x - w * 0.12, h - 7, z);
   box(group, std(0xd5dde2, 0.32, 0.28), "metal", w * 0.46, 3.6, d * 0.46, x - w * 0.12, h - 1.8, z);
@@ -1404,6 +1352,7 @@ function addGenericCurved(group: THREE.Group, spec: HeroSpec, quality: SkylineQu
   shaft.position.set(x, podiumH + shaftH * 0.5, z);
   shaft.scale.set(1, 1, rz / rx);
   shaft.name = `hero-${spec.id}`;
+  skinShaft(shaft, { kind: "condo", color: 0x5f7684, style: 12, floorH: 3.1, floorBase: podiumH + 5, around: Math.PI * (rx + rz) }, quality);
   addMesh(group, shaft, "glass");
   addEllipseBalconySlabs(
     group,
@@ -1436,7 +1385,8 @@ function addGenericCondo(group: THREE.Group, spec: HeroSpec, quality: SkylineQua
   const podiumH = slender ? 12 : 16;
   addPodium(group, x, z, w * 1.24, d * 1.24, podiumH, 0x7a8288, quality);
   const shaftH = h - podiumH - (slender ? 12 : 10);
-  box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  const shaft = box(group, glass, "glass", w, shaftH, d, x, podiumH + shaftH * 0.5, z, `hero-${spec.id}`);
+  skinShaft(shaft, { kind: "condo", color: 0x556c7a, style: 1 + (spec.height % 250), floorH: slender ? 3.3 : 3.05, floorBase: podiumH + 4 }, quality);
   if (!slender) {
     addBalconyBands(group, x, z, w, d, podiumH + 4, podiumH + shaftH - 2, 3.05, floorStep(quality), 0xd8e0e6, `hero-${spec.id}-balconies`);
   } else {

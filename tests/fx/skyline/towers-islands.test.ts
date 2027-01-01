@@ -172,6 +172,44 @@ describe("landmark faces", () => {
   });
 });
 
+describe("landmark windows", () => {
+  const SKINNED = ["first-canadian", "bay-adelaide-west", "commerce-west", "skytower-clad", "aura", "ten-york", "l-tower", "cibc-square"];
+
+  it("gives landmark shafts the shared facade with real world spacing on every preset", () => {
+    for (const quality of QUALITIES) {
+      const { group, materials } = buildLandmarks(quality);
+      expect(new Set(materials).size).toBe(materials.length);
+      for (const name of SKINNED) {
+        const mesh = group.getObjectByName(`hero-${name}`) as THREE.Mesh;
+        const material = mesh.material as THREE.MeshStandardMaterial;
+        expect(material.userData.skylineFacade, name).toBe(true);
+        expect(materials).toContain(material);
+        const tint = mesh.geometry.getAttribute("aTint");
+        expect(tint.count).toBe(mesh.geometry.getAttribute("position").count);
+        // Colours are stored as square roots. Nothing here may be chalk white.
+        expect((tint.getX(0) ** 2 + tint.getY(0) ** 2 + tint.getZ(0) ** 2) / 3).toBeLessThan(0.55);
+        const uv = mesh.geometry.getAttribute("uv");
+        let low = Infinity;
+        let high = -Infinity;
+        for (let i = 0; i < uv.count; i++) {
+          low = Math.min(low, uv.getX(i));
+          high = Math.max(high, uv.getX(i));
+        }
+        // Width in metres, where the old texture ran from 0 to 1.
+        expect(high - low).toBeGreaterThan(15);
+        expect(high - low).toBeLessThan(160);
+      }
+    }
+  }, 30_000);
+
+  it("lines windows up with the marble piers of First Canadian Place", () => {
+    const mesh = buildLandmarks("high").group.getObjectByName("hero-first-canadian") as THREE.Mesh;
+    const bay = (mesh.material as THREE.MeshStandardMaterial).userData.bayW as number;
+    const uv = mesh.geometry.getAttribute("uv");
+    for (let i = 0; i < uv.count; i++) expect(Math.abs(uv.getX(i) / bay - Math.round(uv.getX(i) / bay))).toBeLessThan(1e-3);
+  });
+});
+
 describe("Toronto Islands", () => {
   it("raises every island above the lake and clear of the circuits", () => {
     for (const island of ISLANDS) {

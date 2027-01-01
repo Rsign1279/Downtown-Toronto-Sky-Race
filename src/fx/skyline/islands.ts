@@ -360,7 +360,7 @@ export function canopyGeometry(variant: number, detail: number): THREE.BufferGeo
     positions[i + 2] = positions[i + 2]! / wide;
     positions[i + 1] = (positions[i + 1]! + 0.62) / (top + 0.62);
     const open = THREE.MathUtils.clamp((reach - 0.5) / 0.45, 0, 1);
-    const shade = (0.5 + 0.5 * open) * (0.55 + 0.45 * THREE.MathUtils.smoothstep(positions[i + 1]!, 0, 0.55));
+    const shade = (0.5 + 0.5 * open) * (0.42 + 0.72 * THREE.MathUtils.smoothstep(positions[i + 1]!, 0.05, 0.92));
     colors.push(shade, shade, shade);
   }
   return finish(positions, colors, indices);
@@ -502,8 +502,8 @@ function groundMaterial(): THREE.MeshLambertMaterial {
   return material;
 }
 
-const GREENS = [0x3f5d33, 0x35522f, 0x4a663a, 0x2f4a2b, 0x566f42, 0x3b5a3c].map((hex) => new THREE.Color(hex));
-const SPRUCE = new THREE.Color(0x2b4434);
+const GREENS = [0x5b7a43, 0x4d6c3a, 0x68844c, 0x456338, 0x768f55, 0x507348].map((hex) => new THREE.Color(hex));
+const SPRUCE = new THREE.Color(0x36533f);
 
 export function buildIslands(quality: SkylineQuality, clearings: Clearing[] = []): THREE.Group {
   const density = DENSITY[quality];

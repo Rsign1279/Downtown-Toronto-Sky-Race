@@ -10,6 +10,8 @@ import type { SkylineQuality } from "./types";
 export interface LandmarkBuild {
   group: THREE.Group;
   heights: Record<string, number>;
+  /** Window facades owned by this build. Plain materials are shared and stay cached. */
+  materials: THREE.MeshStandardMaterial[];
 }
 
 type Vec3 = [number, number, number];
@@ -521,7 +523,12 @@ export function buildLandmarks(quality: SkylineQuality): LandmarkBuild {
     named.remove(child);
     group.add(child);
   }
-  return { group, heights };
+  const materials: THREE.MeshStandardMaterial[] = [];
+  group.traverse((object) => {
+    const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+    if (material?.userData?.skylineFacade) materials.push(material);
+  });
+  return { group, heights, materials };
 }
 
 export function hideStandIns(city: THREE.Group | null, hide: boolean): void {
