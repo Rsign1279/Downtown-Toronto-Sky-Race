@@ -19,6 +19,9 @@ import { createModule as createCrowd } from "./fx/crowd";
 import { createModule as createDressing, type DressingModule } from "./fx/dressing";
 import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
 import type { FxState } from "./fx/postfx/types";
+import { createModule as createCarsFx, type CarsModule } from "./fx/cars";
+import { createModule as createStreetlampsFx } from "./fx/streetlamps";
+import type { FxModule } from "./fx/streetlamps/types";
 import { RaceAudio } from "./audio/raceAudio";
 import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
 import { RaceSession, type RaceMode, type RaceSnapshot } from "./game/race";
@@ -90,6 +93,8 @@ let atmosphere: AtmosphereStats | null = null;
 let crowd: ReturnType<typeof createCrowd> | null = null;
 let dressing: DressingModule | null = null;
 let postfx: PostfxModule | null = null;
+let carsFx: CarsModule | null = null;
+let streetlampsFx: FxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
 let lighting: LightingModule | null = null;
 let skyline: SkylineModule | null = null;
@@ -144,6 +149,8 @@ function featureFlags() {
 
 function clearCars(): void {
   if (!view) return;
+  carsFx?.dispose();
+  carsFx = null;
   for (const car of carViews) {
     view.scene.remove(car.group);
     disposeObject(car.group);
@@ -159,6 +166,30 @@ function clearCars(): void {
     effects.dispose();
     effects = null;
   }
+}
+
+// Lamps belong to the city, which the menu and the race share. Cars belong to the car views.
+function bindCarsAndLamps(): void {
+  const ctx = { THREE, ...view, quality: settings.graphics };
+  streetlampsFx ??= createStreetlampsFx(ctx);
+  carsFx?.dispose();
+  carsFx = createCarsFx(ctx);
+  carsFx.attach(carViews, ghostView);
+}
+
+function updateCarsAndLamps(dt: number): void {
+  const state = {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: session?.track.wetness ?? defaultTrack(settings.weather).wetness,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+    streetGlow: atmosphere?.streetGlow,
+  };
+  carsFx?.update(dt, state);
+  streetlampsFx?.update(dt, state);
 }
 
 function dressingCircuit(world: RaceSession["world"]): string | null {
@@ -295,6 +326,8 @@ function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
   materialsFx?.dispose();
   materialsFx = null;
+  streetlampsFx?.dispose();
+  streetlampsFx = null;
   crowd?.dispose();
   crowd = null;
   dressing?.dispose();
@@ -360,6 +393,7 @@ function rebuildScene(next: RaceSession): void {
     });
     view.scene.add(ghostView.group);
   }
+  bindCarsAndLamps();
   cameraSnap = true;
   cameraLocked = false;
   attachPostfx();
@@ -399,6 +433,7 @@ function showMenuWorld(): void {
   const rightZ = -Math.sin(yaw);
   view.camera.position.set(pose.position.x - forwardX * 9, 3.6, pose.position.z - forwardZ * 9);
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
+  bindCarsAndLamps();
   bindMaterials();
   bindLighting();
   menuWorldReady = true;
@@ -493,6 +528,7 @@ hud.addEventListener("click", (event) => {
   }
   if (action === "restart" && session) {
     session.restart();
+    carsFx?.restart();
     screen = "race";
     cameraSnap = true;
   }
@@ -649,6 +685,7 @@ function syncViews(dt: number): void {
       if (!viewCar) return;
       viewCar.group.position.set(car.x, car.y, car.z);
       viewCar.group.rotation.set(0, car.yaw, 0);
+      viewCar.rig.replaySpeed = car.speedKmh / 3.6;
     });
     return;
   }
@@ -789,6 +826,7 @@ function drawFrame(now: number): void {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
+    updateCarsAndLamps(dt);
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
     updateView(dt, true);
     postfx?.update(dt, currentFxState());
@@ -806,6 +844,7 @@ function drawFrame(now: number): void {
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
   dressing?.update(dt, dressingState());
+  updateCarsAndLamps(dt);
   updateView(dt, false);
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
@@ -898,6 +937,7 @@ const hook: RaceTestHook = {
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
     paint();
+    updateCarsAndLamps(1 / 60);
     updateView(1 / 60, !session);
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
     presentScene();
@@ -1017,6 +1057,8 @@ window.addEventListener("resize", () => {
   lighting?.resize(window.innerWidth, window.innerHeight);
   dressing?.resize(window.innerWidth, window.innerHeight);
   postfx?.resize(window.innerWidth, window.innerHeight);
+  carsFx?.resize(window.innerWidth, window.innerHeight);
+  streetlampsFx?.resize(window.innerWidth, window.innerHeight);
   materialsFx?.resize(window.innerWidth, window.innerHeight);
 });
 try {

@@ -2,8 +2,26 @@ import * as THREE from "three";
 import type { CarDefinition } from "../sim/types";
 import type { VehicleTelemetry } from "../sim/types";
 
+export interface CarRig {
+  def: CarDefinition;
+  wheels: THREE.Group[];
+  paint: THREE.MeshStandardMaterial;
+  lamp: THREE.MeshStandardMaterial;
+  tail: THREE.MeshStandardMaterial;
+  damagePanel: THREE.Mesh;
+  cabinParts: THREE.Object3D[];
+  /**
+   * Plain lamp state from the last sync, null before the first one. Post-processing scales the emissive
+   * intensities above every frame, so they cannot be read back as "headlights on" or "braking".
+   */
+  lights: { headlight: number; braking: boolean } | null;
+  /** Recorded speed in metres per second while a replay places the car. */
+  replaySpeed: number;
+}
+
 export interface CarView {
   group: THREE.Group;
+  rig: CarRig;
   sync(telemetry: VehicleTelemetry, dt: number, headlight: number): void;
   setCabinVisible(visible: boolean): void;
 }
@@ -102,11 +120,13 @@ export function createCarView(def: CarDefinition, withBeam = false): CarView {
     wheels.push(wheel);
   }
 
+  const rig: CarRig = { def, wheels, paint, lamp, tail, damagePanel, cabinParts, lights: null, replaySpeed: 0 };
   const sync = (telemetry: VehicleTelemetry, dt: number, headlight: number) => {
     group.position.set(telemetry.position.x, telemetry.position.y, telemetry.position.z);
     group.quaternion.set(telemetry.orientation.x, telemetry.orientation.y, telemetry.orientation.z, telemetry.orientation.w);
     lamp.emissiveIntensity = 0.25 + headlight * 1.4;
     tail.emissiveIntensity = telemetry.brakeLights ? 1.6 : 0.35;
+    rig.lights = { headlight, braking: telemetry.brakeLights };
     if (beam) beam.intensity = telemetry.headlights ? headlight * 160 : 0;
     damagePanel.visible = telemetry.damage > 0.08;
     paint.color.setHex(def.paint);
@@ -126,6 +146,7 @@ export function createCarView(def: CarDefinition, withBeam = false): CarView {
 
   return {
     group,
+    rig,
     sync,
     setCabinVisible(visible: boolean) {
       for (const part of cabinParts) part.visible = visible;
