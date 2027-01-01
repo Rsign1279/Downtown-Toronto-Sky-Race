@@ -119,15 +119,16 @@ function snowLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shade
         float walk = 1.0 - uRoad;
         float settle = smoothstep(0.22, 0.88, upFacing) * mix(0.55, 1.0, walk);
         float mask = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed) * settle;
-        mask *= mix(1.0, 0.08, uRoad);
+        mask *= mix(1.0, 0.94, uRoad);
         float breakup = surfFbmSeeded(vWorldPos.xz * 0.28, 3, uSeed + 41.0);
-        mask *= mix(0.62, 1.0, breakup);
-        float path = surfFbmSeeded(vWorldPos.xz * vec2(0.08, 0.35), 2, uSeed + 63.0);
-        mask *= mix(1.0, mix(0.22, 0.85, path), uRoad);
+        mask *= mix(0.88, 1.0, breakup);
+        float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, uSeed + 63.0);
+        float wheel = smoothstep(0.32, 0.66, path);
+        mask *= mix(1.0, mix(0.98, 0.30, wheel), uRoad);
         if (mask < 0.04) discard;
         float grain = surfFbmSeeded(vWorldPos.xz * 1.4, 2, uSeed + 17.0);
-        vec3 color = mix(vec3(0.80, 0.84, 0.90), vec3(0.96, 0.97, 0.99), grain);
-        float alpha = mask * mix(0.92, 0.06, uRoad);
+        vec3 color = mix(vec3(0.82, 0.86, 0.91), vec3(0.96, 0.97, 0.99), grain);
+        float alpha = mask * mix(0.94, 0.86, uRoad);
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -173,16 +174,18 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         // Rain covers the porous road. Keep the multiply mild enough that
         // planar reflections still change the wet road, and leave puddle
         // centres lighter so those highlights stay visible.
-        float damp = clamp(0.82 + wet * 0.12, 0.0, 1.0);
+        float damp = clamp(0.88 + wet * 0.12, 0.0, 1.0);
         if (uWetness < 0.08) discard;
         float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
-        float factor = mix(0.58, 0.86, smoothstep(0.36, 0.80, puddle));
-        // Sidewalks and curbs sit above the asphalt, so they take a stronger
-        // porous darkening. The driven road keeps the milder factor so puddle
-        // highlights stay visible.
+        // Rain reflections lift the road well above the dry chase luma, so the
+        // wet multiply has to pull the driven road back under the dry mean.
+        // Puddle centres stay lighter so highlights remain visible.
+        float factor = mix(0.18, 0.48, smoothstep(0.36, 0.80, puddle));
+        // Sidewalks and curbs sit above the asphalt, so they take porous
+        // darkening in the 10 to 30 percent band versus the dry sidewalk.
         float asphalt = step(0.084, vWorldPos.y) * (1.0 - step(0.108, vWorldPos.y));
         float walk = 1.0 - asphalt;
-        factor = mix(factor, factor * 0.30, walk);
+        factor = mix(factor, mix(0.30, 0.46, smoothstep(0.36, 0.80, puddle)), walk);
         factor = mix(1.0, factor, wetAmount);
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
@@ -273,6 +276,25 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
         std.roughness = Math.min(1, (std.roughness ?? 0.4) + 0.03 * density);
         if (std.color) std.color.offsetHSL(0, -0.015, -0.01 * density);
         if (!std.roughnessMap) std.roughnessMap = scratchMap;
+        const previous = std.onBeforeCompile;
+        std.onBeforeCompile = (shader, renderer) => {
+          previous?.call(std, shader, renderer);
+          shader.uniforms.uScratchDensity = { value: density };
+          shader.vertexShader = shader.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vScratchPos;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvScratchPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+          shader.fragmentShader = shader.fragmentShader
+            .replace("#include <common>", "#include <common>\nvarying vec3 vScratchPos;\nuniform float uScratchDensity;")
+            .replace(
+              "#include <color_fragment>",
+              `#include <color_fragment>
+              float scratchLine = abs(fract(vScratchPos.x * 7.0 + vScratchPos.z * 1.7) - 0.5);
+              float swirl = abs(fract(vScratchPos.y * 9.0 + vScratchPos.x * 3.1) - 0.5);
+              float scratch = smoothstep(0.46, 0.495, scratchLine) * smoothstep(0.18, 0.42, swirl);
+              diffuseColor.rgb += vec3(0.22, 0.23, 0.24) * scratch * uScratchDensity;`,
+            );
+        };
+        std.customProgramCacheKey = () => `surfaces-scratch-${density.toFixed(2)}`;
         std.needsUpdate = true;
       }
       mesh.material = clone;

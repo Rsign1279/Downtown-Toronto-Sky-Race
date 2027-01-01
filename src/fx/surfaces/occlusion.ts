@@ -15,7 +15,7 @@ export const AO_BUDGETS = {
   high: { instances: 1400, distance: 170, chunks: 3 },
 } as const;
 
-export const AO_MAX_DARKENING = 0.24;
+export const AO_MAX_DARKENING = 0.32;
 export const AO_CAR_STRENGTH = 0.12;
 export const AO_CAR_CONTACT_SCALE = 0.0;
 
@@ -162,7 +162,7 @@ export function collectAoPlacements(
             y: 0.10,
             z: pos.z,
             radius: 7.2 * s,
-            strength: 0.34,
+            strength: 0.48,
             kind: "canopy",
           });
           sceneCandidates.push({
@@ -170,7 +170,7 @@ export function collectAoPlacements(
             y: 0.102,
             z: pos.z,
             radius: 0.7 * s,
-            strength: 0.08,
+            strength: 0.16,
             kind: "trunk",
           });
         } else if (kind === "prop") {
@@ -261,7 +261,7 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
           y: 0.10,
           z: mz + oz * 1.35,
           radius: 1.45,
-          strength: 0.22,
+          strength: 0.36,
           kind: "wall",
         });
       }
@@ -291,7 +291,7 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
             y: 0.10,
             z: z0 + dz * t + nz * half * side,
           radius: 1.25,
-          strength: 0.36,
+          strength: 0.44,
             kind: "curb",
           });
         }

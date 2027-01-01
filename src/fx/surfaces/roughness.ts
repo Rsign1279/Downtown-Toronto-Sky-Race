@@ -520,7 +520,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
 
   const overlayMesh = new THREE.Mesh(roadGeometry, material);
   overlayMesh.name = "surfaces-roughness-overlay";
-  overlayMesh.renderOrder = 102;
+  overlayMesh.renderOrder = 108;
   overlayMesh.position.y = 0.04; // 4cm lift
   markContactOverlay(overlayMesh);
 

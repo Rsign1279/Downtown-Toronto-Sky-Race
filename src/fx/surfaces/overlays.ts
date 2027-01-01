@@ -191,7 +191,8 @@ export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
 
   const snowMesh = new THREE.Mesh(roadGeometry, snowMaterial);
   snowMesh.name = "surfaces-snow-overlay";
-  snowMesh.renderOrder = 100;
+  // Draw after the snow coat so the multiply breakup stays visible on the finished snow.
+  snowMesh.renderOrder = 106;
   snowMesh.position.y = 0.02; // 2cm lift
   markContactOverlay(snowMesh);
 

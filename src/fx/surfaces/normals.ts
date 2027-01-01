@@ -503,8 +503,8 @@ function createNormalDetailUniforms(): NormalDetailUniforms {
     uTrackCenter: { value: new THREE.Vector2(0, 0) },
     uTrackCoverage: { value: TRACK_BUFFER_COVERAGE },
     uTrackHeightScale: { value: 0.05 },
-    uAsphaltDetailStrength: { value: 0.16 },
-    uMudDetailStrength: { value: 0.16 },
+    uAsphaltDetailStrength: { value: 0.28 },
+    uMudDetailStrength: { value: 0.22 },
     uDetailFadeNear: { value: DETAIL_FADE_NEAR },
     uDetailFadeFar: { value: DETAIL_FADE_FAR },
     uWetness: { value: 0 },
@@ -590,10 +590,12 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
-        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.72
-          + (mudNormal.x + mudNormal.z) * 0.18
+        // Snow is bright, so asphalt grain is faded there and tire tracks stay readable.
+        float snowFade = 1.0 - smoothstep(0.12, 0.55, uSnowCover) * 0.82;
+        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.72 * snowFade
+          + (mudNormal.x + mudNormal.z) * 0.18 * snowFade
           + (trackNormal.x + trackNormal.z) * 0.85;
-        float modulate = 0.5 + clamp(slope, -0.046, 0.046) * upFacing;
+        float modulate = 0.5 + clamp(slope, -0.078, 0.078) * upFacing;
         if (abs(modulate - 0.5) < 0.004) discard;
         gl_FragColor = vec4(vec3(modulate), 1.0);
       }
@@ -634,7 +636,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
   const overlayMesh = new THREE.Mesh(roadGeometry, material);
   overlayMesh.name = "surfaces-normal-detail-overlay";
-  overlayMesh.renderOrder = 101;
+  overlayMesh.renderOrder = 107;
   overlayMesh.position.y = 0.03;
   markContactOverlay(overlayMesh);
 
@@ -672,8 +674,8 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
       // Update detail strengths
       const strength = DETAIL_STRENGTHS[q];
-      uniforms.uAsphaltDetailStrength.value = 0.16 * strength;
-      uniforms.uMudDetailStrength.value = 0.16 * strength;
+      uniforms.uAsphaltDetailStrength.value = 0.28 * strength;
+      uniforms.uMudDetailStrength.value = 0.22 * strength;
 
       // Rebuild material
       overlayMesh.material = createNormalOverlayMaterial(q);

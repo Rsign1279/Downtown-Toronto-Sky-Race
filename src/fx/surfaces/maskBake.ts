@@ -116,7 +116,7 @@ export function createMaskBake(ctx: SurfacesContext): MaskBake {
         float patchEdge = smoothstep(0.66, 0.72, patchCenter) - smoothstep(0.82, 0.88, patchCenter);
         float aggregate = surfFbmSeeded(worldXZ * 3.8, 2, 17.2);
         float wear = surfFbmSeeded(worldXZ * vec2(0.08, 0.62), 2, 21.4);
-        return cracks * 0.14 + patchEdge * 0.05 + aggregate * 0.24 + wear * 0.08;
+        return cracks * 0.22 + patchEdge * 0.08 + aggregate * 0.38 + wear * 0.12;
       }
       void main() {
         vec2 world = uOrigin + vUv * uSize;

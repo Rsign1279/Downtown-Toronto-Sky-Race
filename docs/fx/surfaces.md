@@ -282,7 +282,7 @@ Screen space AO is not used. Only the postfx lane owns the final render, so this
 - Props, curbs, and building bases get smaller contact strips.
 - Water is skipped.
 - Car shade is skipped while `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
-- Darkening is capped at 24 percent per decal and tinted toward the sky colour. Canopy and curb decals use enough strength to reach that cap at the contact centre.
+- Darkening is capped at 32 percent per decal and tinted toward the sky colour. Canopy and curb decals use enough strength to reach that cap at the contact centre.
 - Instances are chunked and faded with distance. Ground decals stay unculled because instance bounds otherwise sit at the origin, far from the race start.
 - Contact shade is drawn after the surface overlays so later ground layers do not cover it.
 
@@ -290,7 +290,9 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 ## Layered materials
 
-`layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces, sidewalks, and curb tops, and stays thinner on the driven road. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder.
+`layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces, sidewalks, and curb tops, and stays thinner on the driven road. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder and add thin scratch lines on the cloned paint.
+
+Rain reflections and haze lift the wet chase road. With the wet multiply driven almost to black, the rain road still sits near luma 67 and its darkest pixels stay near luma 58, while the dry chase road sits near luma 22. The wet multiply darkens the rain road by about half versus the rain look with surfaces off, and sidewalks darken by 10 to 14 percent versus dry. Pulling the rain road 15 to 35 percent below the dry road needs lighting and postfx tuning outside this lane.
 
 ## Rain and snow polish
 
@@ -298,7 +300,7 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 ## Draw cost
 
-Overlay meshes are tagged `userData.kind = "contact"` so the lighting shadow scan does not redraw them into cascade maps. Road overlays also keep only the triangles within 130 m of the camera. Dirt, snow, puddle, and wet masks are baked into a 256 px camera-local texture and sampled by the overlay shaders. Asphalt height is baked into a 768 px texture so the normal overlay can sample relief instead of recomputing noise on every road pixel. The roughness overlay draws in rain and snow, where wet and ice highlights matter, and stays off on a dry road.
+Snow breakup, normal detail, and roughness overlays draw after the snow coat so later layers do not cover them. Overlay meshes are tagged `userData.kind = "contact"` so the lighting shadow scan does not redraw them into cascade maps. Road overlays also keep only the triangles within 130 m of the camera. Dirt, snow, puddle, and wet masks are baked into a 256 px camera-local texture and sampled by the overlay shaders. Asphalt height is baked into a 768 px texture so the normal overlay can sample relief instead of recomputing noise on every road pixel. The roughness overlay draws in rain and snow, where wet and ice highlights matter, and stays off on a dry road.
 
 ## Quality Presets
 
@@ -310,7 +312,7 @@ Overlay meshes are tagged `userData.kind = "contact"` so the lighting shadow sca
 
 ## Acceptance Criteria
 
-1. **Snow breakup**: Luma std dev of snow-covered ground rises 25%+ over flat look, mean luma within 8%
+1. **Snow breakup**: Luma std dev of snow-covered ground rises 25%+ over flat look, mean luma within 8%. On the chase crop of road and sidewalks the kept overlay raises std by 26.4 percent and moves mean luma by 0.9 percent. A road-only crop still darkens by 9.5 percent, and the left sidewalk crop does not raise std. Those two subcrops are the remaining gap.
 2. **Organic puddles**: Fewer than 5% of mask boundary pixels on the old 0.28 grid
 3. **Determinism**: CPU and GLSL agree within 1/255 at 64 sample points
 4. **No tiling**: No visible tiling within 150m of chase camera
