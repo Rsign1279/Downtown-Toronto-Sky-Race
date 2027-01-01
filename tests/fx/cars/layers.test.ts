@@ -288,7 +288,7 @@ describe("layered paint in the cars module", () => {
     expect(module.stats().cars[0]!.wear.dirt, "a replay does not add dirt").toBeCloseTo(CLEAN, 5);
   });
 
-  it("lights the brake lamps in a replay when the path slows down hard", () => {
+  it("lights the brake lamps in a replay when the recorded speed drops hard", () => {
     const { module, views } = setup();
     module.update(1 / 60, state());
     let speed = 50;
@@ -296,6 +296,7 @@ describe("layered paint in the cars module", () => {
       for (let i = 0; i < seconds * 30; i++) {
         speed = Math.max(0, speed - drop / 30);
         views[0]!.group.position.z += speed / 30;
+        views[0]!.rig.replaySpeed = speed;
         module.update(1 / 30, state({ inReplay: true }));
       }
       return module.stats().cars[0]!.braking;
@@ -304,6 +305,109 @@ describe("layered paint in the cars module", () => {
     expect(run(1, 2), "lifting off").toBe(false);
     expect(run(9, 1.5), "braking").toBe(true);
     expect(run(0, 2), "steady again").toBe(false);
+  });
+
+  it("keeps the brake lamps dark when poses come slower than frames, the clip loops, or the car reverses", () => {
+    const { module, views } = setup();
+    module.update(1 / 60, state());
+    const { group, rig } = views[0]!;
+    let clock = 0;
+    let posed = 0;
+    const lit = (speed: (t: number) => number, seconds: number): number => {
+      let on = 0;
+      for (let i = 0; i < seconds * 60; i++) {
+        clock += 1 / 60;
+        // The game moves a replay from a timer of its own, so some frames see no new pose and others see two.
+        while (posed + 0.0345 <= clock) {
+          posed += 0.0345;
+          rig.replaySpeed = Math.abs(speed(i / 60));
+          group.position.z += speed(i / 60) * 0.0345;
+        }
+        module.update(1 / 60, state({ inReplay: true }));
+        on += Number(module.stats().cars[0]!.braking);
+      }
+      return on;
+    };
+    expect(lit(() => 50, 5), "steady").toBe(0);
+    group.position.z -= 250;
+    expect(lit((t) => 5 * t, 3), "looped back to a standing start").toBe(0);
+    group.position.z += 60;
+    expect(lit((t) => -5 * t, 2), "pulling away backwards").toBe(0);
+  });
+
+  it("keeps the ghost at one even opacity although its parts carry marks in vertex alpha", () => {
+    for (const quality of ["low", "medium", "high"] as const) {
+      const { module, ghost } = setup(quality);
+      module.update(1 / 60, state());
+      let marked = 0;
+      ghost.group.traverse((node) => {
+        const mesh = node as THREE.Mesh;
+        if (!mesh.isMesh || !/^fx-car-(tire|trim)$/.test(mesh.name)) return;
+        const material = mesh.material as THREE.Material;
+        expect(material.transparent).toBe(true);
+        expect(compile(material).fragmentShader, mesh.name).toContain("diffuseColor.a = opacity;");
+        expect(material.customProgramCacheKey()).toContain("even-opacity");
+        marked += 1;
+      });
+      expect(marked).toBe(2);
+      for (const mesh of meshes(ghost, "tire")) expect((mesh.geometry.getAttribute("color") as THREE.BufferAttribute).itemSize).toBe(4);
+    }
+  });
+
+  it("pushes rain streaks along by distance, so a change of speed never makes them jump", () => {
+    const { module, views } = setup();
+    const flow = (): number => (compile(meshes(views[0]!, "paint").find((m) => m.parent!.visible)!.material as THREE.Material).uniforms.uCarFlow as { value: number }).value;
+    for (let i = 0; i < 60 * 60; i++) module.update(1 / 60, state({ weather: "rain", speedKmh: 100 }));
+    const before = flow();
+    module.update(1 / 60, state({ weather: "rain", speedKmh: 200 }));
+    const step = (flow() - before + 1) % 1;
+    expect(step).toBeGreaterThan(0.005);
+    expect(step).toBeLessThan(0.02);
+  });
+
+  it("starts clean again on a restart, and a broken frame or a silly value does not stick", () => {
+    const { module, views } = setup();
+    const wear = () => module.stats().cars[0]!.wear;
+    module.update(1 / 60, state());
+    module.setWear({ dirt: 0.8 });
+    module.restart();
+    views[0]!.group.position.z += 300;
+    module.update(1 / 60, state());
+    expect(wear().dirt).toBeCloseTo(CLEAN, 5);
+
+    views[0]!.group.position.z = NaN;
+    module.update(1 / 60, state());
+    views[0]!.group.position.z = 0;
+    module.update(NaN, state());
+    module.update(1 / 60, state());
+    module.setWear({ dirt: NaN, rain: 5, snow: -2 });
+    expect(wear().dirt).toBeCloseTo(CLEAN, 1);
+    expect([wear().rain, wear().snow]).toEqual([1, 0]);
+  });
+
+  it("does not count the jump in and out of a replay as driving", () => {
+    const { module, views } = setup();
+    module.update(1 / 60, state());
+    views[0]!.group.position.z += 390;
+    module.update(1 / 60, state({ inReplay: true }));
+    views[0]!.group.position.z -= 390;
+    module.update(1 / 60, state());
+    expect(module.stats().cars[0]!.wear.dirt).toBeCloseTo(CLEAN, 5);
+  });
+
+  it("gives the parts all cars share the wear of the newest player car after a second attach", () => {
+    const { module, views } = setup();
+    module.setWear({ dirt: 0.9 });
+    module.update(1 / 60, state());
+    module.attach([views[3]!, views[1]!], null);
+    module.update(1 / 60, state({ weather: "snow" }));
+    const uniform = (name: string, key: string) =>
+      (compile(meshes(views[3]!, name).find((m) => m.parent!.visible)!.material as THREE.Material).uniforms[key] as { value: THREE.Vector4 }).value.toArray();
+    for (const part of ["glass", "trim", "tire", "rim"]) {
+      expect(uniform(part, "uCarWear"), part).toEqual(uniform("paint", "uCarWear"));
+      expect(uniform(part, "uCarFrame"), part).toEqual(uniform("paint", "uCarFrame"));
+    }
+    expect(uniform("paint", "uCarWear")[0]).toBeCloseTo(CLEAN, 5);
   });
 
   it("frees its texture with the module and on every preset change", () => {

@@ -15,6 +15,8 @@ export interface CarRig {
    * intensities above every frame, so they cannot be read back as "headlights on" or "braking".
    */
   lights: { headlight: number; braking: boolean } | null;
+  /** Recorded speed in metres per second while a replay places the car. */
+  replaySpeed: number;
 }
 
 export interface CarView {
@@ -118,7 +120,7 @@ export function createCarView(def: CarDefinition, withBeam = false): CarView {
     wheels.push(wheel);
   }
 
-  const rig: CarRig = { def, wheels, paint, lamp, tail, damagePanel, cabinParts, lights: null };
+  const rig: CarRig = { def, wheels, paint, lamp, tail, damagePanel, cabinParts, lights: null, replaySpeed: 0 };
   const sync = (telemetry: VehicleTelemetry, dt: number, headlight: number) => {
     group.position.set(telemetry.position.x, telemetry.position.y, telemetry.position.z);
     group.quaternion.set(telemetry.orientation.x, telemetry.orientation.y, telemetry.orientation.z, telemetry.orientation.w);

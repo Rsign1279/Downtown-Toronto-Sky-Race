@@ -528,6 +528,7 @@ hud.addEventListener("click", (event) => {
   }
   if (action === "restart" && session) {
     session.restart();
+    carsFx?.restart();
     screen = "race";
     cameraSnap = true;
   }
@@ -684,6 +685,7 @@ function syncViews(dt: number): void {
       if (!viewCar) return;
       viewCar.group.position.set(car.x, car.y, car.z);
       viewCar.group.rotation.set(0, car.yaw, 0);
+      viewCar.rig.replaySpeed = car.speedKmh / 3.6;
     });
     return;
   }

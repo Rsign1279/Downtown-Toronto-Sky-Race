@@ -756,7 +756,7 @@ export function createModule(ctx: FxContext): StreetlampsModule {
   };
 
   applyToggles();
-  const panel = mountPanel("fx-streetlamps-panel", "Street lights", "right:96px;top:330px", FEATURES, () => ({ ...module.toggles() }), module.setEnabled);
+  const panel = mountPanel("fx-streetlamps-panel", "Street lights", "right:212px;top:330px", FEATURES, () => ({ ...module.toggles() }), module.setEnabled);
   expose(
     {
       module,

@@ -3,7 +3,7 @@ import type { CarView } from "../../render/carMesh";
 import { lightingFor } from "../../sim/conditions";
 import { ReflectionEnv, tameFill } from "./env";
 import { acquireCar, LODS, releaseCar, type CarGeometry, type Lod, type MeshName } from "./factory";
-import { FINISHES, finishFor, PaintLayers, SCRATCH, startWear, stepWear, type LayerPart, type LayerUniforms, type Wear } from "./layers";
+import { evenOpacity, FINISHES, finishFor, PaintLayers, SCRATCH, startWear, stepWear, type LayerPart, type LayerUniforms, type Wear } from "./layers";
 import { adapter } from "./materialsAdapter";
 import { carMaterials, disposeCarMaterials, SharedMaterials, type CarMaterials } from "./materials";
 import { mountPanel } from "./panel";
@@ -58,6 +58,8 @@ export interface CarsModule extends FxModule {
   toggles(): Toggles;
   /** Sets dirt, water or snow on one car, or on all of them. For tests and photos. */
   setWear(wear: Partial<Wear>, index?: number): void;
+  /** Washes every car for a race that starts over on the same scene. */
+  restart(): void;
 }
 
 const STORAGE_KEY = "toronto-fx-cars";
@@ -137,9 +139,11 @@ interface Entry {
   /** Wheel angle and steer rebuilt from the path, because replays only store the pose. */
   roll: number;
   turn: number;
-  /** Smoothed speed along the path in metres per second, and how hard it is dropping. */
-  pace: number;
+  /** Replay only: speed at the start of the current sample in metres per second, its length so far, and the last deceleration. */
+  pace: number | null;
+  span: number;
   slowing: number;
+  replaying: boolean;
 }
 
 function readToggles(): Toggles {
@@ -253,6 +257,7 @@ export function createModule(ctx: FxContext): CarsModule {
         material.transparent = true;
         material.opacity *= 0.38;
         material.depthWrite = name === "paint";
+        if (name === "tire" || name === "trim") evenOpacity(material);
         entry.extra.push(material);
       }
       const wheel = name === "tire" || name === "rim" || name === "brake";
@@ -320,7 +325,7 @@ export function createModule(ctx: FxContext): CarsModule {
 
     const frame = { ground: style.ground, front: def.cgToFront, rear: def.cgToFront - def.wheelbase };
     const partial: Omit<Entry, "active"> = {
-      wear: null, last: null, roll: 0, turn: 0, pace: 0, slowing: 0, layers: layers.uniforms(FINISHES[finishFor(def.id)], frame),
+      wear: null, last: null, roll: 0, turn: 0, pace: null, span: 0, slowing: 0, replaying: false, layers: layers.uniforms(FINISHES[finishFor(def.id)], frame),
       index, view, style, ghost, root, sets: [], materials, extra: [shadow.material as THREE.Material], shadow, glow: null, base,
       basePaint: new THREE.Color(def.paint).getHSL({ h: 0, s: 0, l: 0 }), colour, interior: false, distance: 0, braking: false, glowing: false, headLevel: -1, tailLevel: -1,
     };
@@ -435,14 +440,18 @@ export function createModule(ctx: FxContext): CarsModule {
   function layer(mesh: THREE.Mesh, name: MeshName, entry: Entry): void {
     const part = LAYERED[name];
     if (!part || entry.ghost) return;
-    layers.apply(mesh.material as THREE.MeshStandardMaterial, part, name === "paint" ? entry.layers : entries[0]!.layers);
+    layers.apply(mesh.material as THREE.MeshStandardMaterial, part, name === "paint" ? entry.layers : layers.share(entries[0]!.layers));
   }
 
   function syncWear(entry: Entry, dt: number, state: FxState): void {
     const { position, quaternion } = entry.view.group;
     heading.set(0, 0, 1).applyQuaternion(quaternion);
     const now = { x: position.x, z: position.z, yaw: Math.atan2(heading.x, heading.z) };
-    const before = entry.last ?? now;
+    if (!Number.isFinite(now.x + now.z + now.yaw)) return;
+    // Going in and out of a replay moves the car without driving it.
+    const before = entry.replaying === state.inReplay ? (entry.last ?? now) : now;
+    if (entry.replaying !== state.inReplay) entry.pace = null;
+    entry.replaying = state.inReplay;
     entry.last = now;
     const dx = now.x - before.x;
     const dz = now.z - before.z;
@@ -456,19 +465,30 @@ export function createModule(ctx: FxContext): CarsModule {
         const swing = Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw));
         const wanted = Math.abs(ahead) > 0.02 ? THREE.MathUtils.clamp(Math.atan((swing / ahead) * entry.view.rig.def.wheelbase), -0.5, 0.5) : entry.turn;
         entry.turn += (wanted - entry.turn) * Math.min(1, dt * 9);
-        if (dt > 0) {
-          const pace = entry.pace + (ahead / dt - entry.pace) * Math.min(1, dt * 6);
-          entry.slowing += ((entry.pace - pace) / dt - entry.slowing) * Math.min(1, dt * 6);
-          entry.pace = pace;
-        }
-      }
+        measureBraking(entry, dt);
+      } else entry.pace = null;
     } else {
       entry.wear ??= startWear(state.weather);
       if (!state.inMenu) stepWear(entry.wear, leg, dt, state.speedKmh, state.weather);
     }
+    if (dt > 0) entry.layers.uCarFlow.value = (entry.layers.uCarFlow.value + Math.min(1, state.speedKmh / 200) * dt * 0.8) % 1;
     const { dirt, rain, snow } = (entry.wear ??= startWear(state.weather));
     entry.layers.uCarWear.value.set(dirt, rain, snow, Math.min(1, state.speedKmh / 200));
     entry.layers.uCarFinish.value.w = surfacesDrawScratches() ? SCRATCH.shared : SCRATCH.full;
+  }
+
+  /**
+   * Replay poses arrive on their own timer, so the distance between two frames jumps about even at a steady speed.
+   * The recorded speed does not. It is compared over fifth of a second samples to ride out the same jitter.
+   */
+  function measureBraking(entry: Entry, dt: number): void {
+    const speed = Math.abs(entry.view.rig.replaySpeed);
+    entry.pace ??= ((entry.span = 0), (entry.slowing = 0), speed);
+    entry.span += Math.max(0, dt);
+    if (entry.span < 0.2) return;
+    entry.slowing = (entry.pace - speed) / entry.span;
+    entry.pace = speed;
+    entry.span = 0;
   }
 
   function layered(): number {
@@ -681,7 +701,20 @@ export function createModule(ctx: FxContext): CarsModule {
     resize() {},
     toggles: () => ({ ...toggles }),
     setWear(wear, index) {
-      for (const entry of entries) if (index === undefined || entry.index === index) entry.wear = { ...(entry.wear ?? startWear("dry")), ...wear };
+      for (const entry of entries) {
+        if (index !== undefined && entry.index !== index) continue;
+        const next = (entry.wear = { ...(entry.wear ?? startWear("dry")) });
+        for (const key of ["dirt", "rain", "snow"] as const) {
+          const value = wear[key];
+          if (typeof value === "number" && Number.isFinite(value)) next[key] = THREE.MathUtils.clamp(value, 0, 1);
+        }
+      }
+    },
+    restart() {
+      for (const entry of entries) {
+        entry.wear = null;
+        entry.last = null;
+      }
     },
     stats() {
       const cars = entries.map((entry): CarStats => {

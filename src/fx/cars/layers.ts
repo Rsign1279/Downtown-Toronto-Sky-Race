@@ -47,6 +47,8 @@ export function startWear(weather: FxState["weather"]): Wear {
  * Rain makes spray and snow makes slush, and both are worse than dust. Water and snow build and clear over time.
  */
 export function stepWear(wear: Wear, metres: number, dt: number, speedKmh: number, weather: FxState["weather"]): Wear {
+  // One bad frame must not stick, because every later value builds on this one.
+  if (![metres, dt, speedKmh].every(Number.isFinite)) return wear;
   const rate = weather === "rain" ? 1 / 3200 : weather === "snow" ? 1 / 3800 : 1 / 5200;
   const travelled = Math.max(0, metres);
   wear.dirt = Math.max(wear.dirt, MAX_DIRT - (MAX_DIRT - wear.dirt) * Math.exp(-travelled * rate));
@@ -68,6 +70,8 @@ export interface LayerUniforms {
   uCarFinish: { value: THREE.Vector4 };
   /** Height of the body origin over the road, front axle, rear axle. */
   uCarFrame: { value: THREE.Vector3 };
+  /** How far the wind has pushed the rain streaks, in repeats of the pattern. */
+  uCarFlow: { value: number };
 }
 
 /** Scratches are ours to draw only while the surfaces stream does not draw its own. */
@@ -77,6 +81,7 @@ export class PaintLayers {
   private texture: THREE.DataArrayTexture | null = null;
   private readonly on = { value: 1 };
   private readonly time = { value: 0 };
+  private common: LayerUniforms | null = null;
   private readonly maps: { value: THREE.Texture | null } = { value: null };
 
   constructor(private readonly quality: Quality) {}
@@ -91,7 +96,18 @@ export class PaintLayers {
       uCarWear: { value: new THREE.Vector4(CLEAN, 0, 0, 0) },
       uCarFinish: { value: new THREE.Vector4(finish.flake, finish.pearl, finish.flop, SCRATCH.full) },
       uCarFrame: { value: new THREE.Vector3(frame.ground, frame.front, frame.rear) },
+      uCarFlow: { value: 0 },
     };
+  }
+
+  /** Uniforms for the parts all cars share. They outlive any one car, so each frame copies in the player's values. */
+  share(from: LayerUniforms): LayerUniforms {
+    const to = (this.common ??= this.uniforms(FINISHES.solid, { ground: 0, front: 0, rear: 0 }));
+    to.uCarWear.value.copy(from.uCarWear.value);
+    to.uCarFinish.value.copy(from.uCarFinish.value);
+    to.uCarFrame.value.copy(from.uCarFrame.value);
+    to.uCarFlow.value = from.uCarFlow.value;
+    return to;
   }
 
   enable(on: boolean): void {
@@ -128,6 +144,22 @@ export class PaintLayers {
   }
 }
 
+/**
+ * Tires and trim carry marks in vertex alpha, which three.js also multiplies into the opacity of a see-through
+ * material. The ghost car is one, so its copies go back to one even opacity.
+ */
+export function evenOpacity(material: THREE.Material): void {
+  const before = material.onBeforeCompile;
+  const key = material.customProgramCacheKey;
+  material.onBeforeCompile = function (shader, renderer) {
+    before.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\n  diffuseColor.a = opacity;");
+  };
+  material.customProgramCacheKey = function () {
+    return `${key.call(this)}|even-opacity`;
+  };
+}
+
 export function weaveVertex(source: string): string {
   return source
     .replace("#include <common>", `#include <common>
@@ -155,6 +187,7 @@ uniform float uCarTime;
 uniform vec4 uCarWear;
 uniform vec4 uCarFinish;
 uniform vec3 uCarFrame;
+uniform float uCarFlow;
 varying vec3 vCarPos;
 varying vec3 vCarNor;
 varying vec3 vCarX;
@@ -208,7 +241,7 @@ const WATER = /* glsl */ `
     float big = 1.0 - smoothstep(0.003, 0.009, texel), little = 1.0 - smoothstep(0.0012, 0.0035, texel);
     float beads = big * bead.b * step(bead.a, keep * (0.12 + 0.2 * carUp)), small = little * fine.b * step(fine.a, keep * 0.2);
     float slide = uCarTime * 0.05;
-    vec4 run = carMap(${at(LAYER.runs)}, 0.62, vec2(uCarWear.w * uCarTime * 0.09, slide));
+    vec4 run = carMap(${at(LAYER.runs)}, 0.62, vec2(abs(vCarNor.x) > abs(vCarNor.z) ? uCarFlow : 0.0, slide));
     float runs = run.b * uCarWear.y * (1.0 - carUp);
     carCoat += (bead.rg - 0.5) * step(0.001, beads) * big * 1.3 + (fine.rg - 0.5) * step(0.001, small) * little * 0.9 + (run.rg - 0.5) * step(0.02, runs) * big * 1.1;
     carWater = clamp(max(beads, max(small * 0.8, runs)), 0.0, 1.0);
@@ -230,9 +263,15 @@ const SNOW = /* glsl */ `
   }
 `;
 
-const PAINT = /* glsl */ `
-  // The library tints its own dirt, wetness and snow into the base colour. This stack draws all three itself.
+/** The library tints its own dirt, wetness and snow into the base colour. These layers draw all three themselves. */
+const PLAIN = /* glsl */ `
   diffuseColor.rgb = carPlain;
+  #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+    diffuseColor.rgb *= vColor.rgb;
+  #endif
+`;
+
+const PAINT = /* glsl */ `
   carProject();
   float carFar = length(vViewPosition);
   float carFace = clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);
@@ -365,7 +404,16 @@ const GLINT = /* glsl */ `
   if (uCarOn > 0.5 && carHair > 0.01) {
     vec3 bounce = reflect(-geometryViewDir, normal);
     float close = pow(max(dot(bounce, directionalLights[0].direction), 0.0), 10.0);
-    reflectedLight.directSpecular += directionalLights[0].color * carHair * close * 0.07 * (1.0 - carDirt) * (1.0 - carSnow);
+    float lit = 1.0;
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    if (receiveShadow && close > 0.002) {
+      lit = getShadow(
+        directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowIntensity,
+        directionalLightShadows[0].shadowBias, directionalLightShadows[0].shadowRadius, vDirectionalShadowCoord[0]
+      );
+    }
+    #endif
+    reflectedLight.directSpecular += directionalLights[0].color * lit * carHair * close * 0.07 * (1.0 - carDirt) * (1.0 - carSnow);
   }
 #endif
 `;
@@ -376,7 +424,7 @@ export function weaveFragment(source: string, part: LayerPart, fine: boolean): s
   let out = source
     .replace("#include <common>", `#include <common>\n${fine ? "#define CAR_FINE" : ""}\n${PARS}`)
     .replace("#include <map_fragment>", `vec3 carPlain = diffuseColor.rgb;\n#include <map_fragment>`)
-    .replace("#include <color_fragment>", `#include <color_fragment>\n  if (uCarOn > 0.5) {\n${COLOUR[part]}\n  }`)
+    .replace("#include <color_fragment>", `#include <color_fragment>\n  if (uCarOn > 0.5) {\n${PLAIN}${COLOUR[part]}\n  }`)
     .replace("#include <normal_fragment_begin>", `${FINISH_SURFACE.replace("CAR_ROUGH", rough)}\n#include <normal_fragment_begin>`);
   if (bends) {
     // Flake and weave bend the base coat only. Peel and water sit on the lacquer, or on the surface itself where there is none.
