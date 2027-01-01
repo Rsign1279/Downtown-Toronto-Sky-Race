@@ -6,16 +6,10 @@
 import {
   clamp01,
   fbm,
-  hash2,
   puddleShape,
   ridgedNoise,
   smoothstep,
   snowBreakup,
-  valueNoise,
-  worley,
-  worleyPuddle,
-  worleySnow,
-  type FbmOptions,
   type NoiseQuality,
   NOISE_BUDGETS,
 } from "./noise";

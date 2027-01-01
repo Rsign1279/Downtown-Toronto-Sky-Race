@@ -24,7 +24,6 @@ import {
   seedFromInstanceMatrix,
 } from "../../../src/fx/surfaces/noise";
 import {
-  dirtMask,
   icePatchMask,
   puddleMask,
   snowMask,

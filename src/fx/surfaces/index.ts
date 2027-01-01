@@ -14,7 +14,7 @@ import type {
 } from "./types";
 import { SURFACES_FEATURES } from "./types";
 import { createSurfaceOverlays, type SurfaceOverlays } from "./overlays";
-import { NOISE_BUDGETS, type NoiseQuality } from "./noise";
+import { NOISE_BUDGETS } from "./noise";
 
 export type { FxModule, SurfacesContext, SurfacesFrameState, SurfacesQuality };
 

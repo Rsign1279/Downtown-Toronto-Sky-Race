@@ -371,7 +371,7 @@ export function puddleShape(
   wetness: number,
   options: { seed?: number; octaves?: number } = {}
 ): number {
-  const { seed = 0, octaves = 3 } = options;
+  const { seed = 0 } = options;
 
   // Worley cells as base
   const cells = worleyPuddle(x, y, { scale: 0.12, seed });

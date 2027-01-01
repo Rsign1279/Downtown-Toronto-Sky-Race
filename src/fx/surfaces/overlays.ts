@@ -9,9 +9,7 @@ import { MASK_GLSL_ALL } from "./masks";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS } from "./noise";
 
-const STORAGE_KEY = "toronto-fx-surfaces";
-
-interface OverlayUniforms {
+interface OverlayUniforms extends Record<string, THREE.IUniform> {
   uWetness: { value: number };
   uSnowCover: { value: number };
   uOctaves: { value: number };
@@ -45,7 +43,6 @@ void main() {
 
 function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
   const noiseGlsl = getNoiseGlsl(quality);
-  const octaves = NOISE_BUDGETS[quality].octaves;
 
   return new THREE.ShaderMaterial({
     transparent: true,
