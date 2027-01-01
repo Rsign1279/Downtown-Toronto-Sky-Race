@@ -503,7 +503,7 @@ function createNormalDetailUniforms(): NormalDetailUniforms {
     uTrackCenter: { value: new THREE.Vector2(0, 0) },
     uTrackCoverage: { value: TRACK_BUFFER_COVERAGE },
     uTrackHeightScale: { value: 0.05 },
-    uAsphaltDetailStrength: { value: 0.28 },
+    uAsphaltDetailStrength: { value: 0.52 },
     uMudDetailStrength: { value: 0.22 },
     uDetailFadeNear: { value: DETAIL_FADE_NEAR },
     uDetailFadeFar: { value: DETAIL_FADE_FAR },
@@ -592,10 +592,12 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
         // Snow is bright, so asphalt grain is faded there and tire tracks stay readable.
         float snowFade = 1.0 - smoothstep(0.12, 0.55, uSnowCover) * 0.82;
-        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.72 * snowFade
+        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.92 * snowFade
           + (mudNormal.x + mudNormal.z) * 0.18 * snowFade
-          + (trackNormal.x + trackNormal.z) * 0.85;
-        float modulate = 0.5 + clamp(slope, -0.078, 0.078) * upFacing;
+          + (trackNormal.x + trackNormal.z) * 0.78;
+        // Keep snow tracks readable, but stop the overlay from driving a huge luma swing.
+        float slopeCap = uSnowCover > 0.05 ? 0.068 : 0.118;
+        float modulate = 0.5 + clamp(slope, -slopeCap, slopeCap) * upFacing;
         if (abs(modulate - 0.5) < 0.004) discard;
         gl_FragColor = vec4(vec3(modulate), 1.0);
       }
@@ -674,7 +676,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
       // Update detail strengths
       const strength = DETAIL_STRENGTHS[q];
-      uniforms.uAsphaltDetailStrength.value = 0.28 * strength;
+      uniforms.uAsphaltDetailStrength.value = 0.52 * strength;
       uniforms.uMudDetailStrength.value = 0.22 * strength;
 
       // Rebuild material
