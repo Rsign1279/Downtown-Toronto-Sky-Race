@@ -38,6 +38,7 @@ const DETAIL_FADE_FAR = 90;
 
 /**
  * Wheel contact data for tire track stamping
+ * Compatible with WheelTelemetry from sim/types.ts
  */
 export interface WheelContact {
   worldPos: { x: number; y: number; z: number };
@@ -52,6 +53,17 @@ export interface WheelContact {
 export interface VehicleTrackData {
   wheels: WheelContact[];
   yaw: number; // Vehicle heading in radians
+}
+
+/**
+ * Convert VehicleTelemetry to VehicleTrackData
+ * Use yawFromQuat from sim/math to get yaw from orientation
+ */
+export function vehicleToTrackData(
+  wheels: WheelContact[],
+  yaw: number
+): VehicleTrackData {
+  return { wheels, yaw };
 }
 
 /**

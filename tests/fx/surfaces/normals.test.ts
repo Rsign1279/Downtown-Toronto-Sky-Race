@@ -8,6 +8,7 @@ import {
   manholeRim,
   aggregateDetail,
   mudRutDepth,
+  vehicleToTrackData,
 } from "../../../src/fx/surfaces/normals";
 
 describe("TrackRingBuffer", () => {
@@ -457,5 +458,25 @@ describe("module exports", () => {
   it("exports mudRutDepth", async () => {
     const surfaces = await import("../../../src/fx/surfaces");
     expect(typeof surfaces.mudRutDepth).toBe("function");
+  });
+
+  it("exports vehicleToTrackData helper", async () => {
+    const surfaces = await import("../../../src/fx/surfaces");
+    expect(typeof surfaces.vehicleToTrackData).toBe("function");
+  });
+});
+
+describe("vehicleToTrackData", () => {
+  it("converts wheel data and yaw to VehicleTrackData", () => {
+    const wheels = [
+      { worldPos: { x: 1, y: 0, z: 2 }, slipRatio: 0.1, slipAngle: 0.05, contact: true },
+      { worldPos: { x: 1.5, y: 0, z: 2 }, slipRatio: 0.12, slipAngle: 0.06, contact: true },
+    ];
+    const yaw = Math.PI / 4;
+    
+    const trackData = vehicleToTrackData(wheels, yaw);
+    
+    expect(trackData.wheels).toBe(wheels);
+    expect(trackData.yaw).toBe(yaw);
   });
 });

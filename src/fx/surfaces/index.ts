@@ -217,4 +217,6 @@ export {
   manholeRim,
   aggregateDetail,
   mudRutDepth,
+  vehicleToTrackData,
+  type WheelContact,
 } from "./normals";
