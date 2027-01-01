@@ -1,7 +1,7 @@
 // Layered car paint: metallic or pearl base, flake, clear coat with orange peel, scratches, dust, rain and snow.
 // Also carbon weave, glass weather and tire sidewalls. Chained onto whatever material a mesh carries.
 import * as THREE from "three";
-import { LAYER, layerTexture } from "./layerMaps";
+import { LAYER, releaseLayerTexture, takeLayerTexture } from "./layerMaps";
 import type { FxState, Quality } from "./types";
 
 export type LayerPart = "paint" | "glass" | "trim" | "tire" | "rim" | "decal";
@@ -72,6 +72,8 @@ export interface LayerUniforms {
   uCarFrame: { value: THREE.Vector3 };
   /** How far the wind has pushed the rain streaks, in repeats of the pattern. */
   uCarFlow: { value: number };
+  /** From the mesh to the car, only for models whose meshes are not in car space already. */
+  uCarSpace?: { value: THREE.Matrix4 };
 }
 
 /** Scratches are ours to draw only while the surfaces stream does not draw its own. */
@@ -88,7 +90,7 @@ export class PaintLayers {
 
   /** Uniforms for one car. The on switch, clock and texture are common to all of them. */
   uniforms(finish: FinishSpec, frame: { ground: number; front: number; rear: number }): LayerUniforms {
-    this.maps.value = this.texture ??= layerTexture();
+    this.maps.value = this.texture ??= takeLayerTexture();
     return {
       uCarMaps: this.maps,
       uCarOn: this.on,
@@ -125,20 +127,21 @@ export class PaintLayers {
     const before = material.onBeforeCompile;
     const key = material.customProgramCacheKey;
     const fine = this.quality !== "low";
+    const spaced = Boolean(uniforms.uCarSpace);
     material.onBeforeCompile = function (shader, renderer) {
       before.call(this, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = weaveVertex(shader.vertexShader);
+      shader.vertexShader = weaveVertex(shader.vertexShader, spaced);
       shader.fragmentShader = weaveFragment(shader.fragmentShader, part, fine);
     };
     material.customProgramCacheKey = function () {
-      return `${key.call(this)}|car-layers:${part}:${fine ? 1 : 0}`;
+      return `${key.call(this)}|car-layers:${part}:${fine ? 1 : 0}${spaced ? ":spaced" : ""}`;
     };
     material.needsUpdate = true;
   }
 
   dispose(): void {
-    this.texture?.dispose();
+    if (this.texture) releaseLayerTexture();
     this.texture = null;
     this.maps.value = null;
   }
@@ -160,21 +163,31 @@ export function evenOpacity(material: THREE.Material): void {
   };
 }
 
-export function weaveVertex(source: string): string {
+/** Most cars are modelled straight in car space. */
+const OWN = /* glsl */ `  vCarPos = position;
+  vCarNor = normal;
+  mat3 carTurn = normalMatrix;
+  #ifdef USE_INSTANCING
+    carTurn = normalMatrix * mat3(instanceMatrix);
+  #endif`;
+
+/** Others bring a transform per mesh. Undoing it leaves the axes of the car as the camera sees them. */
+const SPACED = /* glsl */ `  mat3 carBack = inverse(mat3(uCarSpace));
+  vCarPos = (uCarSpace * vec4(position, 1.0)).xyz;
+  vCarNor = normalize(normal * carBack);
+  mat3 carTurn = mat3(modelViewMatrix) * carBack;
+  carTurn = mat3(normalize(carTurn[0]), normalize(carTurn[1]), normalize(carTurn[2]));`;
+
+export function weaveVertex(source: string, spaced = false): string {
   return source
     .replace("#include <common>", `#include <common>
-varying vec3 vCarPos;
+${spaced ? "uniform mat4 uCarSpace;\n" : ""}varying vec3 vCarPos;
 varying vec3 vCarNor;
 varying vec3 vCarX;
 varying vec3 vCarY;
 varying vec3 vCarZ;`)
     .replace("#include <begin_vertex>", `#include <begin_vertex>
-  vCarPos = position;
-  vCarNor = normal;
-  mat3 carTurn = normalMatrix;
-  #ifdef USE_INSTANCING
-    carTurn = normalMatrix * mat3(instanceMatrix);
-  #endif
+${spaced ? SPACED : OWN}
   vCarX = carTurn[0];
   vCarY = carTurn[1];
   vCarZ = carTurn[2];`);

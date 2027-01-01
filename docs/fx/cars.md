@@ -49,6 +49,61 @@ All patterns live in one 512 px array texture with five layers (`layerMaps.ts`),
 
 Glass, trim, tires and rims are shared by all cars, so they wear what the player's car wears. Only paint differs per car. If the surfaces stream reports paint scratches of its own at `window.__fx.surfaces.toggles()`, ours drop to 30%.
 
+## Swapping the player's car
+
+Every car comes from one of two functions in `carFactory.ts`: `createPlayerCar(ctx, opts)` for grid slot 0, `createTrafficCar(ctx, opts)` for opponents and the ghost. Both return the procedural car. Another module can replace the first one, and only that one, without editing this folder:
+
+```ts
+import { createLayeredPaint, setPlayerCarFactory } from "../cars";
+
+const undo = setPlayerCarFactory((ctx, opts) => {
+  if (!model) return null; // still loading: the procedural car stands in
+  const root = model.scene.clone();
+  const paint = createLayeredPaint(opts.view.rig.def.paint, { quality: opts.quality, frame: opts.frame });
+  root.traverse((node) => { if (isBodyPanel(node)) node.material = paint; });
+  return {
+    root,
+    update(dt, frame) {
+      paint.coat.follow(dt, frame);
+      // place wheels from frame.wheels, lamps from frame.headlights and frame.braking, hide glass on frame.interior
+    },
+    dispose() { paint.dispose(); },
+  };
+});
+```
+
+- Registering swaps a car that is already on the road and keeps its dirt. A model that loads late returns null first and registers again when it is ready. `setPlayerCarFactory(null)` or the returned `undo` brings the procedural car back. `undo` leaves a later registration alone.
+- The factory runs again for every race, car change and preset change, so share loaded geometry between calls and free only what each call made.
+- `opts`: `view` (base car, sizes in `view.rig.def`), `index`, `quality`, `ghost`, `frame` (road height and axles) and `standard()`, which builds the procedural car for wrapping.
+- The model returns `root`, `update(dt, frame)` and `dispose()`. This module adds and removes `root`. Car space is metres, +x left, +y up, +z ahead, origin at the centre of gravity, which sits `opts.frame.ground` above the road.
+- `frame`: game state, body colour with damage, wear, the layered paint switch, scratch strength, four wheel poses (front right, front left, rear right, rear left; also right in replays), headlights, braking, damage, interior, camera distance and the street reflection. The types in `carFactory.ts` document each field.
+- This module still does the contact shadow, wear, hiding the box car, and the `bodies` switch for an override. Levels of detail, lamp halos, the inside view and the hood camera's sinking shell are up to the model.
+- Tag meshes `userData.kind = "car"` and `userData.surface`, and set `userData.distant = true` on glass and other parts that should cast no shadow.
+- If the factory throws, a warning is logged and the procedural car is used.
+- The ghost is always procedural, even when it follows an overridden player.
+- `stats().cars[i].procedural` tells who drew a car. Both functions are also on `window.__fx.cars` for the console.
+
+## Layered paint on other models
+
+`createLayeredPaint(color, options)` in `paint.ts` returns a three.js material with every layer listed under Layered paint, plus `coat` to drive it.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `quality` | `"high"` | `"low"` drops flake, scratches, peel and rain |
+| `finish` | `"metallic"` | `"metallic"`, `"pearl"`, `"solid"`, or `{ flake, pearl, flop }` from 0 to 1 |
+| `frame` | average car | Road height under the origin and axle positions, for dirt and spray. Pass `opts.frame` |
+| `wear` | clean and dry | `{ dirt, rain, snow }`, 0 to 1 each |
+| `scratches` | 1 | 0 to 1 |
+| `space` | none | Matrix from the mesh to car space |
+| `reflection` | none | Map to mirror. Without one the paint uses `scene.environment` |
+
+- Inside an override, `paint.coat.follow(dt, frame)` once per frame is enough. Elsewhere use `setWear`, `setScratches`, `setReflection`, `setEnabled` and `update(dt, speedKmh)`.
+- `paint.coat.extend(material, "glass")` puts the same dirt, rain and snow on glass, and `"trim"` or `"decal"` on plastic and plates. `"tire"`, `"rim"` and the carbon in `"trim"` rely on marks in our own vertex colours.
+- **Patterns are placed by position in metres, not by UV.** Meshes need normals and have to be in car space. If the glb keeps a transform on the node, or quantized positions, pass it as `space`: the matrix from the mesh up to the model's `root`. Meshes with different transforms need a paint each. Baking the transforms is simpler.
+- All paints share one pattern texture, freed with the last `dispose()`.
+- Do not clone the material, the copy would have no `coat`. Call the function again.
+- The materials stream replaces car paint with its own copy. For an override this module puts the layered paint back each frame.
+
 ## Driver's view
 
 - The `cockpit` mesh is drawn only for the player's inside camera, in place of roof, cabin and glass. It holds dash, instruments, steering wheel, and a cabin frame: pillars, windshield header and mirror, or cage tubes and a switch panel in `lakeshore-rs`.
@@ -104,11 +159,11 @@ The race moves a little between the two captures, so treat these as single sampl
 
 ## Tests
 
-`tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. It also runs the module next to the real contact shadows, shadow scan, emitter boost and materials pass from the other streams. `tests/fx/cars/layers.test.ts` covers the paint layers, dirt growth, weather, the toggle, restarts, replay wheels and brake lights, and the opacity of the ghost. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths.
+`tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. It also runs the module next to the real contact shadows, shadow scan, emitter boost and materials pass from the other streams. `tests/fx/cars/layers.test.ts` covers the paint layers, dirt growth, weather, the toggle, restarts, replay wheels and brake lights, and the opacity of the ghost. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths. `tests/fx/cars/carFactory.test.ts` covers the override, that it reaches only the player's car, late registration, failures and what a model is told. `tests/fx/cars/paint.test.ts` covers the standalone paint.
 
 `tests/fx/cars/cockpit.test.ts` draws the driver's view of every car with a small rasterizer (`driverView.ts`) and checks that no road shows between hood and dash, that pillars, header and mirror are in the 16:9 frame, and that the road ahead is clear. It also checks that the shell follows the trailing camera, and that the dusk and night reflection settings stay soft.
 
-Browser tests: `tests/e2e/fx-cars.spec.ts` covers toggles, brake lights, budgets per car and preset, a six car grid, frame health in every hour, weather and seat, GPU memory, storage and unchanged physics. `tests/e2e/fx-cars-layers.spec.ts` covers highlights, flake, dirt, rain, snow, the toggle, memory and the panel. Both use `tests/e2e/fx-probe.ts`.
+Browser tests: `tests/e2e/fx-cars.spec.ts` covers toggles, brake lights, budgets per car and preset, a six car grid, frame health in every hour, weather and seat, GPU memory, storage and unchanged physics. `tests/e2e/fx-cars-layers.spec.ts` covers highlights, flake, dirt, rain, snow, the toggle, memory and the panel. `tests/e2e/fx-cars-swap.spec.ts` puts a stand-in model in layered paint on the road, with and without a node transform, and takes it off again. All use `tests/e2e/fx-probe.ts`.
 
 ## Known gaps
 

@@ -226,3 +226,20 @@ export function layerTexture(): THREE.DataArrayTexture {
   texture.needsUpdate = true;
   return texture;
 }
+
+let common: THREE.DataArrayTexture | null = null;
+let users = 0;
+
+/** The one pattern texture all layered paint shares. Every take needs one release, and the last one frees it. */
+export function takeLayerTexture(): THREE.DataArrayTexture {
+  users += 1;
+  return (common ??= layerTexture());
+}
+
+export function releaseLayerTexture(): void {
+  if (users === 0) return;
+  users -= 1;
+  if (users > 0) return;
+  common?.dispose();
+  common = null;
+}
