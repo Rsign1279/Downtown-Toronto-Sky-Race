@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { FullscreenPass, makeColorTarget, makeShader, resizeTarget } from "./gpu";
-import { buildLut, exposureTune, gradeFor } from "./math";
+import { buildLut, exposureTune, gradeFor, LUT_SIZE } from "./math";
 import { qualityBudget, type GradeLook, type Quality, type TimeOfDay, type Weather } from "./types";
 
 const LUMA_FRAG = /* glsl */ `
@@ -31,10 +31,12 @@ void main() {
 
 const GRADE_FRAG = /* glsl */ `
 uniform sampler2D tColor;
-uniform sampler2D tLut;
+uniform highp sampler3D tLut;
 uniform sampler2D tExposure;
 uniform float uExposure;
-uniform float uLutSize;
+uniform float uGrain;
+uniform float uVignette;
+uniform float uFrame;
 uniform float uDither;
 uniform vec2 uResolution;
 uniform float uApplyLut;
@@ -66,18 +68,25 @@ vec3 acesFilmic(vec3 color, float exposure) {
 }
 
 vec3 sampleLut(vec3 color) {
-  float size = uLutSize;
-  float slice = size * size;
-  vec3 scaled = clamp(color, 0.0, 1.0) * (size - 1.0);
-  float z = scaled.b;
-  float z0 = floor(z);
-  float z1 = min(z0 + 1.0, size - 1.0);
-  float tz = z - z0;
-  vec2 uv0 = vec2((scaled.r + z0 * size + 0.5) / slice, (scaled.g + 0.5) / size);
-  vec2 uv1 = vec2((scaled.r + z1 * size + 0.5) / slice, (scaled.g + 0.5) / size);
-  vec3 a = texture2D(tLut, uv0).rgb;
-  vec3 b = texture2D(tLut, uv1).rgb;
-  return mix(a, b, tz);
+  ivec3 last = textureSize(tLut, 0) - 1;
+  vec3 scaled = clamp(color, 0.0, 1.0) * vec3(last);
+  ivec3 base = min(ivec3(scaled), last - 1);
+  vec3 f = scaled - vec3(base);
+  // Rank each axis by the number of smaller fractions. Break ties
+  // in RGB order, matching the stable sort in the CPU sampler.
+  float rg = step(f.g, f.r);
+  float rb = step(f.b, f.r);
+  float gb = step(f.b, f.g);
+  vec3 ranks = vec3(rg + rb, 1.0 - rg + gb, 2.0 - rb - gb);
+  vec3 first = step(vec3(2.0), ranks);
+  vec3 second = step(vec3(1.0), ranks);
+  float hi = dot(f, first);
+  float mid = dot(f, second - first);
+  float lo = dot(f, 1.0 - second);
+  return texelFetch(tLut, base, 0).rgb * (1.0 - hi)
+       + texelFetch(tLut, base + ivec3(first), 0).rgb * (hi - mid)
+       + texelFetch(tLut, base + ivec3(second), 0).rgb * (mid - lo)
+       + texelFetch(tLut, base + 1, 0).rgb * lo;
 }
 
 vec3 linearToSrgb(vec3 c) {
@@ -100,7 +109,19 @@ void main() {
   }
   vec3 mapped = acesFilmic(hdr, exposure);
   if (uApplyLut > 0.5) mapped = sampleLut(mapped);
+  if (uVignette > 0.0) {
+    vec2 p = vUv * 2.0 - 1.0;
+    mapped *= 1.0 - uVignette * smoothstep(0.2, 2.0, dot(p, p));
+  }
   mapped = linearToSrgb(mapped);
+  if (uGrain > 0.0) {
+    vec3 seed = fract(vec3(gl_FragCoord.xy, uFrame) * vec3(0.1031, 0.1030, 0.0973));
+    seed += dot(seed, seed.yzx + 33.33);
+    float noise = fract((seed.x + seed.y) * seed.z) - 0.5;
+    float gray = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+    // Keep grain above the film toe even for saturated colors in dark corners.
+    mapped = max(vec3(6.0 / 255.0), mapped + noise * uGrain * (4.0 * gray * (1.0 - gray)));
+  }
   float dither = (ign(vUv * uResolution) - 0.5) * uDither;
   mapped += vec3(dither);
   gl_FragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
@@ -126,15 +147,17 @@ void main() {
 }
 `;
 
-const LUT_SIZE = 16;
-
 export class GradePass {
   enabled = true;
+  grain = false;
+  vignette = false;
+  private frame = 0;
   look: GradeLook = "cinematic";
   exposure = 1;
   lastMs = 0;
   private quality: Quality;
   private time: TimeOfDay = "day";
+  private exposureTime: TimeOfDay = "day";
   private weather: Weather = "dry";
   private readonly blit: FullscreenPass;
   private luma: THREE.WebGLRenderTarget;
@@ -146,8 +169,8 @@ export class GradePass {
   private readonly reduceMat: THREE.ShaderMaterial;
   private readonly adaptMat: THREE.ShaderMaterial;
   private readonly gradeMat: THREE.ShaderMaterial;
-  private lut: THREE.DataTexture;
-  private identityLut: THREE.DataTexture;
+  private lut: THREE.Data3DTexture;
+  private identityLut: THREE.Data3DTexture;
   private width = 1;
   private height = 1;
   private exposeFlip = false;
@@ -180,7 +203,9 @@ export class GradePass {
       tLut: { value: this.lut },
       tExposure: { value: this.exposureA.texture },
       uExposure: { value: 1 },
-      uLutSize: { value: LUT_SIZE },
+      uGrain: { value: 0 },
+      uVignette: { value: 0 },
+      uFrame: { value: 0 },
       uDither: { value: 1.6 / 255 },
       uResolution: { value: new THREE.Vector2(1, 1) },
       uApplyLut: { value: 1 },
@@ -196,11 +221,14 @@ export class GradePass {
   }
 
   setLook(look: GradeLook): void {
+    if (this.look === look) return;
     this.look = look;
     this.refreshLut();
   }
 
-  setConditions(time: TimeOfDay, weather: Weather): void {
+  setConditions(time: TimeOfDay, weather: Weather, exposureTime: TimeOfDay = time): void {
+    // A manual grading preset should not change how the eye adapts to the scene.
+    this.exposureTime = exposureTime;
     if (this.time === time && this.weather === weather) return;
     this.time = time;
     this.weather = weather;
@@ -226,12 +254,15 @@ export class GradePass {
     this.gradeMat.uniforms.tLut!.value = identity ? this.identityLut : this.lut;
     this.gradeMat.uniforms.tExposure!.value = (this.exposeFlip ? this.exposureB : this.exposureA).texture;
     this.gradeMat.uniforms.uExposure!.value = this.enabled ? this.exposure : 1;
-    this.gradeMat.uniforms.uApplyLut!.value = this.enabled && !identity ? 1 : identity ? 1 : 0;
+    this.gradeMat.uniforms.uApplyLut!.value = this.enabled ? 1 : 0;
     this.gradeMat.uniforms.uDither!.value = this.enabled ? 1 / 255 : 0;
     this.gradeMat.uniforms.uAuto!.value = this.enabled ? 1 : 0;
-    if (!this.enabled) {
-      this.gradeMat.uniforms.uApplyLut!.value = 0;
-      this.gradeMat.uniforms.uExposure!.value = 1;
+    const film = this.enabled && !identity && this.look === "film" && this.quality !== "low";
+    this.gradeMat.uniforms.uGrain!.value = film && this.grain ? 4 / 255 : 0;
+    this.gradeMat.uniforms.uVignette!.value = film && this.vignette ? 0.12 : 0;
+    if (film && this.grain) {
+      this.frame = (this.frame + 1) % 1024;
+      this.gradeMat.uniforms.uFrame!.value = this.frame;
     }
     this.blit.draw(renderer, this.gradeMat, output);
     this.lastMs = performance.now() - t0;
@@ -272,7 +303,7 @@ export class GradePass {
     const next = this.exposeFlip ? this.exposureA : this.exposureB;
     this.adaptMat.uniforms.tLuma!.value = this.reduceB.texture;
     this.adaptMat.uniforms.tPrev!.value = prev.texture;
-    const tune = exposureTune(this.time);
+    const tune = exposureTune(this.exposureTime);
     this.adaptMat.uniforms.uKey!.value = tune.key;
     this.adaptMat.uniforms.uRange!.value.set(tune.min, tune.max);
     this.adaptMat.uniforms.uDt!.value = Math.max(dt, 1 / 60);
@@ -281,29 +312,16 @@ export class GradePass {
   }
 }
 
-function makeLutTexture(params: ReturnType<typeof gradeFor> | null): THREE.DataTexture {
+function makeLutTexture(params: ReturnType<typeof gradeFor> | null): THREE.Data3DTexture {
   const data = buildLut(LUT_SIZE, params);
-  const packed = new Uint8Array(LUT_SIZE * LUT_SIZE * LUT_SIZE * 4);
-  const slice = LUT_SIZE * LUT_SIZE;
-  for (let b = 0; b < LUT_SIZE; b++) {
-    for (let g = 0; g < LUT_SIZE; g++) {
-      for (let r = 0; r < LUT_SIZE; r++) {
-        const src = ((b * LUT_SIZE + g) * LUT_SIZE + r) * 4;
-        const dst = (g * slice + b * LUT_SIZE + r) * 4;
-        packed[dst] = Math.round((data[src] ?? 0) * 255);
-        packed[dst + 1] = Math.round((data[src + 1] ?? 0) * 255);
-        packed[dst + 2] = Math.round((data[src + 2] ?? 0) * 255);
-        packed[dst + 3] = 255;
-      }
-    }
-  }
-  const texture = new THREE.DataTexture(packed, LUT_SIZE * LUT_SIZE, LUT_SIZE, THREE.RGBAFormat);
+  // The red-fastest RGBA lattice already matches WebGL's 3D texture layout.
+  const packed = new Uint16Array(data.length);
+  for (let i = 0; i < data.length; i++) packed[i] = THREE.DataUtils.toHalfFloat(data[i]!);
+  const texture = new THREE.Data3DTexture(packed, LUT_SIZE, LUT_SIZE, LUT_SIZE);
+  texture.type = THREE.HalfFloatType;
   texture.colorSpace = THREE.NoColorSpace;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
   texture.needsUpdate = true;
-  texture.flipY = false;
   return texture;
 }
