@@ -105,7 +105,7 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         if (uSnowCover > 0.08) {
           float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, 9.0);
           float wheel = smoothstep(0.20, 0.52, path);
-          float factor = mix(0.26, 0.11, wheel) * mix(1.0, 0.96, uSnowCover);
+          float factor = mix(0.24, 0.07, wheel) * mix(1.0, 0.96, uSnowCover);
           // Ice keeps more of the packed surface so a later gloss can read.
           float ice = surfIcePatchMask(vWorldPos.xz, uSnowCover, uWetness, 3, 0.0);
           factor = mix(factor, max(factor, 0.90), smoothstep(0.34, 0.56, ice));
@@ -130,8 +130,9 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         float rings = sin((vWorldPos.x * 1.7 + vWorldPos.z * 1.1) * 3.4 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
         float edge = smoothstep(0.10, 0.28, puddle) * (1.0 - smoothstep(0.55, 0.86, puddle));
-        // Dark water. The rim stays only a little lighter so the puddle never reads white.
-        float water = mix(0.10, 0.20, edge * 0.40 + ripple * 0.10);
+        // Dark water that still carries reflection contrast. A heavier multiply
+        // hid the wet-road reflection toggle and made the puddles read flat.
+        float water = mix(0.48, 0.62, edge * 0.40 + ripple * 0.10);
         float factor = mix(1.0, water, smoothstep(0.08, 0.34, puddle));
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
