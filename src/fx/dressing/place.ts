@@ -1,7 +1,7 @@
 import { CITY } from "../../world/cityData";
 import { circuitEdges } from "../../world/cityWorld";
 import { DRESSING } from "./data";
-import { inChaseCorridor, insideBuildingFootprint, onCircuitLine, onRacingSurface, sidewalkPoint } from "./exclusion";
+import { inChaseCorridor, insideBuildingFootprint, onCircuitLine, onRacingSurface, overlapsRoad, sidewalkPoint } from "./exclusion";
 import { treeScaleLimits } from "./trees";
 import {
   distToSegment,
@@ -189,7 +189,7 @@ function awayFromLine(line: number[], x: number, z: number, dist: number): { x: 
   return { x: x + nx * dist, z: z + nz * dist };
 }
 
-export function planDressing(quality: Quality, circuitId: string | null, seed = DRESSING_SEED): DressingPlan {
+export function planDressing(quality: Quality, circuitId: string | null, seed = DRESSING_SEED, dense = true): DressingPlan {
   const rng = new DressingRng(seed);
   const budget = density(quality);
   const streetlights: Placement[] = [];
@@ -307,6 +307,17 @@ export function planDressing(quality: Quality, circuitId: string | null, seed = 
 
   plantTrees(trees, quality, new DressingRng(seed ^ 0x51ed7ee5));
 
+  if (dense) {
+    for (const list of [trees, streetlights, signals, benches, shelters, bins, hydrants]) {
+      let count = 0;
+      for (const item of list) {
+        if (!overlapsRoad(item.x, item.z, list === trees ? 0.55 : 0.2)) list[count++] = item;
+      }
+      list.length = count;
+    }
+    fillGaps(trees, quality, new DressingRng(seed ^ 0x28129));
+  }
+
   const all = [
     ...streetlights,
     ...signals,
@@ -395,7 +406,41 @@ function plantTrees(list: Placement[], quality: Quality, rng: DressingRng): void
   }
 }
 
-function plantStreetTrees(list: Placement[], step: number, rng: DressingRng): void {
+// Keep the original trees in place and fill only gaps wider than a crown.
+function fillGaps(trees: Placement[], quality: Quality, rng: DressingRng): void {
+  const candidates: Placement[] = [];
+  plantStreetTrees(candidates, treeSpacing(quality).streetStep * 0.8, rng, 3.35);
+  for (const park of DRESSING.parks) {
+    if (park.kind !== "park") continue;
+    const bounds = ringBounds(park.pts);
+    const span = Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
+    plantParkTrees(candidates, park.pts, park.kind, span, treeSpacing(quality).parkStep, rng);
+  }
+  const gap = quality === "high" ? 6 : quality === "medium" ? 8 : 11;
+  const cells = new Map<number, Placement[]>();
+  function insert(tree: Placement): void {
+    const key = Math.floor(tree.x / gap) * 4096 + Math.floor(tree.z / gap);
+    const bucket = cells.get(key);
+    if (bucket) bucket.push(tree);
+    else cells.set(key, [tree]);
+  }
+  trees.forEach(insert);
+  candidate: for (const tree of candidates) {
+    if (overlapsRoad(tree.x, tree.z, 0.55)) continue;
+    const x = Math.floor(tree.x / gap);
+    const z = Math.floor(tree.z / gap);
+    for (let i = x - 1; i <= x + 1; i++) {
+      for (let j = z - 1; j <= z + 1; j++) {
+        const neighbors = cells.get(i * 4096 + j);
+        if (neighbors?.some(p => (tree.x - p.x) ** 2 + (tree.z - p.z) ** 2 < gap * gap)) continue candidate;
+      }
+    }
+    insert(tree);
+    trees.push(tree);
+  }
+}
+
+function plantStreetTrees(list: Placement[], step: number, rng: DressingRng, setback = 0.85): void {
   for (const road of CITY.roads) {
     if (road.kind === "motorway" || road.kind === "motorway_link") continue;
     const length = polylineLength(road.pts);
@@ -406,7 +451,7 @@ function plantStreetTrees(list: Placement[], step: number, rng: DressingRng): vo
         d += step * rng.range(0.68, 1.38);
         if (!sample) continue;
         if (rng.next() < 0.14) continue;
-        const walk = sidewalkPoint(sample.x, sample.z, sample.yaw, side, road.width * 0.5 + 0.85);
+        const walk = sidewalkPoint(sample.x, sample.z, sample.yaw, side, road.width * 0.5 + setback);
         const x = walk.x + rng.signed() * 0.55;
         const z = walk.z + rng.signed() * 0.55;
         placeTree(list, x, 0, z, rng.range(0, Math.PI * 2), rng, rng.range(0.88, 1.32));

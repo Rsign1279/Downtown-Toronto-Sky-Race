@@ -1,3 +1,4 @@
+import { bakeTrees, span } from "./atlas";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -993,4 +994,36 @@ export function loadGrassTextures(): Promise<{
       return null;
     });
   return grassCache;
+}
+
+let atlas: THREE.DataTexture | undefined;
+export function treeAtlas(): THREE.DataTexture {
+  return atlas ??= bakeTrees(SPECIES.map((_, i) => broadleafTreeGeometry(i, "high")), getLeafTexture());
+}
+
+export function treeCard(species: number): THREE.PlaneGeometry {
+  const card = new THREE.PlaneGeometry(span, span).translate(0, span / 2 - 1, 0);
+  const uv = card.getAttribute("uv");
+  // Use a diffuse crown normal independent of the billboard's azimuth.
+  const normal = card.getAttribute("normal");
+  for (let i = 0; i < uv.count; i++) {
+    uv.setX(i, (uv.getX(i) + species) / SPECIES.length);
+    normal.setXYZ(i, 0, 1, 0);
+  }
+  return card;
+}
+
+export function treeCardMaterial(): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({ map: treeAtlas(), alphaTest: 0.25, roughness: 0.9 });
+  const patch = material.onBeforeCompile.bind(material);
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => key + "-tree-atlas";
+  material.onBeforeCompile = (shader, renderer) => {
+    patch(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
+      #include <map_fragment>
+      diffuseColor.rgb /= max(diffuseColor.a, 0.001);
+    `);
+  };
+  return material;
 }
