@@ -645,8 +645,10 @@ export function createModule(ctx: FxContext): CarsModule {
       layers.enable(toggles.layeredPaint);
       rebuild();
     },
-    update(dt, state) {
+    update(dt, frame) {
       if (disposed) return;
+      // Another stream adds a morning. Hours this module has no look for count as day.
+      const state = frame.timeOfDay in FILL ? frame : { ...frame, timeOfDay: "day" as const };
       layers.tick(dt);
       syncEnv(state);
       syncContact();

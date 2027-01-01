@@ -287,10 +287,10 @@ describe("cars module", () => {
     const { module } = setup();
     module.setEnabled("contactShadow", false);
     module.setEnabled("nonsense", true);
-    expect(JSON.parse(store["toronto-fx-cars"]!)).toEqual({ bodies: true, reflections: true, contactShadow: false });
+    expect(JSON.parse(store["toronto-fx-cars"]!)).toEqual({ bodies: true, reflections: true, contactShadow: false, layeredPaint: true });
     expect(setup().module.toggles().contactShadow).toBe(false);
     store["toronto-fx-cars"] = "{oops";
-    expect(setup().module.toggles()).toEqual({ bodies: true, reflections: true, contactShadow: true });
+    expect(setup().module.toggles()).toEqual({ bodies: true, reflections: true, contactShadow: true, layeredPaint: true });
     vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
     const blocked = setup().module;
     blocked.setEnabled("bodies", false);
