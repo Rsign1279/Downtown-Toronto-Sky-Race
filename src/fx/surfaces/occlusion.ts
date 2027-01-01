@@ -1,0 +1,441 @@
+/**
+ * Ground ambient occlusion for contact shade under trees, props, curbs,
+ * building bases, and cars. Screen space AO is skipped: only postfx owns the
+ * final render, and a depth prepass would add cost without a post slot.
+ */
+
+import * as THREE from "three";
+import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
+import { CITY } from "../../world/cityData";
+
+export const AO_BUDGETS = {
+  low: { instances: 320, distance: 70, chunks: 4 },
+  medium: { instances: 720, distance: 110, chunks: 8 },
+  high: { instances: 1400, distance: 170, chunks: 12 },
+} as const;
+
+export const AO_MAX_DARKENING = 0.35;
+export const AO_CAR_STRENGTH = 0.16;
+export const AO_CAR_CONTACT_SCALE = 0.4;
+
+export type AoKind = "canopy" | "trunk" | "prop" | "curb" | "wall" | "car";
+
+export interface AoPlacement {
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  strength: number;
+  kind: AoKind;
+  yaw?: number;
+  length?: number;
+}
+
+export function aoFalloff(distance: number, radius: number): number {
+  if (radius <= 0) return 0;
+  const t = Math.min(1, Math.max(0, distance / radius));
+  const smooth = t * t * (3 - 2 * t);
+  return (1 - smooth) * (1 - smooth);
+}
+
+export function aoDistanceFade(distance: number, maxDistance: number): number {
+  if (maxDistance <= 0) return 0;
+  const start = maxDistance * 0.72;
+  if (distance <= start) return 1;
+  if (distance >= maxDistance) return 0;
+  const t = (distance - start) / (maxDistance - start);
+  return 1 - t * t * (3 - 2 * t);
+}
+
+export function isWaterObject(object: THREE.Object3D): boolean {
+  const kind = String(object.userData.kind ?? "");
+  const surface = String(object.userData.surface ?? "");
+  return kind === "water" || surface === "water" || object.name === "lake-ontario";
+}
+
+function makeFalloffTexture(): THREE.DataTexture {
+  const size = 64;
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size * 2 - 1;
+      const v = (y + 0.5) / size * 2 - 1;
+      const d = Math.hypot(u, v);
+      const fall = aoFalloff(d, 1);
+      const i = (y * size + x) * 4;
+      const shade = Math.round(fall * 255);
+      data[i] = shade;
+      data[i + 1] = shade;
+      data[i + 2] = shade;
+      data[i + 3] = shade;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.needsUpdate = true;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  return texture;
+}
+
+const AO_VERT = /* glsl */ `
+attribute float aStrength;
+attribute float aFade;
+varying vec2 vUv;
+varying float vStrength;
+void main() {
+  vUv = uv;
+  vStrength = aStrength * aFade;
+  vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+const AO_FRAG = /* glsl */ `
+uniform sampler2D uFalloff;
+uniform vec3 uSkyTint;
+uniform float uMaxDark;
+varying vec2 vUv;
+varying float vStrength;
+void main() {
+  float fall = texture2D(uFalloff, vUv).r;
+  float shade = clamp(fall * vStrength, 0.0, uMaxDark);
+  if (shade < 0.01) discard;
+  vec3 color = mix(vec3(1.0), uSkyTint, shade);
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+function classifyMesh(mesh: THREE.Object3D): AoKind | null {
+  if (isWaterObject(mesh)) return null;
+  const kind = String(mesh.userData.kind ?? "");
+  const name = mesh.name.toLowerCase();
+  if (kind === "vegetation" || name.includes("tree") || name.includes("foliage")) return "canopy";
+  if (kind === "prop" || name.includes("hydrant") || name.includes("bench") || name.includes("barrier")) return "prop";
+  return null;
+}
+
+function instancePosition(mesh: THREE.InstancedMesh, index: number, target: THREE.Vector3, scale: THREE.Vector3): void {
+  const matrix = new THREE.Matrix4();
+  mesh.getMatrixAt(index, matrix);
+  const quat = new THREE.Quaternion();
+  matrix.decompose(target, quat, scale);
+  mesh.localToWorld(target);
+}
+
+export function collectAoPlacements(scene: THREE.Scene, budget: number): AoPlacement[] {
+  const placements: AoPlacement[] = [];
+  const pos = new THREE.Vector3();
+  const scale = new THREE.Vector3();
+
+  const sceneBudget = Math.floor(budget * 0.56);
+  scene.traverse((object) => {
+    if (placements.length >= sceneBudget) return;
+    if (isWaterObject(object)) return;
+    if (!object.visible) return;
+    const name = object.name.toLowerCase();
+    if (name.includes("-lod-") || name.includes("-far-") || name.includes("impostor")) return;
+    const mesh = object as THREE.Mesh;
+    const kind = classifyMesh(object);
+    if (!kind) return;
+
+    if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
+      const instanced = mesh as THREE.InstancedMesh;
+      const count = instanced.count;
+      for (let i = 0; i < count && placements.length < sceneBudget; i++) {
+        instancePosition(instanced, i, pos, scale);
+        if (pos.y < -0.4) continue;
+        const s = Math.min(1.8, Math.max(scale.x, scale.z, 0.6));
+        if (kind === "canopy") {
+          placements.push({
+            x: pos.x,
+            y: 0.018,
+            z: pos.z,
+            radius: 3.4 * s,
+            strength: 0.22,
+            kind: "canopy",
+          });
+          if (placements.length < sceneBudget) {
+            placements.push({
+              x: pos.x,
+              y: 0.02,
+              z: pos.z,
+              radius: 0.85 * s,
+              strength: 0.32,
+              kind: "trunk",
+            });
+          }
+        } else if (kind === "prop") {
+          placements.push({
+            x: pos.x,
+            y: 0.018,
+            z: pos.z,
+            radius: 0.7 * s,
+            strength: 0.26,
+            kind: "prop",
+          });
+        }
+      }
+      return;
+    }
+
+  });
+
+  addCityContactAo(placements, budget);
+  return placements;
+}
+
+function addCityContactAo(placements: AoPlacement[], budget: number): void {
+  const buildingBudget = Math.floor(budget * 0.28);
+  const curbBudget = Math.floor(budget * 0.16);
+  let buildings = 0;
+  let curbs = 0;
+
+  for (const building of CITY.buildings) {
+    if (buildings >= buildingBudget || placements.length >= budget) break;
+    const pts = building.pts;
+    const count = Math.floor(pts.length / 2);
+    if (count < 3 || building.height < 3) continue;
+    for (let i = 0; i < count && buildings < buildingBudget && placements.length < budget; i++) {
+      const j = (i + 1) % count;
+      const x0 = pts[i * 2]!;
+      const z0 = pts[i * 2 + 1]!;
+      const x1 = pts[j * 2]!;
+      const z1 = pts[j * 2 + 1]!;
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const length = Math.hypot(dx, dz);
+      if (length < 2.5) continue;
+      const samples = Math.max(1, Math.min(3, Math.round(length / 8)));
+      for (let s = 0; s < samples && buildings < buildingBudget && placements.length < budget; s++) {
+        const t = (s + 0.5) / samples;
+        placements.push({
+          x: x0 + dx * t,
+          y: 0.016,
+          z: z0 + dz * t,
+          radius: 1.55,
+          strength: 0.18,
+          kind: "wall",
+        });
+        buildings += 1;
+      }
+    }
+  }
+
+  for (const road of CITY.roads) {
+    if (curbs >= curbBudget || placements.length >= budget) break;
+    const pts = road.pts;
+    for (let i = 0; i + 3 < pts.length && curbs < curbBudget && placements.length < budget; i += 2) {
+      const x0 = pts[i]!;
+      const z0 = pts[i + 1]!;
+      const x1 = pts[i + 2]!;
+      const z1 = pts[i + 3]!;
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const length = Math.hypot(dx, dz);
+      if (length < 4) continue;
+      const nx = -dz / length;
+      const nz = dx / length;
+      const half = road.width * 0.5 + 1.1;
+      placements.push({
+        x: (x0 + x1) * 0.5 + nx * half,
+        y: 0.016,
+        z: (z0 + z1) * 0.5 + nz * half,
+        radius: 1.05,
+        strength: 0.15,
+        kind: "curb",
+      });
+      curbs += 1;
+    }
+  }
+}
+
+export interface OcclusionSystem {
+  setEnabled(on: boolean): void;
+  setQuality(q: SurfacesQuality): void;
+  update(dt: number, state: SurfacesFrameState, cameraPos: THREE.Vector3): void;
+  resize(w: number, h: number): void;
+  dispose(): void;
+  stats(): Record<string, number | boolean | string>;
+  placements(): AoPlacement[];
+}
+
+export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
+  let quality = ctx.quality;
+  let enabled = true;
+  let built = false;
+  let lastChildCount = -1;
+  let placements: AoPlacement[] = [];
+  const falloff = makeFalloffTexture();
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      uFalloff: { value: falloff },
+      uSkyTint: { value: new THREE.Color(0.62, 0.7, 0.82) },
+      uMaxDark: { value: AO_MAX_DARKENING },
+    },
+    vertexShader: AO_VERT,
+    fragmentShader: AO_FRAG,
+    transparent: false,
+    depthWrite: false,
+    blending: THREE.MultiplyBlending,
+    premultipliedAlpha: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  geometry.rotateX(-Math.PI / 2);
+
+  const chunks: THREE.InstancedMesh[] = [];
+  const dummy = new THREE.Object3D();
+  const carMesh = new THREE.InstancedMesh(geometry, material, 12);
+  carMesh.name = "surfaces-ao-cars";
+  carMesh.frustumCulled = false;
+  carMesh.renderOrder = 90;
+  carMesh.count = 0;
+  const carStrength = new THREE.InstancedBufferAttribute(new Float32Array(12), 1);
+  const carFade = new THREE.InstancedBufferAttribute(new Float32Array(12).fill(1), 1);
+  carMesh.geometry = geometry.clone();
+  carMesh.geometry.setAttribute("aStrength", carStrength);
+  carMesh.geometry.setAttribute("aFade", carFade);
+  ctx.scene.add(carMesh);
+
+  const rebuild = (): void => {
+    for (const chunk of chunks) {
+      ctx.scene.remove(chunk);
+      chunk.geometry.dispose();
+    }
+    chunks.length = 0;
+    const budget = AO_BUDGETS[quality];
+    placements = collectAoPlacements(ctx.scene, budget.instances);
+    const chunkCount = Math.max(1, budget.chunks);
+    const perChunk = Math.max(1, Math.ceil(placements.length / chunkCount));
+    for (let c = 0; c < chunkCount; c++) {
+      const slice = placements.slice(c * perChunk, (c + 1) * perChunk);
+      if (slice.length === 0) continue;
+      const geom = geometry.clone();
+      const strength = new Float32Array(slice.length);
+      const fade = new Float32Array(slice.length).fill(1);
+      const mesh = new THREE.InstancedMesh(geom, material, slice.length);
+      mesh.name = `surfaces-ao-chunk-${c}`;
+      mesh.frustumCulled = true;
+      mesh.renderOrder = 89;
+      slice.forEach((item, index) => {
+        dummy.position.set(item.x, item.y, item.z);
+        dummy.rotation.set(0, item.yaw ?? 0, 0);
+        const length = item.length ?? item.radius * 2;
+        dummy.scale.set(item.kind === "wall" || item.kind === "curb" ? length : item.radius * 2, 1, item.radius * 2);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(index, dummy.matrix);
+        strength[index] = item.strength;
+      });
+      geom.setAttribute("aStrength", new THREE.InstancedBufferAttribute(strength, 1));
+      geom.setAttribute("aFade", new THREE.InstancedBufferAttribute(fade, 1));
+      mesh.instanceMatrix.needsUpdate = true;
+      ctx.scene.add(mesh);
+      chunks.push(mesh);
+    }
+    built = true;
+  };
+
+  const contactActive = (): boolean => {
+    const contact = ctx.scene.getObjectByName("car-contact-shadows");
+    return Boolean(contact && contact.visible);
+  };
+
+  return {
+    setEnabled(on: boolean) {
+      enabled = on;
+      for (const chunk of chunks) chunk.visible = on;
+      carMesh.visible = on;
+    },
+
+    setQuality(q: SurfacesQuality) {
+      quality = q;
+      built = false;
+    },
+
+    update(_dt: number, state: SurfacesFrameState, cameraPos: THREE.Vector3) {
+      if (!built || ctx.scene.children.length !== lastChildCount) {
+        rebuild();
+        lastChildCount = ctx.scene.children.length;
+      }
+      const budget = AO_BUDGETS[quality];
+      const sky = state.timeOfDay === "night"
+        ? new THREE.Color(0.18, 0.22, 0.32)
+        : state.timeOfDay === "dusk"
+          ? new THREE.Color(0.55, 0.48, 0.52)
+          : new THREE.Color(0.62, 0.7, 0.82);
+      (material.uniforms.uSkyTint!.value as THREE.Color).copy(sky);
+
+      for (const chunk of chunks) {
+        chunk.visible = enabled && !state.inMenu;
+        const fadeAttr = chunk.geometry.getAttribute("aFade") as THREE.InstancedBufferAttribute;
+        for (let i = 0; i < chunk.count; i++) {
+          dummy.matrix.fromArray(chunk.instanceMatrix.array, i * 16);
+          dummy.position.setFromMatrixPosition(dummy.matrix);
+          const dist = dummy.position.distanceTo(cameraPos);
+          fadeAttr.setX(i, aoDistanceFade(dist, budget.distance));
+        }
+        fadeAttr.needsUpdate = true;
+      }
+
+      const lightingContact = contactActive();
+      const carScale = lightingContact ? AO_CAR_CONTACT_SCALE : 1;
+      let carCount = 0;
+      if (enabled && !state.inMenu) {
+        for (const child of ctx.scene.children) {
+          if (child.userData.kind !== "car" || !child.visible || carCount >= 12) continue;
+          dummy.position.set(child.position.x, 0.017, child.position.z);
+          dummy.rotation.set(0, child.rotation.y, 0);
+          dummy.scale.set(4.6, 1, 2.4);
+          dummy.updateMatrix();
+          carMesh.setMatrixAt(carCount, dummy.matrix);
+          carStrength.setX(carCount, AO_CAR_STRENGTH * carScale);
+          carFade.setX(carCount, aoDistanceFade(dummy.position.distanceTo(cameraPos), budget.distance));
+          carCount += 1;
+        }
+      }
+      carMesh.count = carCount;
+      carMesh.visible = enabled && carCount > 0;
+      carMesh.instanceMatrix.needsUpdate = true;
+      carStrength.needsUpdate = true;
+      carFade.needsUpdate = true;
+    },
+
+    resize() {
+      // AO decals live in world space.
+    },
+
+    dispose() {
+      for (const chunk of chunks) {
+        ctx.scene.remove(chunk);
+        chunk.geometry.dispose();
+      }
+      chunks.length = 0;
+      ctx.scene.remove(carMesh);
+      carMesh.geometry.dispose();
+      geometry.dispose();
+      material.dispose();
+      falloff.dispose();
+    },
+
+    stats() {
+      return {
+        enabled,
+        quality,
+        instances: placements.length,
+        chunks: chunks.length,
+        cars: carMesh.count,
+        maxDarkening: AO_MAX_DARKENING,
+        contactAware: true,
+      };
+    },
+
+    placements() {
+      return placements.slice();
+    },
+  };
+}

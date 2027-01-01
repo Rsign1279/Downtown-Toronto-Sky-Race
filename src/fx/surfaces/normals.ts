@@ -9,6 +9,7 @@ import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_DIRT, dirtMask } from "./masks";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS, fbm, ridgedNoise, smoothstep, clamp01 } from "./noise";
+import { createOverlayGeometry } from "./overlayGeom";
 
 // Track buffer resolutions per quality preset
 export const TRACK_BUFFER_SIZES = {
@@ -566,9 +567,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blending: THREE.NormalBlending,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -6,
@@ -631,10 +630,10 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         float baseLit = max(dot(vec3(0.0, 1.0, 0.0), lightDir), 0.0);
         float detailLit = max(dot(combined, lightDir), 0.0);
         
-        float lumaDelta = (detailLit - baseLit) * 0.6;
+        float lumaDelta = clamp((detailLit - baseLit) * 0.55, -0.16, 0.16);
         vec3 color = vec3(0.5 + lumaDelta);
         
-        gl_FragColor = vec4(color, strength * 0.4);
+        gl_FragColor = vec4(color, strength * 0.28);
       }
     `,
   });
@@ -665,24 +664,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
   uniforms.uTrackHeightMap.value = trackBuffer.texture;
   uniforms.uOctaves.value = NOISE_BUDGETS[quality].octaves;
 
-  // Find road geometry
-  let roadGeometry: THREE.BufferGeometry | null = null;
-  if (ctx.city) {
-    ctx.city.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.isMesh && !roadGeometry) {
-        const surface = mesh.userData.surface || mesh.userData.kind;
-        if (surface === "asphalt" || surface === "road" || mesh.name === "roads") {
-          roadGeometry = mesh.geometry;
-        }
-      }
-    });
-  }
-
-  if (!roadGeometry) {
-    roadGeometry = new THREE.PlaneGeometry(2000, 2000);
-    roadGeometry.rotateX(-Math.PI / 2);
-  }
+  const roadGeometry = createOverlayGeometry(ctx, THREE);
 
   const material = createNormalOverlayMaterial(quality);
   Object.assign(material.uniforms, uniforms);
@@ -780,6 +762,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
     dispose() {
       ctx.scene.remove(overlayMesh);
       trackBuffer.dispose();
+      overlayMesh.geometry.dispose();
       (overlayMesh.material as THREE.Material).dispose();
     },
 

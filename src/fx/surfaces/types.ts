@@ -47,12 +47,18 @@ export interface SurfacesToggle {
   noise: boolean;
   normals: boolean;
   roughness: boolean;
+  ao: boolean;
+  layers: boolean;
+  weatherPolish: boolean;
 }
 
 export const SURFACES_FEATURES = [
   { id: "noise", label: "Procedural noise" },
   { id: "normals", label: "Normal map detail" },
   { id: "roughness", label: "Roughness maps" },
+  { id: "ao", label: "Ambient occlusion" },
+  { id: "layers", label: "Layered materials" },
+  { id: "weatherPolish", label: "Rain and snow polish" },
 ] as const;
 
 export type SurfacesFeatureId = (typeof SURFACES_FEATURES)[number]["id"];

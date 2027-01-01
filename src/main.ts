@@ -18,6 +18,7 @@ import { qualityBudget } from "./render/quality";
 import { createModule as createCrowd } from "./fx/crowd";
 import { createModule as createDressing, type DressingModule } from "./fx/dressing";
 import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
+import { createModule as createSurfaces, vehicleToTrackData, type SurfacesModule } from "./fx/surfaces";
 import type { FxState } from "./fx/postfx/types";
 import { RaceAudio } from "./audio/raceAudio";
 import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
@@ -92,6 +93,7 @@ let dressing: DressingModule | null = null;
 let postfx: PostfxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
 let lighting: LightingModule | null = null;
+let surfacesFx: SurfacesModule | null = null;
 let skyline: SkylineModule | null = null;
 let cityQuality: GraphicsQuality | undefined;
 let activeCircuit: string | null = null;
@@ -300,6 +302,8 @@ function replaceView(world: RaceSession["world"]): void {
   dressing?.dispose();
   lighting?.dispose();
   lighting = null;
+  surfacesFx?.dispose();
+  surfacesFx = null;
   skyline?.dispose();
   skyline = null;
   dressing = null;
@@ -307,6 +311,43 @@ function replaceView(world: RaceSession["world"]): void {
   view = createScene(world, settings.graphics, renderer);
   attachDressing(world);
   attachSkyline();
+}
+
+function surfacesState(speedKmh: number, inMenu: boolean) {
+  const weather = session?.weather ?? settings.weather;
+  const track = session?.track ?? defaultTrack(weather);
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather,
+    wetness: track.wetness,
+    snowCover: track.snowCover,
+    cameraMode,
+    speedKmh,
+    inReplay: screen === "replay",
+    inMenu,
+  };
+}
+
+function bindSurfaces(): void {
+  if (surfacesFx || !view) return;
+  surfacesFx = createSurfaces({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
+
+function stampSurfaceWheels(): void {
+  if (!surfacesFx || !session) return;
+  surfacesFx.stampWheels(session.allTelemetry().map((car) => vehicleToTrackData(
+    car.telemetry.wheels,
+    yawFromQuat(car.telemetry.orientation),
+  )));
 }
 
 function bindMaterials(): void {
@@ -365,6 +406,7 @@ function rebuildScene(next: RaceSession): void {
   attachPostfx();
   bindMaterials();
   bindLighting();
+  bindSurfaces();
 }
 
 function showMenuWorld(): void {
@@ -401,6 +443,7 @@ function showMenuWorld(): void {
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
   bindMaterials();
   bindLighting();
+  bindSurfaces();
   menuWorldReady = true;
   attachPostfx();
 }
@@ -686,6 +729,8 @@ function updatePresentation(dt: number, telemetry: VehicleTelemetry): void {
     dt,
   );
   materialsFx?.update(dt, materialsState(telemetry.speedKmh, session.track.wetness, false, screen === "replay"));
+  surfacesFx?.update(dt, surfacesState(telemetry.speedKmh, false));
+  stampSurfaceWheels();
   const slip = telemetry.wheels.reduce((sum, wheel) => sum + Math.hypot(wheel.slipRatio, Math.tan(wheel.slipAngle)), 0) / 4;
   audio.update({
     rpm: telemetry.rpm,
@@ -790,6 +835,7 @@ function drawFrame(now: number): void {
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
+    surfacesFx?.update(dt, surfacesState(0, true));
     updateView(dt, true);
     postfx?.update(dt, currentFxState());
     presentScene();
@@ -1018,6 +1064,7 @@ window.addEventListener("resize", () => {
   dressing?.resize(window.innerWidth, window.innerHeight);
   postfx?.resize(window.innerWidth, window.innerHeight);
   materialsFx?.resize(window.innerWidth, window.innerHeight);
+  surfacesFx?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();

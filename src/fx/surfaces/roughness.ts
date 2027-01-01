@@ -26,6 +26,7 @@ import {
 import { TrackRingBuffer, TRACK_BUFFER_SIZES } from "./normals";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS, fbm, smoothstep, clamp01, type NoiseQuality } from "./noise";
+import { createOverlayGeometry } from "./overlayGeom";
 
 // Roughness constants for different surface types
 export const ROUGHNESS_VALUES = {
@@ -391,9 +392,7 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.CustomBlending,
-    blendSrc: THREE.OneFactor,
-    blendDst: THREE.OneMinusSrcAlphaFactor,
+    blending: THREE.NormalBlending,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -8,
@@ -441,10 +440,10 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         // Encode roughness as luminance variation
         // < 0.5 roughness = brighter (more specular)
         // > 0.5 roughness = darker (more matte)
-        float lumaDelta = (neutralRoughness - roughness) * 0.5;
+        float lumaDelta = clamp((neutralRoughness - roughness) * 0.22, -0.07, 0.09);
         vec3 color = vec3(0.5 + lumaDelta);
         
-        float alpha = deviation * distFade * upFacing * 0.3;
+        float alpha = deviation * distFade * upFacing * 0.14;
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -498,24 +497,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
   );
   uniforms.uTrackHeightMap.value = trackBuffer.texture;
 
-  // Find road geometry for overlay
-  let roadGeometry: THREE.BufferGeometry | null = null;
-  if (ctx.city) {
-    ctx.city.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.isMesh && !roadGeometry) {
-        const surface = mesh.userData.surface || mesh.userData.kind;
-        if (surface === "asphalt" || surface === "road" || mesh.name === "roads") {
-          roadGeometry = mesh.geometry;
-        }
-      }
-    });
-  }
-
-  if (!roadGeometry) {
-    roadGeometry = new THREE.PlaneGeometry(2000, 2000);
-    roadGeometry.rotateX(-Math.PI / 2);
-  }
+  const roadGeometry = createOverlayGeometry(ctx, THREE);
 
   const material = createRoughnessOverlayMaterial(quality);
   Object.assign(material.uniforms, uniforms);
@@ -602,6 +584,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
     dispose() {
       ctx.scene.remove(overlayMesh);
       trackBuffer.dispose();
+      overlayMesh.geometry.dispose();
       (overlayMesh.material as THREE.Material).dispose();
     },
 

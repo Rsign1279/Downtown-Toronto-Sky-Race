@@ -8,6 +8,7 @@ import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_ALL } from "./masks";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS } from "./noise";
+import { createOverlayGeometry } from "./overlayGeom";
 
 interface OverlayUniforms extends Record<string, THREE.IUniform> {
   uWetness: { value: number };
@@ -76,21 +77,21 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         int octaves = int(uOctaves);
         float snow = surfSnowMask(vWorldPos, uSnowCover, octaves, uSeed);
         
-        if (snow < 0.05) discard;
+        snow = smoothstep(0.16, 0.78, snow);
+        if (snow < 0.04) discard;
         
-        // Snow color with slight variation
-        float variation = surfFbmSeeded(vWorldPos.xz * 0.1, 2, uSeed + 200.0);
+        // Snow color with visible breakup so the road does not read as a flat sheet
+        float variation = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
         vec3 snowColor = mix(
+          vec3(0.62, 0.66, 0.72),
           vec3(0.86, 0.89, 0.93),
-          vec3(0.92, 0.94, 0.97),
           variation
         );
         
-        // Slight sparkle effect
         float sparkle = step(0.97, surfHash3(vec3(vWorldPos.xz * 2.0, uTime * 0.5)));
-        snowColor += sparkle * 0.08;
+        snowColor += sparkle * 0.03;
         
-        float alpha = snow * upFacing * 0.85;
+        float alpha = snow * upFacing * 0.28;
         gl_FragColor = vec4(snowColor, alpha);
       }
     `,
@@ -169,25 +170,7 @@ export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
   const uniforms = createOverlayUniforms();
   uniforms.uOctaves.value = NOISE_BUDGETS[quality].octaves;
 
-  // Find road geometry to overlay
-  let roadGeometry: THREE.BufferGeometry | null = null;
-  if (ctx.city) {
-    ctx.city.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.isMesh && !roadGeometry) {
-        const surface = mesh.userData.surface || mesh.userData.kind;
-        if (surface === "asphalt" || surface === "road" || mesh.name === "roads") {
-          roadGeometry = mesh.geometry;
-        }
-      }
-    });
-  }
-
-  // Create a large ground plane if no road geometry found
-  if (!roadGeometry) {
-    roadGeometry = new THREE.PlaneGeometry(2000, 2000);
-    roadGeometry.rotateX(-Math.PI / 2);
-  }
+  const roadGeometry = createOverlayGeometry(ctx, THREE);
 
   const snowMaterial = createSnowOverlayMaterial(quality);
   const dirtMaterial = createDirtOverlayMaterial(quality);
@@ -248,6 +231,7 @@ export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
       snowMesh.geometry.dispose();
       (snowMesh.material as THREE.Material).dispose();
       (dirtMesh.material as THREE.Material).dispose();
+      // dirtMesh shares the cloned road geometry with snowMesh, so dispose once.
     },
   };
 }

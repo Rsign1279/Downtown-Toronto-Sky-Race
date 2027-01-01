@@ -271,9 +271,21 @@ window.__fx.surfaces.toggles(); // { noise: boolean }
 window.__fx.surfaces.stats();
 ```
 
-Feature ID: `noise`
-Label: `Procedural noise`
+Feature IDs: `noise`, `normals`, `roughness`, `ao`
 Storage key: `toronto-fx-surfaces`
+
+## Ambient occlusion
+
+Screen space AO is not used. Only the postfx lane owns the final render, so this module places instanced ground decals instead of a depth prepass.
+
+- Trees get a wide, light canopy blob and a tighter trunk blob.
+- Props, curbs, and building bases get smaller contact strips.
+- Water is skipped.
+- Car AO is scaled by `AO_CAR_CONTACT_SCALE` when `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
+- Darkening is capped at 35 percent and tinted toward the sky colour.
+- Instances are chunked, frustum culled, and faded with distance.
+
+Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High uses at most 4 extra draws through chunked instancing plus the car batch when cars are near.
 
 ## Quality Presets
 

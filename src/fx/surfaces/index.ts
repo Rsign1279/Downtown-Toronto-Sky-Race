@@ -1,8 +1,7 @@
 /**
  * Surfaces FX Module
- * Provides procedural noise for snow breakup, dirt masks, puddle shapes,
- * wet patches, and ice patches, plus normal map detail for tire tracks,
- * asphalt relief, and mud depth.
+ * Procedural noise, normal detail, roughness, ambient occlusion, layered
+ * materials, and rain/snow polish for Downtown Toronto.
  */
 
 import * as THREE from "three";
@@ -26,6 +25,13 @@ import {
   createRoughnessSystem,
   type RoughnessSystem,
 } from "./roughness";
+import { createOcclusionSystem, type OcclusionSystem } from "./occlusion";
+import {
+  mountSurfacesPanel,
+  syncSurfacesPanel,
+  unmountSurfacesPanel,
+  updateSurfacesWeatherReadout,
+} from "./panel";
 
 export type { FxModule, SurfacesContext, SurfacesFrameState, SurfacesQuality };
 export type { VehicleTrackData } from "./normals";
@@ -57,8 +63,19 @@ function host(): FxHost {
   return root.__fx;
 }
 
+function defaultToggles(): SurfacesToggle {
+  return {
+    noise: true,
+    normals: true,
+    roughness: true,
+    ao: true,
+    layers: true,
+    weatherPolish: true,
+  };
+}
+
 function loadToggles(store: Storage | null): SurfacesToggle {
-  const defaults: SurfacesToggle = { noise: true, normals: true, roughness: true };
+  const defaults = defaultToggles();
   if (!store) return defaults;
   try {
     const saved = store.getItem(STORAGE_KEY);
@@ -79,6 +96,11 @@ function saveToggles(store: Storage | null, toggles: SurfacesToggle): void {
   }
 }
 
+function normalizeTimeOfDay(value: string): SurfacesFrameState["timeOfDay"] {
+  if (value === "dusk" || value === "night") return value;
+  return "day";
+}
+
 export interface SurfacesModule extends FxModule {
   stats(): Record<string, unknown>;
   stampWheels(vehicles: VehicleTrackData[]): void;
@@ -87,9 +109,10 @@ export interface SurfacesModule extends FxModule {
 export function createModule(ctx: SurfacesContext): SurfacesModule {
   const toggles = loadToggles(storage());
   let quality: SurfacesQuality = ctx.quality;
-  let overlays: SurfaceOverlays | null = null;
-  let normalDetail: NormalDetailSystem | null = null;
-  let roughnessSystem: RoughnessSystem | null = null;
+  let overlays: SurfaceOverlays | null = createSurfaceOverlays(ctx);
+  let normalDetail: NormalDetailSystem | null = createNormalDetailSystem(ctx);
+  let roughnessSystem: RoughnessSystem | null = createRoughnessSystem(ctx);
+  let occlusion: OcclusionSystem | null = createOcclusionSystem(ctx);
   const cameraPos = new THREE.Vector3();
   let lastState: SurfacesFrameState = {
     timeOfDay: "day",
@@ -102,26 +125,13 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
     inMenu: true,
   };
 
-  // Create overlays
-  overlays = createSurfaceOverlays(ctx);
-
-  // Create normal detail system
-  normalDetail = createNormalDetailSystem(ctx);
-
-  // Create roughness system
-  roughnessSystem = createRoughnessSystem(ctx);
-
   const applyToggles = (): void => {
-    if (overlays) {
-      overlays.setEnabled(toggles.noise);
-    }
-    if (normalDetail) {
-      normalDetail.setEnabled(toggles.normals);
-    }
-    if (roughnessSystem) {
-      roughnessSystem.setEnabled(toggles.roughness);
-    }
+    overlays?.setEnabled(toggles.noise);
+    normalDetail?.setEnabled(toggles.normals);
+    roughnessSystem?.setEnabled(toggles.roughness);
+    occlusion?.setEnabled(toggles.ao);
     saveToggles(storage(), toggles);
+    syncSurfacesPanel(toggles);
   };
 
   const module: SurfacesModule = {
@@ -137,29 +147,20 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
     setQuality(q: SurfacesQuality) {
       quality = q;
       ctx.quality = q;
-      if (overlays) {
-        overlays.setQuality(q);
-      }
-      if (normalDetail) {
-        normalDetail.setQuality(q);
-      }
-      if (roughnessSystem) {
-        roughnessSystem.setQuality(q);
-      }
+      overlays?.setQuality(q);
+      normalDetail?.setQuality(q);
+      roughnessSystem?.setQuality(q);
+      occlusion?.setQuality(q);
     },
 
     update(dt: number, state: SurfacesFrameState) {
-      lastState = state;
+      lastState = { ...state, timeOfDay: normalizeTimeOfDay(String(state.timeOfDay)) };
       ctx.camera.getWorldPosition(cameraPos);
-      if (overlays && toggles.noise) {
-        overlays.update(dt, state);
-      }
-      if (normalDetail && toggles.normals) {
-        normalDetail.update(dt, state, cameraPos);
-      }
-      if (roughnessSystem && toggles.roughness) {
-        roughnessSystem.update(dt, state);
-      }
+      if (overlays && toggles.noise) overlays.update(dt, lastState);
+      if (normalDetail && toggles.normals) normalDetail.update(dt, lastState, cameraPos);
+      if (roughnessSystem && toggles.roughness) roughnessSystem.update(dt, lastState);
+      if (occlusion && toggles.ao) occlusion.update(dt, lastState, cameraPos);
+      updateSurfacesWeatherReadout(lastState.wetness, lastState.snowCover);
     },
 
     stampWheels(vehicles: VehicleTrackData[]) {
@@ -168,23 +169,20 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       }
     },
 
-    resize(_w: number, _h: number) {
-      // Overlays don't need resize handling
+    resize(w: number, h: number) {
+      occlusion?.resize(w, h);
     },
 
     dispose() {
-      if (overlays) {
-        overlays.dispose();
-        overlays = null;
-      }
-      if (normalDetail) {
-        normalDetail.dispose();
-        normalDetail = null;
-      }
-      if (roughnessSystem) {
-        roughnessSystem.dispose();
-        roughnessSystem = null;
-      }
+      overlays?.dispose();
+      overlays = null;
+      normalDetail?.dispose();
+      normalDetail = null;
+      roughnessSystem?.dispose();
+      roughnessSystem = null;
+      occlusion?.dispose();
+      occlusion = null;
+      unmountSurfacesPanel();
       const fx = host();
       if (fx.surfaces) delete fx.surfaces;
     },
@@ -193,10 +191,12 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       const budget = NOISE_BUDGETS[quality];
       const normalStats = normalDetail?.stats() ?? {};
       const roughnessStats = roughnessSystem?.stats() ?? {};
+      const aoStats = occlusion?.stats() ?? {};
       return {
         enabled: toggles.noise,
         normalsEnabled: toggles.normals,
         roughnessEnabled: toggles.roughness,
+        aoEnabled: toggles.ao,
         quality,
         octaves: budget.octaves,
         textureSize: budget.textureSize,
@@ -206,15 +206,15 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         dirtOverlayVisible: overlays?.dirt.visible ?? false,
         ...normalStats,
         ...roughnessStats,
+        ao: aoStats,
       };
     },
   };
 
-  // Apply initial state
   applyToggles();
   module.setQuality(quality);
+  mountSurfacesPanel(toggles, (id, on) => module.setEnabled(id, on));
 
-  // Expose API at window.__fx.surfaces
   const api: SurfacesApi = {
     get features() {
       return { ...toggles };
@@ -228,7 +228,6 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   return module;
 }
 
-// Re-export noise functions for other modules
 export * from "./noise";
 export * from "./masks";
 export { getNoiseGlsl, NOISE_GLSL_FULL, NOISE_GLSL_MEDIUM, NOISE_GLSL_LOW } from "./noise.glsl";
@@ -258,3 +257,16 @@ export {
   type RoughnessSystem,
   type RoughnessOptions,
 } from "./roughness";
+export {
+  AO_BUDGETS,
+  AO_MAX_DARKENING,
+  AO_CAR_STRENGTH,
+  AO_CAR_CONTACT_SCALE,
+  aoFalloff,
+  aoDistanceFade,
+  isWaterObject,
+  collectAoPlacements,
+  createOcclusionSystem,
+  type OcclusionSystem,
+  type AoPlacement,
+} from "./occlusion";
