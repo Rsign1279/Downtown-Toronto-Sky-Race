@@ -312,7 +312,7 @@ Snow breakup, normal detail, and roughness overlays draw after the snow coat so 
 
 ## Acceptance Criteria
 
-1. **Snow breakup**: Luma std dev of snow-covered ground rises 25%+ over flat look, mean luma within 8%. On the chase crop of road and sidewalks the kept overlay raises std by 26.4 percent and moves mean luma by 0.9 percent. A road-only crop still darkens by 9.5 percent, and the left sidewalk crop does not raise std. Those two subcrops are the remaining gap.
+1. **Snow breakup**: Luma std dev of snow-covered ground rises 25%+ over flat look, mean luma within 8%. On the live chase crop of road and sidewalks, noise only versus the flat look raises std by 39.5 percent and moves mean luma by 2.2 percent. The road crop raises std by 28.3 percent and moves mean luma by 7.1 percent. The right sidewalk crop raises std by 121 percent, but its mean luma moves by 16.5 percent, which is outside the 8 percent mean bar. That right sidewalk mean is the remaining gap.
 2. **Organic puddles**: Fewer than 5% of mask boundary pixels on the old 0.28 grid
 3. **Determinism**: CPU and GLSL agree within 1/255 at 64 sample points
 4. **No tiling**: No visible tiling within 150m of chase camera
