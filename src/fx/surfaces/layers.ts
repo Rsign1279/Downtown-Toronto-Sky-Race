@@ -10,7 +10,7 @@ import { dirtMask, puddleMask, snowMask } from "./masks";
 import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_SNOW, MASK_GLSL_PUDDLE, MASK_GLSL_WET } from "./masks";
 import { clamp01, fbm, smoothstep } from "./noise";
-import { createOverlayGeometry } from "./overlayGeom";
+import { createNamedOverlayGeometry, createOverlayGeometry } from "./overlayGeom";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 
 export const LAYER_BUDGETS = {
@@ -88,7 +88,7 @@ void main() {
 }
 `;
 
-function snowLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
+function snowLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -100,6 +100,7 @@ function snowLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
       uOctaves: { value: quality === "high" ? 4 : quality === "medium" ? 3 : 2 },
       uSeed: { value: 0 },
       uEnabled: { value: 1 },
+      uRoad: { value: road ? 1 : 0 },
     },
     vertexShader: LAYER_VERTEX,
     fragmentShader: /* glsl */ `
@@ -109,24 +110,24 @@ function snowLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
       uniform float uOctaves;
       uniform float uSeed;
       uniform float uEnabled;
+      uniform float uRoad;
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       void main() {
         if (uEnabled < 0.5 || uSnowCover <= 0.05) discard;
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
-        // Curb tops sit near y 0.14. The driven road stays thinner so tire
-        // paths keep the darker asphalt showing through the snow.
-        float curbTop = smoothstep(0.08, 0.13, vWorldPos.y);
-        float road = 1.0 - smoothstep(0.02, 0.05, abs(vWorldPos.y - 0.035));
-        float settle = smoothstep(0.22, 0.88, upFacing) * mix(0.42, 1.0, curbTop);
+        float walk = 1.0 - uRoad;
+        float settle = smoothstep(0.22, 0.88, upFacing) * mix(0.55, 1.0, walk);
         float mask = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed) * settle;
-        mask *= mix(1.0, 0.38, road);
-        float breakup = surfFbmSeeded(vWorldPos.xz * 0.16, 3, uSeed + 41.0);
-        mask *= mix(smoothstep(0.30, 0.68, breakup), 1.0, curbTop);
-        if (mask < 0.05) discard;
-        float grain = surfFbmSeeded(vWorldPos.xz * 0.4, 2, uSeed + 17.0);
-        vec3 color = mix(vec3(0.74, 0.78, 0.84), vec3(0.90, 0.92, 0.95), grain);
-        float alpha = mask * mix(0.12, 0.58, curbTop);
+        mask *= mix(1.0, 0.08, uRoad);
+        float breakup = surfFbmSeeded(vWorldPos.xz * 0.28, 3, uSeed + 41.0);
+        mask *= mix(0.62, 1.0, breakup);
+        float path = surfFbmSeeded(vWorldPos.xz * vec2(0.08, 0.35), 2, uSeed + 63.0);
+        mask *= mix(1.0, mix(0.22, 0.85, path), uRoad);
+        if (mask < 0.04) discard;
+        float grain = surfFbmSeeded(vWorldPos.xz * 1.4, 2, uSeed + 17.0);
+        vec3 color = mix(vec3(0.74, 0.78, 0.84), vec3(0.93, 0.95, 0.98), grain);
+        float alpha = mask * mix(0.82, 0.10, uRoad);
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -171,10 +172,12 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         float puddle = surfPuddleMask(vWorldPos.xz, uWetness, int(uOctaves), uSeed);
         // Rain covers the porous road. Damp asphalt darkens hard enough to sit
         // below the dry road, while puddle centres stay open for highlights.
-        float damp = clamp(0.86 + wet * 0.14, 0.0, 1.0);
+        float damp = clamp(0.90 + wet * 0.10, 0.0, 1.0);
         if (uWetness < 0.08) discard;
         float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
-        float factor = mix(0.42, 0.74, smoothstep(0.28, 0.7, puddle));
+        // Rain reflections lift the road, so damp asphalt multiplies harder
+        // while puddle centres stay open for highlights.
+        float factor = mix(0.08, 0.42, smoothstep(0.36, 0.80, puddle));
         factor = mix(1.0, factor, wetAmount);
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
@@ -191,17 +194,24 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
   ctx.scene.add(group);
 
   const roadGeometry = createOverlayGeometry(ctx, THREE);
-  let snowMat = snowLayerMaterial(quality);
+  const driveGeometry = createNamedOverlayGeometry(ctx, THREE, ["roads"]);
+  const walkGeometry = createNamedOverlayGeometry(ctx, THREE, ["sidewalks", "curbs"]);
+  let snowRoadMat = snowLayerMaterial(quality, true);
+  let snowWalkMat = snowLayerMaterial(quality, false);
   let wetMat = wetLayerMaterial(quality);
-  const snowMesh = new THREE.Mesh(roadGeometry, snowMat);
+  const snowRoadMesh = new THREE.Mesh(driveGeometry, snowRoadMat);
+  const snowWalkMesh = new THREE.Mesh(walkGeometry, snowWalkMat);
   const wetMesh = new THREE.Mesh(roadGeometry, wetMat);
-  snowMesh.position.y = 0.035;
-  wetMesh.position.y = 0.018;
-  snowMesh.renderOrder = 104;
-  wetMesh.renderOrder = 106;
-  snowMesh.name = "surfaces-layer-snow";
+  snowRoadMesh.position.y = 0.035;
+  snowWalkMesh.position.y = 0.035;
+  wetMesh.position.y = 0.058;
+  snowRoadMesh.renderOrder = 104;
+  snowWalkMesh.renderOrder = 104;
+  wetMesh.renderOrder = 112;
+  snowRoadMesh.name = "surfaces-layer-snow-road";
+  snowWalkMesh.name = "surfaces-layer-snow-walk";
   wetMesh.name = "surfaces-layer-wet";
-  group.add(snowMesh, wetMesh);
+  group.add(snowRoadMesh, snowWalkMesh, wetMesh);
 
   const rustMat = new THREE.MeshBasicMaterial({
     color: 0x6b3a22,
@@ -273,27 +283,35 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
     setEnabled(on: boolean) {
       enabled = on;
       group.visible = on;
-      snowMat.uniforms.uEnabled!.value = on ? 1 : 0;
+      snowRoadMat.uniforms.uEnabled!.value = on ? 1 : 0;
+      snowWalkMat.uniforms.uEnabled!.value = on ? 1 : 0;
       wetMat.uniforms.uEnabled!.value = on ? 1 : 0;
       if (!on) restoreCars();
     },
 
     setQuality(q: SurfacesQuality) {
       quality = q;
-      const nextSnow = snowLayerMaterial(q);
+      const nextSnowRoad = snowLayerMaterial(q, true);
+      const nextSnowWalk = snowLayerMaterial(q, false);
       const nextWet = wetLayerMaterial(q);
-      snowMat.dispose();
+      snowRoadMat.dispose();
+      snowWalkMat.dispose();
       wetMat.dispose();
-      snowMat = nextSnow;
+      snowRoadMat = nextSnowRoad;
+      snowWalkMat = nextSnowWalk;
       wetMat = nextWet;
-      snowMesh.material = snowMat;
+      snowRoadMesh.material = snowRoadMat;
+      snowWalkMesh.material = snowWalkMat;
       wetMesh.material = wetMat;
     },
 
     update(_dt: number, state: SurfacesFrameState) {
-      snowMat.uniforms.uSnowCover!.value = state.snowCover;
+      snowRoadMat.uniforms.uSnowCover!.value = state.snowCover;
+      snowWalkMat.uniforms.uSnowCover!.value = state.snowCover;
       wetMat.uniforms.uWetness!.value = state.wetness;
-      snowMesh.visible = enabled && state.snowCover > 0.05 && !state.inMenu;
+      const snowOn = enabled && state.snowCover > 0.05 && !state.inMenu;
+      snowRoadMesh.visible = snowOn;
+      snowWalkMesh.visible = snowOn;
       wetMesh.visible = enabled && state.weather === "rain" && !state.inMenu;
       rustMesh.visible = enabled && !state.inMenu;
       rustMat.opacity = 0.12 + state.wetness * 0.1;
@@ -305,7 +323,10 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
       restoreCars();
       ctx.scene.remove(group);
       roadGeometry.dispose();
-      snowMat.dispose();
+      driveGeometry.dispose();
+      walkGeometry.dispose();
+      snowRoadMat.dispose();
+      snowWalkMat.dispose();
       wetMat.dispose();
       rustMat.dispose();
       rustMesh.geometry.dispose();

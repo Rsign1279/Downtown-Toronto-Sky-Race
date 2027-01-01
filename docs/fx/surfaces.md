@@ -282,7 +282,7 @@ Screen space AO is not used. Only the postfx lane owns the final render, so this
 - Props, curbs, and building bases get smaller contact strips.
 - Water is skipped.
 - Car AO is scaled by `AO_CAR_CONTACT_SCALE` when `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
-- Darkening is capped at 28 percent and tinted toward the sky colour.
+- Darkening is capped at 16 percent per decal and tinted toward the sky colour. Car shade is skipped while the lighting contact shadow is active, so the two systems do not stack.
 - Instances are chunked and faded with distance. Ground decals stay unculled because instance bounds otherwise sit at the origin, far from the race start.
 - Contact shade is drawn after the surface overlays so later ground layers do not cover it.
 
@@ -290,7 +290,7 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 ## Layered materials
 
-`layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces and sheltered spots. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder.
+`layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces, sidewalks, and curb tops, and stays thinner on the driven road. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder.
 
 ## Rain and snow polish
 

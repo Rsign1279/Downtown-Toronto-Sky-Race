@@ -428,12 +428,12 @@ uniform float uDetailFadeNear;
 uniform float uDetailFadeFar;
 
 float asphaltHeight(vec2 worldXZ) {
-  float cracks = surfRidgedNoise(worldXZ * 1.15, 2, 2.0, 0.5, 2.4);
-  float patchCenter = surfFbmSeeded(worldXZ * 0.09, 2, 3.1);
-  float patchEdge = smoothstep(0.58, 0.66, patchCenter) - smoothstep(0.78, 0.84, patchCenter);
-  float aggregate = surfFbmSeeded(worldXZ * 3.2, 2, 17.2);
-  float grain = surfFbmSeeded(worldXZ * 6.4, 2, 21.4);
-  return cracks * 0.36 + patchEdge * 0.16 + aggregate * 0.34 + grain * 0.12;
+  float cracks = surfRidgedNoise(worldXZ * 3.4, 2, 2.0, 0.5, 2.4);
+  float patchCenter = surfFbmSeeded(worldXZ * 0.28, 2, 3.1);
+  float patchEdge = smoothstep(0.66, 0.72, patchCenter) - smoothstep(0.82, 0.88, patchCenter);
+  float aggregate = surfFbmSeeded(worldXZ * 9.5, 2, 17.2);
+  float grain = surfFbmSeeded(worldXZ * 22.0, 2, 21.4);
+  return cracks * 0.10 + patchEdge * 0.05 + aggregate * 0.22 + grain * 0.20;
 }
 
 vec3 asphaltDetailNormal(vec2 worldXZ, float distanceToCamera) {
@@ -495,7 +495,7 @@ function createNormalDetailUniforms(): NormalDetailUniforms {
     uTrackCenter: { value: new THREE.Vector2(0, 0) },
     uTrackCoverage: { value: TRACK_BUFFER_COVERAGE },
     uTrackHeightScale: { value: 0.05 },
-    uAsphaltDetailStrength: { value: 0.40 },
+    uAsphaltDetailStrength: { value: 0.28 },
     uMudDetailStrength: { value: 0.16 },
     uDetailFadeNear: { value: DETAIL_FADE_NEAR },
     uDetailFadeFar: { value: DETAIL_FADE_FAR },
@@ -575,10 +575,12 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
-        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.50
-          + (mudNormal.x + mudNormal.z) * 0.24
-          + (trackNormal.x + trackNormal.z) * 0.85;
-        float modulate = 0.5 + clamp(slope, -0.14, 0.14) * upFacing;
+        float grain = surfFbmSeeded(worldXZ * 22.0, 2, 4.7) - 0.5;
+        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.62
+          + (mudNormal.x + mudNormal.z) * 0.18
+          + (trackNormal.x + trackNormal.z) * 0.85
+          + grain * 0.16;
+        float modulate = 0.5 + clamp(slope, -0.11, 0.11) * upFacing;
         if (abs(modulate - 0.5) < 0.004) discard;
         gl_FragColor = vec4(vec3(modulate), 1.0);
       }
@@ -655,7 +657,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
       // Update detail strengths
       const strength = DETAIL_STRENGTHS[q];
-      uniforms.uAsphaltDetailStrength.value = 0.40 * strength;
+      uniforms.uAsphaltDetailStrength.value = 0.28 * strength;
       uniforms.uMudDetailStrength.value = 0.16 * strength;
 
       // Rebuild material

@@ -231,6 +231,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         wetness: lastState.wetness,
         snowCover: lastState.snowCover,
         ao: aoStats,
+        aoNear: occlusion?.placements().slice(0, 6) ?? [],
         layers: layers?.stats() ?? {},
         weatherPolish: weatherPolish?.stats() ?? {},
         normalsEnabled: toggles.normals,

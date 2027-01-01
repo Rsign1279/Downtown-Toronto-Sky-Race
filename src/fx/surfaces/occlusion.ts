@@ -14,9 +14,9 @@ export const AO_BUDGETS = {
   high: { instances: 1400, distance: 170, chunks: 3 },
 } as const;
 
-export const AO_MAX_DARKENING = 0.28;
-export const AO_CAR_STRENGTH = 0.16;
-export const AO_CAR_CONTACT_SCALE = 0.4;
+export const AO_MAX_DARKENING = 0.16;
+export const AO_CAR_STRENGTH = 0.12;
+export const AO_CAR_CONTACT_SCALE = 0.0;
 
 export type AoKind = "canopy" | "trunk" | "prop" | "curb" | "wall" | "car";
 
@@ -101,7 +101,7 @@ varying float vStrength;
 void main() {
   vec2 p = vUv * 2.0 - 1.0;
   float d = length(p);
-  float fall = 1.0 - smoothstep(0.12, 1.0, d);
+  float fall = 1.0 - smoothstep(0.04, 1.0, d);
   fall *= fall;
   float shade = clamp(fall * vStrength, 0.0, uMaxDark);
   if (shade < 0.012) discard;
@@ -158,27 +158,27 @@ export function collectAoPlacements(
         if (kind === "canopy") {
           sceneCandidates.push({
             x: pos.x,
-            y: 0.09,
+            y: 0.10,
             z: pos.z,
-            radius: 6.4 * s,
-            strength: 0.28,
+            radius: 7.2 * s,
+            strength: 0.20,
             kind: "canopy",
           });
           sceneCandidates.push({
             x: pos.x,
-            y: 0.092,
+            y: 0.102,
             z: pos.z,
-            radius: 0.95 * s,
-            strength: 0.14,
+            radius: 0.7 * s,
+            strength: 0.08,
             kind: "trunk",
           });
         } else if (kind === "prop") {
           sceneCandidates.push({
             x: pos.x,
-            y: 0.09,
+            y: 0.10,
             z: pos.z,
             radius: 0.7 * s,
-            strength: 0.26,
+            strength: 0.16,
             kind: "prop",
           });
         }
@@ -195,7 +195,14 @@ export function collectAoPlacements(
       return da - db;
     });
   }
-  placements.push(...sceneCandidates.slice(0, sceneBudget));
+  const spaced: AoPlacement[] = [];
+  for (const candidate of sceneCandidates) {
+    if (spaced.length >= sceneBudget) break;
+    const gap = candidate.kind === "canopy" ? 5.5 : candidate.kind === "trunk" ? 1.2 : 1.6;
+    const crowded = spaced.some((item) => item.kind === candidate.kind && Math.hypot(item.x - candidate.x, item.z - candidate.z) < gap);
+    if (!crowded) spaced.push(candidate);
+  }
+  placements.push(...spaced);
 
   addCityContactAo(placements, budget, focus);
   return placements;
@@ -220,6 +227,14 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
     const pts = building.pts;
     const count = Math.floor(pts.length / 2);
     if (count < 3 || building.height < 3) continue;
+    let cx = 0;
+    let cz = 0;
+    for (let i = 0; i < count; i++) {
+      cx += pts[i * 2]!;
+      cz += pts[i * 2 + 1]!;
+    }
+    cx /= count;
+    cz /= count;
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count;
       const x0 = pts[i * 2]!;
@@ -233,12 +248,19 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
       const samples = Math.max(1, Math.min(3, Math.round(length / 8)));
       for (let s = 0; s < samples; s++) {
         const t = (s + 0.5) / samples;
+        const mx = x0 + dx * t;
+        const mz = z0 + dz * t;
+        let ox = mx - cx;
+        let oz = mz - cz;
+        const olen = Math.hypot(ox, oz) || 1;
+        ox /= olen;
+        oz /= olen;
         walls.push({
-          x: x0 + dx * t,
-          y: 0.09,
-          z: z0 + dz * t,
-          radius: 1.7,
-          strength: 0.24,
+          x: mx + ox * 1.35,
+          y: 0.10,
+          z: mz + oz * 1.35,
+          radius: 1.45,
+          strength: 0.16,
           kind: "wall",
         });
       }
@@ -265,10 +287,10 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
         for (const side of [-1, 1]) {
           curbs.push({
             x: x0 + dx * t + nx * half * side,
-            y: 0.09,
+            y: 0.10,
             z: z0 + dz * t + nz * half * side,
-            radius: 1.45,
-            strength: 0.24,
+          radius: 2.15,
+          strength: 0.16,
             kind: "curb",
           });
         }
@@ -437,17 +459,16 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       }
 
       const lightingContact = contactActive();
-      const carScale = lightingContact ? AO_CAR_CONTACT_SCALE : 1;
       let carCount = 0;
       if (enabled && !state.inMenu) {
         for (const child of ctx.scene.children) {
           if (child.userData.kind !== "car" || !child.visible || carCount >= 12) continue;
-          dummy.position.set(child.position.x, 0.09, child.position.z);
+          dummy.position.set(child.position.x, 0.10, child.position.z);
           dummy.rotation.set(0, child.rotation.y, 0);
           dummy.scale.set(4.6, 1, 2.4);
           dummy.updateMatrix();
           carMesh.setMatrixAt(carCount, dummy.matrix);
-          carStrength.setX(carCount, Math.min(0.22, AO_CAR_STRENGTH * carScale + 0.06));
+          carStrength.setX(carCount, lightingContact ? 0 : AO_CAR_STRENGTH);
           carFade.setX(carCount, aoDistanceFade(dummy.position.distanceTo(cameraPos), budget.distance));
           carCount += 1;
         }

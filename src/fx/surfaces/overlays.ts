@@ -87,14 +87,17 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         if (snow < 0.03) discard;
         
         // Centre the multiply on 0.5 so snow keeps the base mean luma.
-        // Signed patches then raise local contrast without turning the road grey.
-        float coarse = surfFbmSeeded(vWorldPos.xz * 0.07, 3, uSeed + 200.0);
-        float fine = surfFbmSeeded(vWorldPos.xz * 0.42, 3, uSeed + 211.0);
-        float grain = surfFbmSeeded(vWorldPos.xz * 1.6, 2, uSeed + 223.0);
-        float signedNoise = (coarse - 0.54) * 1.35 + (fine - 0.53) * 0.82 + (grain - 0.50) * 0.46;
-        float sparkle = step(0.97, surfHash3(vec3(vWorldPos.xz * 2.4, uSeed)));
-        float modulate = 0.492 + signedNoise * snow * upFacing + sparkle * 0.01;
-        gl_FragColor = vec4(vec3(clamp(modulate, 0.30, 0.70)), 1.0);
+        // Fine signed grain raises local contrast without dark blotches.
+        float sidewalk = 1.0 - step(0.058, vWorldPos.y);
+        float curbTop = step(0.12, vWorldPos.y);
+        float snowFace = max(sidewalk, curbTop);
+        float coarse = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
+        float fine = surfFbmSeeded(vWorldPos.xz * 0.85, 3, uSeed + 211.0);
+        float grain = surfFbmSeeded(vWorldPos.xz * 3.4, 2, uSeed + 223.0);
+        float signedNoise = (coarse - 0.50) * 1.20 + (fine - 0.50) * 1.35 + (grain - 0.50) * 0.90;
+        float sparkle = step(0.955, surfHash3(vec3(vWorldPos.xz * 4.8, uSeed)));
+        float modulate = 0.500 + signedNoise * snow * upFacing * mix(0.95, 1.45, snowFace) + sparkle * 0.012;
+        gl_FragColor = vec4(vec3(clamp(modulate, 0.28, 0.72)), 1.0);
       }
     `,
   });
@@ -106,6 +109,11 @@ function createDirtOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // Multiply so grime darkens asphalt instead of painting a lighter brown wash.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.ZeroFactor,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -2,
@@ -137,21 +145,13 @@ function createDirtOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         float snowMask = surfSnowMask(vWorldPos, uSnowCover, octaves, uSeed);
         dirt *= (1.0 - snowMask);
         
-        if (dirt < 0.08) discard;
+        if (dirt < 0.12) discard;
         
-        // Dirt color - brownish gray
         float variation = surfFbmSeeded(vWorldPos.xz * 0.15, 2, uSeed + 300.0);
-        vec3 dirtColor = mix(
-          vec3(0.25, 0.22, 0.18),
-          vec3(0.35, 0.30, 0.24),
-          variation
-        );
-        
-        // Darker when wet
-        dirtColor *= mix(1.0, 0.7, uWetness);
-        
-        float alpha = dirt * upFacing * 0.4;
-        gl_FragColor = vec4(dirtColor, alpha);
+        float darken = mix(0.78, 0.90, variation);
+        darken = mix(darken, darken * 0.86, uWetness);
+        float factor = mix(1.0, darken, dirt * upFacing * 0.55);
+        gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,
   });

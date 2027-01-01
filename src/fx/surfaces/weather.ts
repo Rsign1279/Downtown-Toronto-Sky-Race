@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_PUDDLE } from "./masks";
 import { clamp01 } from "./noise";
-import { createOverlayGeometry } from "./overlayGeom";
+import { createNamedOverlayGeometry } from "./overlayGeom";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 
 export interface WeatherDrive {
@@ -54,10 +54,13 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
   let quality = ctx.quality;
   let enabled = true;
   let time = 0;
-  const geometry = createOverlayGeometry(ctx, THREE);
+  const geometry = createNamedOverlayGeometry(ctx, THREE, ["roads"]);
   const material = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // Multiply on snow so wheel paths stay darker than the curb tops.
+    // Rain keeps normal blending so ripples can sit in the puddles.
+    blending: THREE.NormalBlending,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -7,
@@ -93,21 +96,25 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
         float puddle = surfPuddleMask(vWorldPos.xz, uWetness, 3, 0.0);
-        if (puddle < 0.08 && uSnowCover < 0.08) discard;
+        if (uSnowCover > 0.08) {
+          float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, 9.0);
+          float wheel = smoothstep(0.34, 0.72, path);
+          float factor = mix(0.54, 0.32, wheel) * mix(1.0, 0.94, uSnowCover);
+          gl_FragColor = vec4(vec3(factor), 1.0);
+          return;
+        }
+        if (puddle < 0.08) discard;
         float rings = sin(length(vWorldPos.xz) * 7.5 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
-        float path = surfFbmSeeded(vWorldPos.xz * vec2(0.35, 0.04), 2, 9.0);
-        float slush = uSnowCover * smoothstep(0.42, 0.72, path) * (1.0 - smoothstep(0.08, 0.13, vWorldPos.y));
-        vec3 color = mix(vec3(0.05, 0.06, 0.07), vec3(0.55, 0.58, 0.62), slush);
-        float alpha = clamp(ripple * 0.22 + slush * 0.16, 0.0, 0.28);
+        float alpha = clamp(ripple * 0.28, 0.0, 0.42);
         if (alpha < 0.02) discard;
-        gl_FragColor = vec4(color, alpha);
+        gl_FragColor = vec4(vec3(0.05, 0.06, 0.07), alpha);
       }
     `,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "surfaces-weather-polish";
-  mesh.position.y = 0.028;
+  mesh.position.y = 0.062;
   mesh.renderOrder = 105;
   ctx.scene.add(mesh);
 
@@ -128,6 +135,13 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
       material.uniforms.uWetness!.value = state.wetness;
       material.uniforms.uSnowCover!.value = state.snowCover;
       material.uniforms.uRipple!.value = drive.ripple * (ripples.amplitude > 0 ? 1 : 0);
+      const snowing = state.snowCover > 0.08;
+      const nextBlend = snowing ? THREE.MultiplyBlending : THREE.NormalBlending;
+      if (material.blending !== nextBlend) {
+        material.blending = nextBlend;
+        material.premultipliedAlpha = snowing;
+        material.needsUpdate = true;
+      }
       mesh.visible = enabled && !state.inMenu && (state.weather === "rain" || state.weather === "snow");
     },
     dispose() {
