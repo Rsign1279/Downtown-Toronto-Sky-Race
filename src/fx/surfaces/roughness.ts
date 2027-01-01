@@ -471,8 +471,8 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         float graze = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 1.15);
         float iceCore = smoothstep(0.36, 0.62, ice);
         // Ice only lifts. A dark ice body was pulling the chase highlight down.
-        float iceSpec = iceHighlight * (1.08 + 0.22 * graze) + iceCore * 0.22;
-        float wetLift = iceHighlight * 1.18;
+        float iceSpec = iceHighlight * (1.18 + 0.26 * graze) + iceCore * 0.26;
+        float wetLift = iceHighlight * 1.34;
         float lumaDelta = uSnowCover > 0.08
           ? clamp(iceSpec, 0.0, wetLift)
           : clamp((neutralRoughness - roughness) * 0.16, -0.025, 0.0);
