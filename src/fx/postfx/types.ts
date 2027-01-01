@@ -1,9 +1,19 @@
 import type * as THREE from "three";
 
 export type Quality = "low" | "medium" | "high";
-export type TimeOfDay = "day" | "dusk" | "night";
+export type TimeOfDay = "day" | "morning" | "dusk" | "blueHour" | "night";
 export type Weather = "dry" | "rain" | "snow";
-export type GradeLook = "natural" | "cinematic" | "vivid";
+export type GradeLook = "natural" | "cinematic" | "vivid" | "film";
+export const FILM_PRESETS = {
+  auto: "Follow time and weather",
+  day: "Natural day",
+  dusk: "Golden hour",
+  blueHour: "Blue hour",
+  night: "Neon night",
+  rain: "Wet streets",
+  snow: "Cold snow",
+} as const;
+export type FilmPreset = keyof typeof FILM_PRESETS;
 export type DofMode = "off" | "subtle" | "cinematic";
 
 export interface FxContext {
@@ -40,6 +50,9 @@ export interface FxModule {
 export interface PostfxToggles {
   bloom: boolean;
   grading: boolean;
+  grain: boolean;
+  vignette: boolean;
+  filmPreset: FilmPreset;
   dof: boolean;
   volumetrics: boolean;
   look: GradeLook;
@@ -51,6 +64,9 @@ export interface PostfxStats {
   quality: Quality;
   bloom: boolean;
   grading: boolean;
+  grain: boolean;
+  vignette: boolean;
+  filmPreset: FilmPreset;
   dof: boolean;
   volumetrics: boolean;
   look: GradeLook;
@@ -76,6 +92,8 @@ export interface FrameTargets {
 export const FEATURES = [
   { id: "bloom", label: "Emissive bloom" },
   { id: "grading", label: "Color grading" },
+  { id: "grain", label: "Film grain" },
+  { id: "vignette", label: "Vignette" },
   { id: "dof", label: "Depth of field" },
   { id: "volumetrics", label: "Volumetric light" },
 ] as const;
@@ -85,6 +103,9 @@ export const STORAGE_KEY = "toronto-fx-postfx";
 export const DEFAULT_TOGGLES: PostfxToggles = {
   bloom: true,
   grading: true,
+  grain: true,
+  vignette: true,
+  filmPreset: "auto",
   dof: true,
   volumetrics: true,
   look: "cinematic",

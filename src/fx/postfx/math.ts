@@ -131,7 +131,10 @@ export function identityLutIndex(size: number, r: number, g: number, b: number):
   return [Math.round(r * max), Math.round(g * max), Math.round(b * max)];
 }
 
+export const LUT_SIZE = 32;
+
 export interface GradeParams {
+  film?: boolean;
   lift: [number, number, number];
   gamma: [number, number, number];
   gain: [number, number, number];
@@ -143,7 +146,55 @@ export interface GradeParams {
   highlight: [number, number, number];
 }
 
+// The film stock sets the split tones. Lighting changes the midtones and
+// overcast conditions take precedence over direct sunlight.
+function filmGrade(time: TimeOfDay, weather: Weather): GradeParams {
+  const params: GradeParams = {
+    film: true,
+    lift: [0, 0, 0],
+    gamma: [1, 1, 1],
+    gain: [1, 1, 1],
+    saturation: 1.02,
+    contrast: 1,
+    temperature: 0,
+    tint: 0,
+    shadow: [-0.006, 0.003, 0.005],
+    highlight: [0.024, 0.007, -0.016],
+  };
+  if (weather === "rain") {
+    params.temperature = -0.12;
+    params.saturation = 0.91;
+    params.gain = [0.94, 1, 1.05];
+    params.highlight = [0.006, 0.008, 0.014];
+  } else if (weather === "snow") {
+    params.temperature = -0.08;
+    params.saturation = 0.83;
+    params.contrast = 0.96;
+    params.gain = [0.98, 1.01, 1.06];
+    params.highlight = [-0.005, 0.004, 0.012];
+  } else if (time === "morning") {
+    params.temperature = 0.09;
+    params.gain = [1.04, 1.01, 0.97];
+  } else if (time === "dusk") {
+    params.temperature = 0.16;
+    params.gain = [1.08, 1.02, 0.92];
+    params.contrast = 0.94;
+    params.highlight = [0.044, 0.014, -0.028];
+  } else if (time === "blueHour") {
+    params.temperature = -0.18;
+    params.gain = [0.9, 0.98, 1.12];
+  } else if (time === "night") {
+    params.temperature = -0.1;
+    params.gain = [0.94, 0.99, 1.08];
+    params.saturation = 1.16;
+    params.shadow = [-0.006, 0.002, 0.012];
+    params.highlight = [0.04, 0.008, -0.024];
+  }
+  return params;
+}
+
 export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): GradeParams {
+  if (look === "film") return filmGrade(time, weather);
   const dusk = time === "dusk";
   const night = time === "night";
   const rain = weather === "rain";
@@ -231,6 +282,8 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
   return params;
 }
 
+const FILM_BLACK = srgbToLinear(7 / 255);
+
 export function applyGradeRgb(
   r: number,
   g: number,
@@ -244,11 +297,13 @@ export function applyGradeRgb(
   let rr = apply(r, params.lift[0], params.gamma[0], params.gain[0]);
   let gg = apply(g, params.lift[1], params.gamma[1], params.gain[1]);
   let bb = apply(b, params.lift[2], params.gamma[2], params.gain[2]);
-  rr += params.temperature * 0.08;
-  bb -= params.temperature * 0.08;
+  // Fade the split and white balance near black to keep the toe neutral.
+  const weight = params.film ? clamp(luminance(r, g, b) / 0.18, 0, 1) : 1;
+  rr += params.temperature * 0.08 * weight;
+  bb -= params.temperature * 0.08 * weight;
   gg += params.tint * 0.05;
   let luma = luminance(rr, gg, bb);
-  const shadowW = 1 - clamp((luma - 0.12) / 0.4, 0, 1);
+  const shadowW = weight * (1 - clamp((luma - 0.12) / 0.4, 0, 1));
   const highW = clamp((luma - 0.48) / 0.42, 0, 1);
   rr += params.shadow[0] * shadowW + params.highlight[0] * highW;
   gg += params.shadow[1] * shadowW + params.highlight[1] * highW;
@@ -257,6 +312,16 @@ export function applyGradeRgb(
   rr = luma + (rr - luma) * params.saturation;
   gg = luma + (gg - luma) * params.saturation;
   bb = luma + (bb - luma) * params.saturation;
+  if (params.film) {
+    // Contrast pivots around scene gray without offsetting black. Match
+    // the shoulder slope at the knee to retain detail in bright clouds.
+    const response = (c: number) => {
+      const x = 0.18 * Math.pow(Math.max(c, 0) / 0.18, params.contrast);
+      const y = x <= 0.76 ? x : 1 - 0.24 * Math.exp((0.76 - x) / 0.24);
+      return lerp(FILM_BLACK, 1, y);
+    };
+    return [response(rr), response(gg), response(bb)];
+  }
   const contrast = (c: number) => (c - 0.5) * params.contrast + 0.5;
   const shoulder = (c: number) => {
     const x = contrast(c);
@@ -290,24 +355,28 @@ export function sampleLut(data: Float32Array, size: number, r: number, g: number
   const rf = clamp(r, 0, 1) * max;
   const gf = clamp(g, 0, 1) * max;
   const bf = clamp(b, 0, 1) * max;
-  const r0 = Math.floor(rf);
-  const g0 = Math.floor(gf);
-  const b0 = Math.floor(bf);
-  const r1 = Math.min(r0 + 1, max);
-  const g1 = Math.min(g0 + 1, max);
-  const b1 = Math.min(b0 + 1, max);
-  const rt = rf - r0;
-  const gt = gf - g0;
-  const bt = bf - b0;
-  const at = (ri: number, gi: number, bi: number, c: number) => data[((bi * size + gi) * size + ri) * 4 + c] ?? 0;
-  const lerp3 = (c: number) => {
-    const c00 = lerp(at(r0, g0, b0, c), at(r1, g0, b0, c), rt);
-    const c10 = lerp(at(r0, g1, b0, c), at(r1, g1, b0, c), rt);
-    const c01 = lerp(at(r0, g0, b1, c), at(r1, g0, b1, c), rt);
-    const c11 = lerp(at(r0, g1, b1, c), at(r1, g1, b1, c), rt);
-    return lerp(lerp(c00, c10, gt), lerp(c01, c11, gt), bt);
-  };
-  return [lerp3(0), lerp3(1), lerp3(2)];
+  // At the upper face, use fraction 1 of the final cell.
+  const r0 = Math.min(Math.floor(rf), max - 1);
+  const g0 = Math.min(Math.floor(gf), max - 1);
+  const b0 = Math.min(Math.floor(bf), max - 1);
+  const base = ((b0 * size + g0) * size + r0) * 4;
+  // The three fractions in descending order select a tetrahedron.
+  // Walk from 000 to 111 along those axes, one channel at a time.
+  const axes = [
+    { fraction: rf - r0, stride: 4 },
+    { fraction: gf - g0, stride: 4 * size },
+    { fraction: bf - b0, stride: 4 * size * size },
+  ].sort((a, b) => b.fraction - a.fraction);
+  const hi = axes[0]!, mid = axes[1]!, lo = axes[2]!;
+  const first = base + hi.stride;
+  const second = first + mid.stride;
+  const last = second + lo.stride;
+  const channel = (c: number) =>
+    data[base + c]! * (1 - hi.fraction) +
+    data[first + c]! * (hi.fraction - mid.fraction) +
+    data[second + c]! * (mid.fraction - lo.fraction) +
+    data[last + c]! * lo.fraction;
+  return [channel(0), channel(1), channel(2)];
 }
 
 export function bloomTune(time: TimeOfDay, weather: Weather): { threshold: number; intensity: number; radius: number } {
