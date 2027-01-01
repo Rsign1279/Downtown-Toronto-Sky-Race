@@ -1,9 +1,11 @@
 /**
  * Surfaces FX Module
  * Provides procedural noise for snow breakup, dirt masks, puddle shapes,
- * wet patches, and ice patches.
+ * wet patches, and ice patches, plus normal map detail for tire tracks,
+ * asphalt relief, and mud depth.
  */
 
+import * as THREE from "three";
 import type {
   FxModule,
   SurfacesContext,
@@ -15,8 +17,14 @@ import type {
 import { SURFACES_FEATURES } from "./types";
 import { createSurfaceOverlays, type SurfaceOverlays } from "./overlays";
 import { NOISE_BUDGETS } from "./noise";
+import {
+  createNormalDetailSystem,
+  type NormalDetailSystem,
+  type VehicleTrackData,
+} from "./normals";
 
 export type { FxModule, SurfacesContext, SurfacesFrameState, SurfacesQuality };
+export type { VehicleTrackData } from "./normals";
 
 const STORAGE_KEY = "toronto-fx-surfaces";
 
@@ -46,7 +54,7 @@ function host(): FxHost {
 }
 
 function loadToggles(store: Storage | null): SurfacesToggle {
-  const defaults: SurfacesToggle = { noise: true };
+  const defaults: SurfacesToggle = { noise: true, normals: true };
   if (!store) return defaults;
   try {
     const saved = store.getItem(STORAGE_KEY);
@@ -69,12 +77,15 @@ function saveToggles(store: Storage | null, toggles: SurfacesToggle): void {
 
 export interface SurfacesModule extends FxModule {
   stats(): Record<string, unknown>;
+  stampWheels(vehicles: VehicleTrackData[]): void;
 }
 
 export function createModule(ctx: SurfacesContext): SurfacesModule {
   const toggles = loadToggles(storage());
   let quality: SurfacesQuality = ctx.quality;
   let overlays: SurfaceOverlays | null = null;
+  let normalDetail: NormalDetailSystem | null = null;
+  const cameraPos = new THREE.Vector3();
   let lastState: SurfacesFrameState = {
     timeOfDay: "day",
     weather: "dry",
@@ -89,9 +100,15 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   // Create overlays
   overlays = createSurfaceOverlays(ctx);
 
+  // Create normal detail system
+  normalDetail = createNormalDetailSystem(ctx);
+
   const applyToggles = (): void => {
     if (overlays) {
       overlays.setEnabled(toggles.noise);
+    }
+    if (normalDetail) {
+      normalDetail.setEnabled(toggles.normals);
     }
     saveToggles(storage(), toggles);
   };
@@ -112,12 +129,25 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       if (overlays) {
         overlays.setQuality(q);
       }
+      if (normalDetail) {
+        normalDetail.setQuality(q);
+      }
     },
 
     update(dt: number, state: SurfacesFrameState) {
       lastState = state;
+      ctx.camera.getWorldPosition(cameraPos);
       if (overlays && toggles.noise) {
         overlays.update(dt, state);
+      }
+      if (normalDetail && toggles.normals) {
+        normalDetail.update(dt, state, cameraPos);
+      }
+    },
+
+    stampWheels(vehicles: VehicleTrackData[]) {
+      if (normalDetail && toggles.normals) {
+        normalDetail.stampWheels(vehicles, lastState.snowCover);
       }
     },
 
@@ -130,14 +160,20 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         overlays.dispose();
         overlays = null;
       }
+      if (normalDetail) {
+        normalDetail.dispose();
+        normalDetail = null;
+      }
       const fx = host();
       if (fx.surfaces) delete fx.surfaces;
     },
 
     stats() {
       const budget = NOISE_BUDGETS[quality];
+      const normalStats = normalDetail?.stats() ?? {};
       return {
         enabled: toggles.noise,
+        normalsEnabled: toggles.normals,
         quality,
         octaves: budget.octaves,
         textureSize: budget.textureSize,
@@ -145,6 +181,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         snowCover: lastState.snowCover,
         snowOverlayVisible: overlays?.snow.visible ?? false,
         dirtOverlayVisible: overlays?.dirt.visible ?? false,
+        ...normalStats,
       };
     },
   };
@@ -171,3 +208,13 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
 export * from "./noise";
 export * from "./masks";
 export { getNoiseGlsl, NOISE_GLSL_FULL, NOISE_GLSL_MEDIUM, NOISE_GLSL_LOW } from "./noise.glsl";
+export {
+  TrackRingBuffer,
+  TRACK_BUFFER_SIZES,
+  DETAIL_STRENGTHS,
+  asphaltCrackDepth,
+  asphaltPatchEdge,
+  manholeRim,
+  aggregateDetail,
+  mudRutDepth,
+} from "./normals";

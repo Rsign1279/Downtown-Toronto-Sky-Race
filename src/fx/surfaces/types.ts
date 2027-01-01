@@ -45,10 +45,12 @@ export interface FeatureRuntime {
 
 export interface SurfacesToggle {
   noise: boolean;
+  normals: boolean;
 }
 
 export const SURFACES_FEATURES = [
   { id: "noise", label: "Procedural noise" },
+  { id: "normals", label: "Normal map detail" },
 ] as const;
 
 export type SurfacesFeatureId = (typeof SURFACES_FEATURES)[number]["id"];
