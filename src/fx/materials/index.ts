@@ -75,7 +75,7 @@ export function createModule(ctx: FxContext): MaterialsModule {
     ctx.camera.getWorldPosition(lastBevelCamera);
   };
 
-  ensureWearMaps(anisotropy);
+  ensureWearMaps(softwareRenderer(ctx.renderer) ? 2 : anisotropy);
   apply();
   if (typeof document !== "undefined") {
     panel = mountPanel(toggles, () => apply());

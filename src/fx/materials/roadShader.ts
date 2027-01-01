@@ -74,6 +74,7 @@ vec2 fxRoadSlope = vec2(0.0);
   vec2 wearY = gy / ${f(WEAR_METERS)};
   vec4 wear = textureGrad(uRoadWear, wearUv, wearX, wearY);
   float cloud = wear.a;
+  vec2 here = wear.rg;
   float pick = smoothstep(${f(CRACK_MASK[0])}, ${f(CRACK_MASK[1])}, macro);
   #if FX_ROAD_TIER > 0
   {
@@ -175,7 +176,7 @@ vec2 fxRoadSlope = vec2(0.0);
     float reach = mix(max(abs(local.x), abs(local.y)), length(local), round_);
     float blur = max(soft.x, soft.y) / spotSize;
     collar = clamp((0.74 - reach) / blur + 0.5, 0.0, 1.0);
-    collarSeam = clamp((0.045 - abs(reach - 0.73)) / blur + 0.5, 0.0, 1.0);
+    collarSeam = clamp((0.028 - abs(reach - 0.73)) / blur + 0.5, 0.0, 1.0);
     if (max(abs(local.x), abs(local.y)) < 0.5) {
       iron = textureGrad(uRoadIron, (local + 0.5 + quarter) * 0.5, gx / spotSize * 0.5, gy / spotSize * 0.5);
     }
@@ -199,7 +200,8 @@ vec2 fxRoadSlope = vec2(0.0);
   ground = mix(ground, tarColor, tarred * 0.92);
   // Repainted streets keep a grey ghost of the old line beside the new one.
   float laneEdge = min(fract(lane), 1.0 - fract(lane)) * laneWidth;
-  float ghost = street ? fxBand(laneEdge - 0.34, 0.05, soft.y) * step(0.5, fract(lane)) * smoothstep(0.5, 0.62, macro) : 0.0;
+  float ghost = street ? fxBand(laneEdge - 0.34, 0.05, soft.y) * step(0.5, fract(lane)) * step(1.0, halfWidth - abs(rd.y))
+    * smoothstep(0.5, 0.62, macro) : 0.0;
   ground = mix(ground, vec3(0.24), ghost * 0.3 * grain.a * amount);
   ground = mix(ground, vec3(0.095, 0.082, 0.070) * (0.25 + 0.95 * iron.b), metal);
 
@@ -219,7 +221,6 @@ vec2 fxRoadSlope = vec2(0.0);
     float e = 1.3 / 1024.0;
     vec2 a = textureGrad(uRoadWear, wearUv + vec2(e, 0.0), wearX, wearY).rg;
     vec2 b = textureGrad(uRoadWear, wearUv + vec2(0.0, e), wearX, wearY).rg;
-    vec2 here = textureGrad(uRoadWear, wearUv, wearX, wearY).rg;
     vec2 rise = vec2((a.r - here.r) - (a.g - here.g) * 0.6, (b.r - here.r) - (b.g - here.g) * 0.6);
     rise *= pick * 1.1 * (1.0 - cut) * (1.0 - metal) * amount;
     slope += dir * rise.x + side * rise.y;
@@ -251,10 +252,10 @@ vec2 fxRoadSlope = vec2(0.0);
   float snow = clamp(uSnow, 0.0, 1.0);
   if (snow > 0.001) {
     // Tyres keep the wheel paths thin while snow banks up between them and at the kerb.
-    float cover = clamp(snow * (1.05 - wheel * 0.75 + gutter * 0.5 + (cloud - 0.5) * 0.7), 0.0, 1.0);
+    float cover = clamp(snow * (1.7 - wheel * 1.15 + gutter * 0.5 + (cloud - 0.5) * 0.9), 0.0, 1.0);
     ground = mix(ground, vec3(0.80, 0.83, 0.87), cover * 0.92);
     fxRoadRough = mix(fxRoadRough, 0.7, cover);
-    slope *= 1.0 - cover * 0.8;
+    slope *= 1.0 - min(1.0, cover * 1.6);
     fxRoadIron *= 1.0 - cover;
   }
   diffuseColor.rgb = ground * (1.0 - uDirt * 0.2);

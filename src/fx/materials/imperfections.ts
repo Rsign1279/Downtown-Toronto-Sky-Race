@@ -172,14 +172,14 @@ export interface RoadCost {
   reads: number;
   /** Texture units the road needs, before shadows and reflections. */
   samplers: number;
-  /** Relief from cracks and tar, which adds three reads. */
+  /** Relief from cracks and tar, which adds two reads. */
   crackRelief: boolean;
 }
 
 export function roadCost(quality: Quality): RoadCost {
   if (quality === "low") return { reads: 4, samplers: 3, crackRelief: false };
   if (quality === "medium") return { reads: 5, samplers: 3, crackRelief: false };
-  return { reads: 8, samplers: 3, crackRelief: true };
+  return { reads: 7, samplers: 3, crackRelief: true };
 }
 
 export function applyDirtToMaterial(material: THREE.Material, dirt: number): void {

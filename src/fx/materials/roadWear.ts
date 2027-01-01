@@ -17,7 +17,7 @@ export const PATCH_CELL = 19;
 export const PATCH_SHARE = 0.62;
 
 /** Paint loss on sound ground, and how much more tired areas add. */
-export const PAINT_LOSS: [number, number] = [0.2, 0.3];
+export const PAINT_LOSS: [number, number] = [0.26, 0.34];
 
 const WEAR_SIZE = 1024;
 const GRAIN_SIZE = 512;
