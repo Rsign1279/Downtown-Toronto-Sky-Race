@@ -59,8 +59,12 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
     transparent: true,
     depthWrite: false,
     // Multiply on snow so wheel paths stay darker than the curb tops.
-    // Rain keeps normal blending so ripples can sit in the puddles.
-    blending: THREE.NormalBlending,
+    // Rain puddles also multiply so leftover reflection blobs go dark
+    // instead of reading as flat grey decals.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.ZeroFactor,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -7,
@@ -109,27 +113,27 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
           return;
         }
         // Cover the blocky reflection patches with irregular dark water.
-        // A dim rim keeps a reflection, without painting a white decal.
+        // Multiply keeps the reflection structure while the puddle stays darker
+        // than the surrounding wet film.
         vec2 warp = vec2(
-          surfFbmSeeded(vWorldPos.xz * 0.045, 3, 4.0),
-          surfFbmSeeded(vWorldPos.xz * 0.045 + 17.0, 3, 8.0)
+          surfFbmSeeded(vWorldPos.xz * 0.07, 3, 4.0),
+          surfFbmSeeded(vWorldPos.xz * 0.07 + 17.0, 3, 8.0)
         );
-        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 5.2;
-        float pool = surfFbmSeeded(puddlePos * 0.16, 4, 3.0);
-        float bite = surfFbmSeeded(puddlePos * 0.39, 3, 21.0);
+        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 7.4;
+        float pool = surfFbmSeeded(puddlePos * 0.11, 4, 3.0);
+        float bite = surfFbmSeeded(puddlePos * 0.47, 3, 21.0);
+        float lobe = surfFbmSeeded(puddlePos * 0.23 + bite, 3, 14.0);
         float standing = surfPuddleMask(puddlePos, uWetness, 3, 0.0);
-        puddle = max(smoothstep(0.52, 0.68, pool) * smoothstep(0.24, 0.50, bite), standing * 0.85);
+        puddle = max(smoothstep(0.36, 0.56, pool) * smoothstep(0.10, 0.38, bite) * smoothstep(0.20, 0.50, lobe), standing * 0.72);
         puddle *= smoothstep(0.18, 0.55, uWetness);
-        if (puddle < 0.12) discard;
+        if (puddle < 0.08) discard;
         float rings = sin((vWorldPos.x * 1.7 + vWorldPos.z * 1.1) * 3.4 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
-        float edge = smoothstep(0.14, 0.32, puddle) * (1.0 - smoothstep(0.62, 0.90, puddle));
-        vec3 water = vec3(0.022, 0.028, 0.034);
-        vec3 rim = vec3(0.055, 0.068, 0.080);
-        vec3 color = mix(water, rim, edge * 0.35 + ripple * 0.06);
-        float alpha = clamp(smoothstep(0.12, 0.36, puddle) * 0.90, 0.0, 0.92);
-        if (alpha < 0.04) discard;
-        gl_FragColor = vec4(color, alpha);
+        float edge = smoothstep(0.10, 0.28, puddle) * (1.0 - smoothstep(0.55, 0.86, puddle));
+        // Dark water. The rim stays only a little lighter so the puddle never reads white.
+        float water = mix(0.10, 0.20, edge * 0.40 + ripple * 0.10);
+        float factor = mix(1.0, water, smoothstep(0.08, 0.34, puddle));
+        gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,
   });
@@ -158,11 +162,14 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
       material.uniforms.uWetness!.value = state.wetness;
       material.uniforms.uSnowCover!.value = state.snowCover;
       material.uniforms.uRipple!.value = drive.ripple * (ripples.amplitude > 0 ? 1 : 0);
-      const snowing = state.snowCover > 0.08;
-      const nextBlend = snowing ? THREE.MultiplyBlending : THREE.NormalBlending;
-      if (material.blending !== nextBlend) {
-        material.blending = nextBlend;
-        material.premultipliedAlpha = snowing;
+      // Both weather coats multiply. Rain used to paint opaque grey water,
+      // which left the reflection blobs looking like flat decals.
+      if (material.blending !== THREE.CustomBlending) {
+        material.blending = THREE.CustomBlending;
+        material.blendEquation = THREE.AddEquation;
+        material.blendSrc = THREE.DstColorFactor;
+        material.blendDst = THREE.ZeroFactor;
+        material.premultipliedAlpha = false;
         material.needsUpdate = true;
       }
       mesh.visible = enabled && !state.inMenu && (state.weather === "rain" || state.weather === "snow");
