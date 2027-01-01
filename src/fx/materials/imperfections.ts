@@ -1,5 +1,7 @@
 import type * as THREE from "three";
 import { clamp01 } from "./noise";
+import { CRACK_MASK, GRID_ANGLE, MACRO_METERS, PAINT_LOSS, PATCH_CELL, PATCH_SHARE, roadWearPixels, WEAR_METERS } from "./roadWear";
+import { laneCount, LANE_METERS } from "../../render/roadSpace";
 import { uniformsOf } from "./shader";
 import type { Quality } from "./types";
 
@@ -57,19 +59,79 @@ function noise(x: number, y: number): number {
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
 
+const fract = (value: number) => value - Math.floor(value);
+
+/** Same hash as fxCell in the road shader. */
+function cellHash(x: number, y: number): [number, number, number, number] {
+  let q = [fract(x * 0.1031), fract(y * 0.103), fract(x * 0.0973), fract(y * 0.1099)] as const;
+  const [a, b, c, d] = q;
+  const k = a * (d + 33.33) + b * (c + 33.33) + c * (a + 33.33) + d * (b + 33.33);
+  q = [a + k, b + k, c + k, d + k];
+  const [r, s, t, u] = q;
+  return [fract((r + s) * t), fract((r + t) * s), fract((s + t) * u), fract((t + u) * r)];
+}
+
+const smooth = (low: number, high: number, value: number) => {
+  const t = clamp01((value - low) / (high - low));
+  return t * t * (3 - 2 * t);
+};
+
+function wearAt(u: number, v: number, channel: number): number {
+  const { size, data } = roadWearPixels();
+  const x = Math.floor(fract(u) * size);
+  const y = Math.floor(fract(v) * size);
+  return data[(y * size + x) * 4 + channel]! / 255;
+}
+
+/** World metres turned to the street grid, the space the shader uses where streets cross. */
+function gridSpace(worldX: number, worldZ: number): [number, number] {
+  const c = Math.cos(GRID_ANGLE);
+  const s = Math.sin(GRID_ANGLE);
+  return [worldX * c + worldZ * s, worldZ * c - worldX * s];
+}
+
+const macroTone = (worldX: number, worldZ: number) => wearAt(worldX / MACRO_METERS, worldZ / MACRO_METERS, 3);
+
+/** Open crack strength on ground without a street direction, as the low preset draws it. */
 export function crackAmount(worldX: number, worldZ: number): number {
-  const ridge = Math.abs(noise(worldX * 0.85, worldZ * 0.85) - 0.5);
-  return clamp01(1 - Math.min(1, Math.max(0, (ridge - 0.012) / 0.033)));
+  const [along, across] = gridSpace(worldX, worldZ);
+  return wearAt(along / WEAR_METERS, across / WEAR_METERS, 0) * smooth(CRACK_MASK[0], CRACK_MASK[1], macroTone(worldX, worldZ));
+}
+
+export interface UtilityCut {
+  /** Centre and half size in street space, along then across. */
+  centre: [number, number];
+  size: [number, number];
+  tone: number;
+}
+
+/** The utility cut in one stretch of one side of a street, or null. Strip is the width of that side. */
+export function utilityCut(cellX: number, cellY: number, strip: number): UtilityCut | null {
+  const h = cellHash(cellX + 17, cellY + 17);
+  if (h[0] >= PATCH_SHARE) return null;
+  const k = cellHash(cellX + 71, cellY + 71);
+  const size: [number, number] = h[1] < 0.3
+    ? [0.32 + k[0] * 0.3, strip * 0.5]
+    : [0.7 + k[0] * k[0] * 4.6, Math.min(strip * 0.5, 0.45 + k[1] * 1.05)];
+  const roomX = Math.max(0, PATCH_CELL * 0.5 - size[0] - 0.06);
+  const roomY = Math.max(0, strip * 0.5 - size[1]);
+  return {
+    centre: [(cellX + 0.5) * PATCH_CELL + (k[2] * 2 - 1) * roomX, (cellY + 0.5) * strip + (k[3] * 2 - 1) * roomY],
+    size,
+    tone: h[3] < 0.6 ? 0.58 + h[2] * 0.18 : 1.14 + h[2] * 0.16,
+  };
+}
+
+/** 1 inside a utility cut. Street space, metres along and across from the centre line. */
+export function streetPatchAmount(along: number, across: number, halfWidth: number): number {
+  const cut = utilityCut(Math.floor(along / PATCH_CELL), Math.floor(across / halfWidth), halfWidth);
+  if (!cut) return 0;
+  return Math.abs(along - cut.centre[0]) <= cut.size[0] && Math.abs(across - cut.centre[1]) <= cut.size[1] ? 1 : 0;
 }
 
 export function patchAmount(worldX: number, worldZ: number): number {
-  const cellX = Math.floor(worldX * 0.085);
-  const cellZ = Math.floor(worldZ * 0.085);
-  const id = hash2(cellX, cellZ);
-  const localX = worldX * 0.085 - cellX - 0.5;
-  const localZ = worldZ * 0.085 - cellZ - 0.5;
-  const box = Math.abs(localX) <= 0.28 + id * 0.12 && Math.abs(localZ) <= 0.18 + hash2(cellX + 3.1, cellZ) * 0.16;
-  return box && id > 0.72 ? 1 : 0;
+  const [along, across] = gridSpace(worldX, worldZ);
+  return streetPatchAmount(along, across, 6.3);
 }
 
 export function oilAmount(worldX: number, worldZ: number): number {
@@ -77,20 +139,47 @@ export function oilAmount(worldX: number, worldZ: number): number {
   return clamp01((n - 0.62) / 0.2);
 }
 
+/** Share of road paint lost to the stones below at mid stone height, away from traffic. */
 export function wornPaintAmount(worldX: number, worldZ: number): number {
-  return clamp01((noise(worldX * 0.55, worldZ * 0.55) - 0.38) / 0.4);
+  const [along, across] = gridSpace(worldX, worldZ);
+  const cloud = wearAt(along / WEAR_METERS, across / WEAR_METERS, 3);
+  const flake = wearAt(along / 2.9, across / 2.9, 3);
+  const loss = PAINT_LOSS[0] + PAINT_LOSS[1] * smooth(0.3, 0.66, cloud);
+  const film = 0.92 + (smooth(loss - 0.16, loss + 0.16, flake * 0.62 + 0.5 * 0.38) - 0.92) * 0.92;
+  return clamp01(1 - film * (1 - crackAmount(worldX, worldZ) * 0.9));
 }
 
-export function racingLineDarkness(worldX: number, worldZ: number): number {
-  const streak = Math.abs(noise(worldX * 0.05, worldZ * 0.28) - 0.5);
-  const center = Math.exp(-worldX * worldX * 0.02);
-  return clamp01((1 - Math.min(1, streak / 0.16)) * 0.35 * (0.55 + 0.45 * center));
+/** Distance from the middle of the lane, and where that puts the tyres and the oil drips. */
+export function lanePosition(across: number, halfWidth: number): { inLane: number; wheel: number; oil: number } {
+  if (Math.abs(across) > halfWidth) return { inLane: 0, wheel: 0, oil: 0 };
+  const lanes = laneCount(halfWidth * 2);
+  const width = (halfWidth * 2) / lanes;
+  const inLane = (fract((across + halfWidth) / width) - 0.5) * width;
+  const track = (Math.abs(inLane) - 0.83) / 0.3;
+  const drip = inLane / 0.36;
+  return { inLane, wheel: Math.exp(-track * track), oil: Math.exp(-drip * drip) };
 }
 
-export function imperfectionCost(quality: Quality): { shaderOctaves: number } {
-  if (quality === "low") return { shaderOctaves: 2 };
-  if (quality === "medium") return { shaderOctaves: 3 };
-  return { shaderOctaves: 4 };
+/** How much oil and, close to a stop line, rubber darkens the lane. Across is metres from the centre of the street. */
+export function racingLineDarkness(across: number, toStopLine: number, halfWidth = LANE_METERS * 1.5): number {
+  const { wheel, oil } = lanePosition(across, halfWidth);
+  const rubber = wheel * (1 - smooth(1, 15, toStopLine));
+  return clamp01(1 - (1 - oil * 0.32) * (1 - rubber * 0.5));
+}
+
+export interface RoadCost {
+  /** Most texture reads one road pixel can make. */
+  reads: number;
+  /** Texture units the road needs, before shadows and reflections. */
+  samplers: number;
+  /** Relief from cracks and tar, which adds three reads. */
+  crackRelief: boolean;
+}
+
+export function roadCost(quality: Quality): RoadCost {
+  if (quality === "low") return { reads: 4, samplers: 3, crackRelief: false };
+  if (quality === "medium") return { reads: 5, samplers: 3, crackRelief: false };
+  return { reads: 8, samplers: 3, crackRelief: true };
 }
 
 export function applyDirtToMaterial(material: THREE.Material, dirt: number): void {

@@ -3,6 +3,15 @@ import * as THREE from "three";
 import type { ShaderUniforms, Surface } from "./types";
 import { SURFACE_KIND } from "./types";
 import { wearMaps } from "./wearMaps";
+import {
+  injectRoadVertex,
+  ROAD_ALBEDO_STEP,
+  ROAD_METALNESS_STEP,
+  ROAD_NORMAL_STEP,
+  ROAD_PARS,
+  ROAD_ROUGHNESS_STEP,
+  type RoadTier,
+} from "./roadShader";
 
 const PATCH_KEY = "toronto-fx-materials-v1";
 
@@ -33,11 +42,10 @@ export function createUniforms(): ShaderUniforms {
     uHasDetail: { value: 0 },
     uTileMeters: { value: 2 },
     uDetailMap: { value: fallbackDetail() },
-    uHasWear: { value: 0 },
-    uAsphaltMap: { value: wearMaps().asphalt },
-    uAsphaltRough: { value: wearMaps().asphaltRough },
-    uDamageMap: { value: wearMaps().damage },
-    uDamageOpacity: { value: wearMaps().damageOpacity },
+    uRoadKind: { value: 0 },
+    uRoadGrain: { value: wearMaps().grain },
+    uRoadWear: { value: wearMaps().wear },
+    uRoadIron: { value: wearMaps().iron },
   };
 }
 
@@ -88,11 +96,6 @@ uniform float uSurfaceKind;
 uniform float uHasDetail;
 uniform float uTileMeters;
 uniform sampler2D uDetailMap;
-uniform float uHasWear;
-uniform sampler2D uAsphaltMap;
-uniform sampler2D uAsphaltRough;
-uniform sampler2D uDamageMap;
-uniform sampler2D uDamageOpacity;
 
 float fxHash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -124,45 +127,12 @@ vec2 fxWarp(vec2 p) {
   vec2 warp = vec2(fxNoise(p * 0.027 + vec2(3.1, 8.4)), fxNoise(p * 0.027 + vec2(14.7, 1.9)));
   return p + (warp - 0.5) * 9.5;
 }
-
-float fxCrack(vec2 w) {
-  float crackA = fxFbm(w * 0.37 + 2.4);
-  float crackB = fxNoise(vec2(w.x * 0.21 + w.y * 0.33, w.y * 0.19 - w.x * 0.28) + 11.6);
-  float ridgeA = 1.0 - abs(crackA * 2.0 - 1.0);
-  float ridgeB = 1.0 - abs(crackB * 2.0 - 1.0);
-  float crackMask = smoothstep(0.38, 0.62, fxNoise(w * 0.068 + 5.8));
-  float cracks = max(smoothstep(0.78, 0.93, ridgeA), smoothstep(0.80, 0.94, ridgeB) * 0.85);
-  float lip = max(smoothstep(0.80, 0.88, ridgeA), smoothstep(0.82, 0.90, ridgeB) * 0.7) * crackMask;
-  return clamp(cracks * crackMask * 1.25 + lip * 0.15, 0.0, 1.0);
-}
-
-float fxPatch(vec2 w) {
-  return smoothstep(0.54, 0.64, fxNoise(w * 0.048 + vec2(3.1, 7.4)));
-}
-
-float fxOil(vec2 w) {
-  return smoothstep(0.48, 0.66, fxFbm(w * 0.09 + vec2(9.4, 2.2)));
-}
-
-float fxPolish(vec2 w) {
-  float streakX = fxNoise(vec2(w.x * 0.032, w.y * 0.26) + 4.6);
-  float streakZ = fxNoise(vec2(w.x * 0.26, w.y * 0.032) + 9.1);
-  float tire = smoothstep(0.60, 0.79, max(streakX, streakZ));
-  return tire * (0.55 + 0.45 * fxNoise(w * 0.055 + 1.7));
-}
 `;
 
-// CPU rasterizers use the baked wear maps in place of multi-octave noise.
+// CPU rasterizers skip the noise on everything but the road, which has its own baked wear.
 const BAKED_WEAR = `
 {
-  vec2 p = vFxWorldPos.xz;
   float up = clamp(vFxWorldNormal.y, 0.0, 1.0);
-  if (uHasWear > 0.5) {
-    vec3 wear = texture2D(uAsphaltMap, p / 5.0).rgb;
-    float damage = texture2D(uDamageOpacity, p / 12.0).r;
-    diffuseColor.rgb *= mix(vec3(1.0), wear + 0.3, 0.55 * uImperfection);
-    diffuseColor.rgb *= 1.0 - damage * 0.3 * uImperfection;
-  }
   diffuseColor.rgb *= 1.0 - 0.25 * uWetness * up - uDirt * 0.2;
   diffuseColor.rgb *= 1.0 - 0.15 * uFacadeGrime * exp(-abs(vFxWorldPos.y) * 0.12);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.88, 0.94), up * uSnow);
@@ -184,57 +154,13 @@ const FRAGMENT_ALBEDO = `
   }
   vec2 xz = vFxWorldPos.xz;
   vec2 wxz = fxWarp(xz);
-  float wetNow = clamp(uWetness, 0.0, 1.0);
-  float hfFade = distFade * (1.0 - smoothstep(22.0, 78.0, dist));
   float midFade = distFade * (1.0 - smoothstep(48.0, 130.0, dist));
-  float cracks = fxCrack(wxz) * hfFade;
-  float patches = fxPatch(wxz);
-  float patchSeam = max(0.0, patches - smoothstep(0.76, 0.82, fxNoise(wxz * 0.048 + vec2(3.1, 7.4))));
-  float patchTone = fxHash(floor(wxz * 0.048 + vec2(3.1, 7.4)));
-  float oil = fxOil(wxz) * mix(0.40, 1.0, midFade);
-  float polish = fxPolish(wxz) * midFade;
   float streak = smoothstep(0.55, 0.9, fxFbm(vec2(wxz.x * 0.12, vFxWorldPos.y * 0.35)));
   float edge = pow(1.0 - abs(nWorld.y), 1.45);
   float edgeDirt = edge * (0.42 + 0.58 * fxFbm(wxz * 0.19 + 12.8));
 
   if (uImperfection > 0.001) {
-    if (uSurfaceKind < 1.5) {
-      float grain = fxFbm(wxz * 3.4);
-      diffuseColor.rgb *= 0.90 + grain * 0.16 * hfFade;
-      diffuseColor.rgb *= 0.72;
-      diffuseColor.rgb *= 1.0 - cracks * (0.78 + wetNow * 0.12) * uImperfection;
-      diffuseColor.rgb *= 1.0 + cracks * 0.08 * uImperfection;
-      vec3 patchCol = diffuseColor.rgb * mix(vec3(1.34, 1.26, 1.12), vec3(0.58, 0.56, 0.52), patchTone);
-      diffuseColor.rgb = mix(diffuseColor.rgb, patchCol, patches * 0.88 * uImperfection);
-      diffuseColor.rgb *= 1.0 - patchSeam * 0.36 * uImperfection;
-      vec3 oilCol = mix(vec3(0.03, 0.026, 0.022), vec3(0.012, 0.011, 0.01), wetNow * up);
-      diffuseColor.rgb = mix(diffuseColor.rgb, oilCol, oil * mix(0.74, 0.9, wetNow * up) * uImperfection);
-      diffuseColor.rgb *= 1.0 - polish * 0.34 * uImperfection;
-      if (uHasWear > 0.5) {
-        vec3 photo = texture2D(uAsphaltMap, wxz / 2.5).rgb;
-        photo = pow(max(photo, vec3(0.001)), vec3(1.35)) * 1.85;
-        diffuseColor.rgb *= mix(vec3(1.0), photo, 0.78 * max(hfFade, 0.45) * uImperfection);
-        vec2 cell = floor(wxz / 8.5);
-        float pick = fxHash(cell);
-        if (pick > 0.34) {
-          vec2 local = fract(wxz / 8.5);
-          float angle = fxHash(cell + 4.7) * 6.28318;
-          float cs = cos(angle);
-          float sn = sin(angle);
-          local = vec2(local.x * cs - local.y * sn, local.x * sn + local.y * cs) * 0.5 + 0.5;
-          float mask = texture2D(uDamageOpacity, local).r;
-          vec3 damage = texture2D(uDamageMap, local).rgb * vec3(0.34, 0.33, 0.31);
-          float place = smoothstep(0.34, 0.55, pick) * max(midFade, 0.55);
-          diffuseColor.rgb = mix(diffuseColor.rgb, damage, mask * place * 0.86 * uImperfection);
-        }
-      }
-    } else if (uSurfaceKind > 16.5 && uSurfaceKind < 17.5) {
-      float worn = 0.22 + 0.78 * smoothstep(0.28, 0.62, fxFbm(wxz * 0.48 + 17.2));
-      worn = max(worn, smoothstep(0.40, 0.72, fxFbm(wxz * 1.35 + 6.4)) * 0.9);
-      worn *= max(hfFade, 0.7);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.10, 0.10, 0.09), min(1.0, 0.35 + worn) * uImperfection);
-      diffuseColor.a *= 1.0 - worn * 0.35 * uImperfection;
-    } else if (uSurfaceKind > 1.5 && uSurfaceKind < 2.5) {
+    if (uSurfaceKind > 1.5 && uSurfaceKind < 2.5) {
       float pour = fxFbm(wxz * 0.11 + 4.2);
       diffuseColor.rgb *= 0.95 + pour * 0.08 * midFade;
       diffuseColor.rgb *= 1.0 - edgeDirt * 0.48 * uImperfection;
@@ -280,38 +206,10 @@ const FRAGMENT_ROUGHNESS = `
   roughnessFactor = mix(roughnessFactor, max(0.08, roughnessFactor * 0.28), wet);
   float snow = clamp(uSnow, 0.0, 1.0) * smoothstep(0.35, 0.85, up);
   roughnessFactor = mix(roughnessFactor, 0.62, snow);
-  if (uImperfection > 0.001) {
-    vec2 xzR = vFxWorldPos.xz;
-    float distR = length(cameraPosition - vFxWorldPos);
-    float distFadeR = clamp(uDetailFade, 0.0, 1.0) * (1.0 - smoothstep(36.0, 150.0, distR));
-    float hfFadeR = distFadeR * (1.0 - smoothstep(22.0, 78.0, distR));
-    float midFadeR = distFadeR * (1.0 - smoothstep(48.0, 130.0, distR));
-    if (uSurfaceKind < 1.5) {
-      vec2 wxzR = fxWarp(xzR);
-      float cracksR = fxCrack(wxzR) * hfFadeR;
-      float patchesR = fxPatch(wxzR);
-      float oilR = fxOil(wxzR) * mix(0.40, 1.0, midFadeR);
-      float polishR = fxPolish(wxzR) * midFadeR;
-      roughnessFactor = mix(roughnessFactor, min(0.98, roughnessFactor + 0.08), cracksR * 0.7 * uImperfection);
-      roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.94, patchesR * 0.45 * uImperfection);
-      roughnessFactor = mix(roughnessFactor, max(0.18, roughnessFactor * 0.72), polishR * 0.55 * uImperfection);
-      if (uHasWear > 0.5) {
-        float photoRough = texture2D(uAsphaltRough, wxzR / 2.5).r;
-        roughnessFactor = mix(roughnessFactor, photoRough, 0.45 * uImperfection);
-      }
-      float oilRough = mix(0.26, 0.08, wet);
-      roughnessFactor = mix(roughnessFactor, oilRough, oilR * mix(0.72, 0.92, wet) * uImperfection);
-    } else if (uSurfaceKind > 16.5 && uSurfaceKind < 17.5) {
-      vec2 wornUv = fxWarp(xzR);
-      float wornR = smoothstep(0.42, 0.76, fxFbm(wornUv * 0.48 + 17.2));
-      wornR = max(wornR, smoothstep(0.58, 0.86, fxFbm(wornUv * 1.35 + 6.4)) * 0.72);
-      wornR *= hfFadeR;
-      roughnessFactor = mix(roughnessFactor, min(0.92, roughnessFactor + 0.18), wornR * 0.7 * uImperfection);
-    } else if (uSurfaceKind > 1.5 && uSurfaceKind < 2.5) {
-      float edgeR = pow(1.0 - abs(normalize(vFxWorldNormal).y), 1.45);
-      float dirtR = edgeR * (0.42 + 0.58 * fxFbm(fxWarp(xzR) * 0.19 + 12.8));
-      roughnessFactor = mix(roughnessFactor, min(0.96, roughnessFactor + 0.06), dirtR * 0.55 * uImperfection);
-    }
+  if (uImperfection > 0.001 && uSurfaceKind > 1.5 && uSurfaceKind < 2.5) {
+    float edgeR = pow(1.0 - abs(normalize(vFxWorldNormal).y), 1.45);
+    float dirtR = edgeR * (0.42 + 0.58 * fxFbm(fxWarp(vFxWorldPos.xz) * 0.19 + 12.8));
+    roughnessFactor = mix(roughnessFactor, min(0.96, roughnessFactor + 0.06), dirtR * 0.55 * uImperfection);
   }
 }
 `;
@@ -320,7 +218,7 @@ const FRAGMENT_METALNESS = `
 {
   float up = clamp(normalize(vFxWorldNormal).y, 0.0, 1.0);
   float wet = clamp(uWetness, 0.0, 1.0) * up;
-  if (uSurfaceKind < 1.5 || (uSurfaceKind > 1.5 && uSurfaceKind < 4.5)) {
+  if (uSurfaceKind < 4.5) {
     metalnessFactor = mix(metalnessFactor, min(0.18, metalnessFactor + 0.12), wet);
   }
 }
@@ -382,10 +280,13 @@ export function patchMaterialShader(
   material: THREE.Material,
   uniforms: ShaderUniforms,
   surface: Surface | string,
+  roadTier: RoadTier = 1,
 ): void {
   const std = material as THREE.MeshStandardMaterial;
   if (!("roughness" in std)) return;
   uniforms.uSurfaceKind.value = surfaceKindOf(surface);
+  const road = surface === "asphalt" || surface === "paint";
+  if (surface === "paint") uniforms.uRoadKind.value = 1;
   const previousCompile = std.onBeforeCompile;
   const previousKey = std.customProgramCacheKey.bind(std);
   std.onBeforeCompile = (shader, renderer) => {
@@ -414,23 +315,33 @@ export function patchMaterialShader(
     Object.assign(shader.uniforms, uniforms);
     injectVertex(shader);
     if (!shader.fragmentShader.includes("uSurfaceKind")) {
+      const tier = baked ? 0 : roadTier;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <common>",
-        `#include <common>\n${FRAGMENT_PARS}`,
+        `#include <common>\n${FRAGMENT_PARS}${road ? `#define FX_ROAD_TIER ${tier}\n${ROAD_PARS}` : ""}`,
       );
-      shader.fragmentShader = shader.fragmentShader.replace(
-        "#include <map_fragment>",
-        `#include <map_fragment>\n${baked ? BAKED_WEAR : FRAGMENT_ALBEDO}`,
-      );
+      if (road) {
+        injectRoadVertex(shader);
+        // Vertex colour carries the paint and asphalt tint, so wear goes on after it.
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <color_fragment>", `#include <color_fragment>\n${ROAD_ALBEDO_STEP}`)
+          .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>\n${ROAD_NORMAL_STEP}`);
+      } else {
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          `#include <map_fragment>\n${baked ? BAKED_WEAR : FRAGMENT_ALBEDO}`,
+        );
+      }
+      const roughness = road ? ROAD_ROUGHNESS_STEP : baked ? "roughnessFactor *= 1.0 - 0.65 * uWetness;" : FRAGMENT_ROUGHNESS;
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <roughnessmap_fragment>",
-        `#include <roughnessmap_fragment>\n${baked ? "roughnessFactor *= 1.0 - 0.65 * uWetness;" : FRAGMENT_ROUGHNESS}`,
+        `#include <roughnessmap_fragment>\n${roughness}`,
       );
       const packed = sharesPackedMap(std);
       if (packed) shader.fragmentShader = shader.fragmentShader.replace("#include <metalnessmap_pars_fragment>", "");
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <metalnessmap_fragment>",
-        `${packed ? PACKED_METALNESS : "#include <metalnessmap_fragment>"}\n${FRAGMENT_METALNESS}`,
+        `${packed ? PACKED_METALNESS : "#include <metalnessmap_fragment>"}\n${road ? ROAD_METALNESS_STEP : FRAGMENT_METALNESS}`,
       );
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <lights_fragment_end>",
@@ -438,7 +349,7 @@ export function patchMaterialShader(
       );
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear11|sss5${sharesPackedMap(std) ? "|packed" : ""}`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear12|sss5${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
   std.needsUpdate = true;
   // Three clones userData via JSON. Keep live samplers out of that serialization.
   Object.defineProperty(std.userData, "fxUniforms", { value: uniforms, configurable: true });

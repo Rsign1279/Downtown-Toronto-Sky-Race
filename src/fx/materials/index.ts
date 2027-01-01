@@ -1,13 +1,13 @@
 import { softwareRenderer } from "../../render/software";
 import { applyMaterials, refreshBevels, restoreScene, syncLiveMaterials, type ApplyStats } from "./apply";
 import { bevelBox, CAMERA_BEVEL_STEP } from "./bevel";
-import { createDirtState, dirtAmount, resetDirt, stepDirt } from "./imperfections";
+import { createDirtState, dirtAmount, resetDirt, roadCost, stepDirt, type RoadCost } from "./imperfections";
 import { sssGate } from "./sss";
 import { disposeLibrary, ensureMaps, getMaterial, librarySize } from "./library";
 import { mountPanel, loadToggles, saveToggles, type MaterialsToggles } from "./panel";
 import { disposeMaps, mapStats } from "./textures";
 import { disposeFoliage, ensureFoliage } from "./foliage";
-import { disposeWearMaps, loadWearMaps, wearMapBytes } from "./wearMaps";
+import { disposeWearMaps, ensureWearMaps, wearMapBytes } from "./wearMaps";
 import type { FxContext, FxModule, FxState, Quality } from "./types";
 
 export { getMaterial } from "./library";
@@ -22,6 +22,7 @@ export interface MaterialsModule extends FxModule {
     snow: number;
     textureBytes: number;
     textureCount: number;
+    road: RoadCost;
   };
   refresh(): void;
   resetRaceDirt(): void;
@@ -74,8 +75,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
     ctx.camera.getWorldPosition(lastBevelCamera);
   };
 
+  ensureWearMaps(anisotropy);
   apply();
-  void loadWearMaps(anisotropy).then(() => apply());
   if (typeof document !== "undefined") {
     panel = mountPanel(toggles, () => apply());
   }
@@ -134,7 +135,8 @@ export function createModule(ctx: FxContext): MaterialsModule {
         wetness,
         snow,
         textureBytes: maps.bytes + wearMapBytes(),
-        textureCount: maps.count + (wearMapBytes() > 0 ? 4 : 0),
+        textureCount: maps.count + (wearMapBytes() > 0 ? 3 : 0),
+        road: roadCost(softwareRenderer(ctx.renderer) ? "low" : quality),
       };
     },
     resetRaceDirt() {

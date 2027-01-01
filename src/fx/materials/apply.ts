@@ -17,6 +17,7 @@ import { getMaterial } from "./library";
 import { getSurfaceMaps, tileMeters } from "./textures";
 import { createUniforms, patchMaterialShader, uniformsOf } from "./shader";
 import { wearMaps } from "./wearMaps";
+import type { RoadTier } from "./roadShader";
 import { enableSss } from "./sss";
 import type { Quality } from "./types";
 
@@ -31,6 +32,18 @@ export interface ApplyStats {
 interface MeshBackup {
   material: THREE.Material | THREE.Material[];
   geometry: THREE.BufferGeometry;
+}
+
+const PAINTED_ROAD = new Set(["crosswalks", "bike-lanes", "red-transit-lanes"]);
+
+/** Matches uRoadKind in the road shader. */
+function roadKind(mesh: THREE.Mesh): number {
+  if (PAINTED_ROAD.has(mesh.name)) return 1;
+  return mesh.userData.kind === "ground" ? 2 : 0;
+}
+
+function roadTier(quality: Quality): RoadTier {
+  return quality === "high" ? 2 : quality === "medium" ? 1 : 0;
 }
 
 const backups = new WeakMap<THREE.Mesh, MeshBackup>();
@@ -121,7 +134,13 @@ function upgradeMaterial(
     skipMaps: !hasUv || Boolean(std.map),
   }).clone();
   const uniforms = createUniforms();
-  if (!std.map && quality !== "low") {
+  // The road shader brings its own grain, slope and roughness, which also saves three texture units.
+  const road = surface === "asphalt" || surface === "paint";
+  if (road) {
+    next.normalMap = null;
+    next.roughnessMap = null;
+  }
+  if (!road && !std.map && quality !== "low") {
     const maps = getSurfaceMaps(surface, quality === "high" ? 8 : 4, quality);
     if (maps.map) {
       uniforms.uHasDetail.value = 1;
@@ -130,11 +149,11 @@ function upgradeMaterial(
     }
     if (hasUv && maps.normalMap && !next.normalMap) {
       next.normalMap = maps.normalMap;
-      next.normalScale = new THREE.Vector2(surface === "asphalt" ? 0.55 : 0.7, surface === "asphalt" ? 0.55 : 0.7);
+      next.normalScale = new THREE.Vector2(0.7, 0.7);
     }
     if (hasUv && maps.roughnessMap && !next.roughnessMap) next.roughnessMap = maps.roughnessMap;
   }
-  patchMaterialShader(next, uniforms, surface);
+  patchMaterialShader(next, uniforms, surface, roadTier(quality));
   next.userData.windows = std.userData.windows;
   next.userData.shared = false;
   if (std.map) {
@@ -142,7 +161,8 @@ function upgradeMaterial(
     next.map.anisotropy = Math.max(next.map.anisotropy, quality === "high" ? 8 : 4);
   }
   if (std.emissiveMap) next.emissiveMap = std.emissiveMap;
-  if (std.vertexColors) next.vertexColors = true;
+  // Snow switches vertex colours off on the plain road material. The road shader lays its own snow.
+  if (std.vertexColors || mesh.geometry.hasAttribute("aRoad")) next.vertexColors = true;
   if (std.emissive) next.emissive.copy(std.emissive);
   next.emissiveIntensity = std.emissiveIntensity;
   next.alphaTest = std.alphaTest;
@@ -231,11 +251,10 @@ export function applyMaterials(
       uniforms.uFacadeGrime.value = facade && features.imperfections ? 1 : 0;
       uniforms.uDetailFade.value = quality === "low" ? 0.35 : quality === "medium" ? 0.7 : 1;
       const wear = wearMaps();
-      uniforms.uHasWear.value = wear.ready && features.imperfections && surface === "asphalt" ? 1 : 0;
-      uniforms.uAsphaltMap.value = wear.asphalt;
-      uniforms.uAsphaltRough.value = wear.asphaltRough;
-      uniforms.uDamageMap.value = wear.damage;
-      uniforms.uDamageOpacity.value = wear.damageOpacity;
+      uniforms.uRoadGrain.value = wear.grain;
+      uniforms.uRoadWear.value = wear.wear;
+      uniforms.uRoadIron.value = wear.iron;
+      if (surface === "asphalt") uniforms.uRoadKind.value = roadKind(mesh);
       enableSss(material, surface, features.sss);
       if (features.sss && uniforms.uSss.value > 0) {
         stats.sss += 1;
@@ -329,7 +348,9 @@ export function syncLiveMaterials(root: THREE.Object3D, wetness: number, snow: n
       const std = material as THREE.MeshStandardMaterial;
       if (!std.isMeshStandardMaterial) continue;
       if (mesh.userData.surface === "asphalt" || mesh.name === "roads") {
-        std.color.setRGB(0.62, 0.64, 0.66);
+        // Weather tints on the plain material would count twice here. Open ground keeps its darker tone.
+        if (mesh.userData.kind === "ground") std.color.setRGB(0.62, 0.64, 0.66);
+        else std.color.setRGB(1, 1, 1);
       } else if (original && std.color && original.color) {
         std.color.copy(original.color);
       }

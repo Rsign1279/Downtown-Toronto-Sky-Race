@@ -102,11 +102,11 @@ export interface ShaderUniforms {
   uHasDetail: { value: number };
   uTileMeters: { value: number };
   uDetailMap: { value: THREE.Texture | null };
-  uHasWear: { value: number };
-  uAsphaltMap: { value: THREE.Texture | null };
-  uAsphaltRough: { value: THREE.Texture | null };
-  uDamageMap: { value: THREE.Texture | null };
-  uDamageOpacity: { value: THREE.Texture | null };
+  /** 0 for a street, 1 for paint on a street, 2 for open paved ground. */
+  uRoadKind: { value: number };
+  uRoadGrain: { value: THREE.Texture | null };
+  uRoadWear: { value: THREE.Texture | null };
+  uRoadIron: { value: THREE.Texture | null };
 }
 
 export const SURFACE_KIND: Record<string, number> = {

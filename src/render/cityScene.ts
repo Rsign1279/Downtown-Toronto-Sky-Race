@@ -1,7 +1,9 @@
 import * as THREE from "three";
-import { CITY, landmarkById, type CityBuilding, type CityCircuit } from "../world/cityData";
+import { CITY, landmarkById, type CityBuilding, type CityCircuit, type CityRoad } from "../world/cityData";
 import { CITY_BOUNDS, circuitEdges } from "../world/cityWorld";
 import type { World } from "../sim/world";
+import { ROAD_ALBEDO } from "../fx/materials/roadWear";
+import { cityRoadSpace, laneCount, pieceAt, pieceEdge, type RoadPiece } from "./roadSpace";
 
 export interface CityRenderStats {
   drawCalls: number;
@@ -17,6 +19,10 @@ class MeshAccum {
   uvs: number[] = [];
   colors: number[] = [];
   indices: number[] = [];
+  /** Road space per vertex: along, across, half width, distance to an intersection. Empty for other meshes. */
+  road: number[] = [];
+  /** Street direction, then position across and along a painted mark. */
+  roadDir: number[] = [];
 
   get empty(): boolean {
     return this.indices.length === 0;
@@ -75,6 +81,10 @@ class MeshAccum {
     geometry.setAttribute("normal", new THREE.Float32BufferAttribute(this.normals, 3));
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(this.uvs, 2));
     geometry.setAttribute("color", new THREE.Float32BufferAttribute(this.colors, 3));
+    if (this.road.length > 0) {
+      geometry.setAttribute("aRoad", new THREE.Float32BufferAttribute(this.road, 4));
+      geometry.setAttribute("aRoadDir", new THREE.Float32BufferAttribute(this.roadDir, 4));
+    }
     geometry.setIndex(this.indices);
     geometry.computeBoundingSphere();
     return geometry;
@@ -229,45 +239,80 @@ function addCurb(accum: MeshAccum, pts: number[], width: number, color: THREE.Co
   }
 }
 
-function addLaneMarks(accum: MeshAccum, pts: number[], color: THREE.Color): void {
-  let carry = 0;
-  for (let i = 0; i < pts.length - 2; i += 2) {
-    const ax = pts[i]!;
-    const az = pts[i + 1]!;
-    const bx = pts[i + 2]!;
-    const bz = pts[i + 3]!;
-    const dx = bx - ax;
-    const dz = bz - az;
-    const len = Math.hypot(dx, dz);
-    if (len < 0.2) continue;
-    const ux = dx / len;
-    const uz = dz / len;
-    const nx = -uz * 0.08;
-    const nz = ux * 0.08;
-    let dist = 0;
-    let guard = 0;
-    while (dist < len && guard < 4000) {
-      guard += 1;
-      const dash = 3.2;
-      const gap = 4.4;
-      const period = dash + gap;
-      const phase = (carry + dist) % period;
-      const before = dist;
-      if (phase < dash) {
-        const start = dist;
-        const end = Math.min(len, dist + Math.max(0.2, dash - phase));
-        const x0 = ax + ux * start;
-        const z0 = az + uz * start;
-        const x1 = ax + ux * end;
-        const z1 = az + uz * end;
-        accum.quad(x0 + nx, 0.05, z0 + nz, x1 + nx, 0.05, z1 + nz, x1 - nx, 0.05, z1 - nz, x0 - nx, 0.05, z0 - nz, color);
-        dist = end;
-      } else {
-        dist += Math.max(0.2, period - phase);
-      }
-      if (dist <= before) dist = before + 0.25;
+/** A strip of one road piece, carrying road space so wear follows the street. */
+function addRoadStrip(
+  accum: MeshAccum, piece: RoadPiece, half: number, f0: number, f1: number,
+  side0: number, side1: number, y: number, color: THREE.Color, edge0: number, edge1: number, mark = 0,
+): void {
+  const base = accum.positions.length / 3;
+  const along = (f: number) => piece.along0 + (piece.along1 - piece.along0) * f;
+  const length = Math.abs(piece.along1 - piece.along0) * (f1 - f0);
+  for (const [f, side, edge, u, v] of [
+    [f0, side1, edge0, 0, 1], [f1, side1, edge1, 1, 1], [f1, side0, edge1, 1, -1], [f0, side0, edge0, 0, -1],
+  ] as const) {
+    const [x, z] = pieceAt(piece, f, side);
+    accum.vertex(x, y, z, 0, 1, 0, along(f) * 0.04, side * half * 0.04, color);
+    accum.road.push(along(f), side * half * piece.sign, half, edge);
+    accum.roadDir.push(piece.ux * piece.sign, piece.uz * piece.sign, v * mark, mark * u * length);
+  }
+  accum.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+}
+
+function addAsphalt(accum: MeshAccum, pieces: RoadPiece[], width: number, color: THREE.Color): void {
+  for (const piece of pieces) {
+    for (let i = 1; i < piece.stations.length; i++) {
+      const a = piece.stations[i - 1]!;
+      const b = piece.stations[i]!;
+      addRoadStrip(accum, piece, width * 0.5, a.f, b.f, -1, 1, 0.035, color, a.edge, b.edge);
     }
-    carry += len;
+  }
+}
+
+const MARK_HALF = 0.07;
+const DASH = 3;
+const DASH_PERIOD = 9;
+
+/** Yellow centre lines on two way streets and broken white lines between lanes. Paint stops at intersections. */
+function addLaneMarks(accum: MeshAccum, pieces: RoadPiece[], road: CityRoad, white: THREE.Color, yellow: THREE.Color): void {
+  const half = road.width * 0.5;
+  const lanes = laneCount(road.width);
+  const centre = Math.round(lanes / 2);
+  for (const piece of pieces) {
+    const span = Math.abs(piece.along1 - piece.along0);
+    const line = (offset: number, from: number, to: number, color: THREE.Color) => {
+      const edge0 = pieceEdge(piece, from);
+      const edge1 = pieceEdge(piece, to);
+      const side = (offset * piece.sign) / half;
+      const w = MARK_HALF / half;
+      addRoadStrip(accum, piece, half, from, to, side - w, side + w, 0.05, color, edge0, edge1, 1);
+    };
+    for (let i = 1; i < piece.stations.length; i++) {
+      const a = piece.stations[i - 1]!;
+      const b = piece.stations[i]!;
+      if (a.edge + b.edge <= 0) continue;
+      for (let lane = 1; lane < lanes; lane++) {
+        const offset = -half + (lane * road.width) / lanes;
+        const median = !road.oneway && lane === centre;
+        if (median && lanes > 3) {
+          line(offset - 0.13, a.f, b.f, yellow);
+          line(offset + 0.13, a.f, b.f, yellow);
+          continue;
+        }
+        // Dash phase follows the street, so it carries on across pieces.
+        const s0 = piece.along0 + piece.sign * span * a.f;
+        const s1 = piece.along0 + piece.sign * span * b.f;
+        const low = Math.min(s0, s1);
+        const high = Math.max(s0, s1);
+        for (let n = Math.floor(low / DASH_PERIOD); n * DASH_PERIOD < high; n++) {
+          const d0 = Math.max(low, n * DASH_PERIOD);
+          const d1 = Math.min(high, n * DASH_PERIOD + DASH);
+          if (d1 - d0 < 0.15) continue;
+          const f0 = ((d0 - piece.along0) * piece.sign) / span;
+          const f1 = ((d1 - piece.along0) * piece.sign) / span;
+          line(offset, Math.min(f0, f1), Math.max(f0, f1), median ? yellow : white);
+        }
+      }
+    }
   }
 }
 
@@ -770,17 +815,20 @@ export function buildCityGroup(world: World): THREE.Group {
   const marks = new MeshAccum();
   const rails = new MeshAccum();
   const sidewalkColor = new THREE.Color(0xb7b1a6);
-  const asphaltColor = new THREE.Color(0x3c4148);
+  const asphaltColor = new THREE.Color().setRGB(...ROAD_ALBEDO);
   const curbColor = new THREE.Color(0x9a9488);
   const markColor = new THREE.Color(0xe7e2d4);
+  const centreColor = new THREE.Color(0xf0bf52);
   const railColor = new THREE.Color(0x8d9398);
-  for (const road of CITY.roads) {
+  const roadSpace = cityRoadSpace();
+  CITY.roads.forEach((road, index) => {
+    const pieces = roadSpace[index]!;
     addRibbon(sidewalk, road.pts, road.width, 0.015, sidewalkColor, 2.3);
-    addRibbon(asphalt, road.pts, road.width, 0.035, asphaltColor);
+    addAsphalt(asphalt, pieces, road.width, asphaltColor);
     addCurb(curb, road.pts, road.width, curbColor);
-    if (road.kind !== "motorway" && road.kind !== "motorway_link") addLaneMarks(marks, road.pts, markColor);
+    if (road.kind !== "motorway" && road.kind !== "motorway_link") addLaneMarks(marks, pieces, road, markColor, centreColor);
     if (road.tram) addRails(rails, road.pts, railColor);
-  }
+  });
   const roadMat = (roughness: number) => new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness });
   for (const mesh of [
     meshFrom(sidewalk, roadMat(0.92), "sidewalks"),
