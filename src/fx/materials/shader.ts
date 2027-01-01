@@ -2,7 +2,7 @@ import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import type { ShaderUniforms, Surface } from "./types";
 import { SURFACE_KIND } from "./types";
-import { LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_TINT, sssApplies } from "./translucency";
+import { LEAF_ALBEDO, LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_SKY, LEAF_THROUGH, LEAF_TINT, sssApplies } from "./translucency";
 import {
   hasSkyMirror,
   PAINT_COVER_STEP,
@@ -45,6 +45,7 @@ export function createUniforms(): ShaderUniforms {
     uSssGate: { value: 0 },
     uSssReach: { value: 0.0025 },
     uEdgeWear: { value: 0 },
+    uCrown: { value: new THREE.Vector2() },
     uThickness: { value: 0.35 },
     uFacadeGrime: { value: 0 },
     uDetailFade: { value: 1 },
@@ -101,6 +102,7 @@ uniform float uSss;
 uniform float uSssGate;
 uniform float uSssReach;
 uniform float uEdgeWear;
+uniform vec2 uCrown;
 uniform float uThickness;
 uniform float uFacadeGrime;
 uniform float uDetailFade;
@@ -136,9 +138,9 @@ float fxFbm(vec2 p) {
   return s;
 }
 
-// The rounded nose of a kerb or barrier, found by its slope. Flat tops and faces are left alone.
+// The rounded nose of a kerb or barrier, found by its slope. The flat top keeps a little of it and the face none.
 float fxNose(float rise) {
-  return uEdgeWear * uImperfection * smoothstep(0.12, 0.4, rise) * (1.0 - smoothstep(0.9, 0.99, rise));
+  return uEdgeWear * uImperfection * smoothstep(0.12, 0.4, rise) * (1.0 - 0.55 * smoothstep(0.9, 0.99, rise));
 }
 
 vec2 fxWarp(vec2 p) {
@@ -185,7 +187,10 @@ const FRAGMENT_ALBEDO = `
       diffuseColor.rgb *= 1.0 - streak * 0.16 * uImperfection * (1.0 - up);
       float joint = 1.0 - smoothstep(0.02, 0.08, abs(fract(wxz.x * 0.5) - 0.5));
       diffuseColor.rgb *= 1.0 - joint * 0.12 * uImperfection * up;
-      diffuseColor.rgb = min(diffuseColor.rgb * (1.0 + 0.2 * fxNose(up)), vec3(0.72));
+      // Kerb stones hold the gutter's dirt everywhere but on the nose, which tyres and shoes keep clean.
+      float grimy = uEdgeWear * uImperfection;
+      diffuseColor.rgb *= 1.0 - grimy * mix(0.5, 0.12, up);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.75, 0.72), fxNose(up) * 0.9);
     } else if (uSurfaceKind > 2.5 && uSurfaceKind < 4.5) {
       float baseDirt = (1.0 - smoothstep(0.0, 3.2, vFxWorldPos.y)) * 0.28;
       diffuseColor.rgb *= 1.0 - streak * 0.28 * uImperfection * (1.0 - up);
@@ -244,39 +249,68 @@ const FRAGMENT_METALNESS = `
 }
 `;
 
-// leafGlow in sss.ts is the same sum on the CPU.
-const FRAGMENT_SSS = `
-#if NUM_DIR_LIGHTS > 0
+// A card seen along its edge squeezes its leaves into a dark vertical streak. Its crossed twin faces the camera,
+// so the thin one can go. Trunks sit in the same mesh and are told apart by colour: no bark is greener than it is red.
+const LEAF_CARD_STEP = `
+float fxLeaf = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) / max(diffuseColor.g, 0.001) * 8.0, 0.0, 1.0);
 {
-  if (uSss > 0.001 && uSssGate > 0.001) {
-    vec3 lightDir = directionalLights[0].direction;
-    float behind = clamp(0.2 - dot(geometryNormal, lightDir) * 0.8, 0.0, 1.0);
-    float ahead = clamp(-dot(geometryViewDir, lightDir), 0.0, 1.0);
-    bool leaf = uSurfaceKind > ${SURFACE_KIND.foliage! - 0.5} && uSurfaceKind < ${SURFACE_KIND.foliage! + 0.5};
-    float forward = leaf ? 0.35 + ${LEAF_FORWARD.toFixed(2)} * pow(ahead, ${LEAF_FORWARD_POWER.toFixed(1)}) : 0.3;
-    float amount = exp(-max(0.04, uThickness) * 2.4) * behind * forward * uSss * uSssGate;
-    vec3 through = diffuseColor.rgb;
-    if (leaf) {
-      // Trunks and twigs share the material. They are browner than any leaf and let nothing through.
-      float green = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) / max(diffuseColor.g, 0.001) * 8.0, 0.0, 1.0);
-      through *= vec3(${LEAF_TINT.map((value) => value.toFixed(2)).join(", ")}) * green;
+  vec3 face = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  float square = abs(dot(face, normalize(vViewPosition)));
+  diffuseColor.a *= mix(1.0, smoothstep(0.12, 0.5, square), fxLeaf * uCrown.y);
+  diffuseColor.rgb *= mix(1.0, ${LEAF_ALBEDO.toFixed(2)}, fxLeaf);
+}
+`;
+
+// Flat cards each take the light as one panel. Leaning them on a round crown shades the tree as one body.
+const CROWN_VERTEX = `
+#include <beginnormal_vertex>
+#ifdef USE_INSTANCING
+  vec3 fxCrown = vec3(position.x, (position.y - uCrown.x) * 0.9 + 0.6, position.z);
+  objectNormal = mix(objectNormal, normalize(fxCrown + 1e-4), uCrown.y * step(uCrown.x * 0.45, position.y));
+#endif
+`;
+// Those normals already point out of the crown, so the back of a card must not turn them round.
+const CROWN_NORMAL = `
+#include <normal_fragment_begin>
+#ifdef DOUBLE_SIDED
+  normal *= mix(1.0, faceDirection, step(0.5, uCrown.y * fxLeaf));
+  nonPerturbedNormal = normal;
+#endif
+`;
+
+// leafGlow in sss.ts is the same sum on the CPU.
+const sssStep = (leaf: boolean) => `
+#if NUM_DIR_LIGHTS > 0
+if (uSss > 0.001 && uSssGate > 0.001) {
+  vec3 lightDir = directionalLights[0].direction;
+  float ahead = clamp(-dot(geometryViewDir, lightDir), 0.0, 1.0);
+  float behind = clamp(0.45 - dot(geometryNormal, lightDir) * 0.6, 0.0, 1.0);
+  float amount = exp(-max(0.04, uThickness) * 2.4) * behind * uSss * uSssGate;
+  float reach = 0.0;
+  vec3 through = diffuseColor.rgb;
+  ${leaf ? `float rim = 1.0 - clamp(abs(dot(geometryNormal, geometryViewDir)), 0.0, 1.0);
+    amount *= ${LEAF_FORWARD.toFixed(2)} * pow(ahead, ${LEAF_FORWARD_POWER.toFixed(1)}) * (${LEAF_CORE.toFixed(2)} + ${LEAF_RIM.toFixed(2)} * rim * rim);
+    vec3 tint = vec3(${LEAF_TINT.map((value) => value.toFixed(2)).join(", ")}) * fxLeaf;
+    // Pale young leaves pass more than dark ones, which keeps single leaves apart in the glow.
+    through = vec3(${LEAF_THROUGH.map((value) => value.toFixed(3)).join(", ")}) * fxLeaf * clamp(0.5 + diffuseColor.g * 4.0, 0.5, 1.5);
+    reach = uSssReach;
+    // The open sky shines on the far side too, and some of it comes through.
+    reflectedLight.indirectDiffuse *= 1.0 + tint * ${LEAF_SKY.toFixed(2)} * uSss * uSssGate;` : "amount *= 0.3;"}
+  if (amount > 0.004) {
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    if (receiveShadow) {
+      // Reading the depth a few crowns away keeps a tree from hiding its own leaves. Buildings still do.
+      amount *= getShadow(
+        directionalShadowMap[0],
+        directionalLightShadows[0].shadowMapSize,
+        directionalLightShadows[0].shadowIntensity,
+        directionalLightShadows[0].shadowBias - reach,
+        directionalLightShadows[0].shadowRadius,
+        vDirectionalShadowCoord[0]
+      );
     }
-    if (amount > 0.004) {
-      #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
-      if (receiveShadow) {
-        // Reading the depth a crown away keeps a tree from hiding its own leaves. Walls still do.
-        amount *= getShadow(
-          directionalShadowMap[0],
-          directionalLightShadows[0].shadowMapSize,
-          directionalLightShadows[0].shadowIntensity,
-          directionalLightShadows[0].shadowBias - (leaf ? uSssReach : 0.0),
-          directionalLightShadows[0].shadowRadius,
-          vDirectionalShadowCoord[0]
-        );
-      }
-      #endif
-      reflectedLight.directDiffuse += directionalLights[0].color * RECIPROCAL_PI * through * amount;
-    }
+    #endif
+    reflectedLight.directDiffuse += directionalLights[0].color * RECIPROCAL_PI * through * amount;
   }
 }
 #endif
@@ -313,6 +347,7 @@ export function patchMaterialShader(
   uniforms.uSurfaceKind.value = surfaceKindOf(surface);
   const road = surface === "asphalt" || surface === "paint";
   const translucent = sssApplies(surface);
+  const leaf = surface === "foliage";
   // Scanned props bring their own metalness map, so only plain ones need the paint guess.
   const painted = surface === "metal" && !std.metalnessMap?.image;
   // Skyline walls carry their own mirror map at its own level.
@@ -384,15 +419,23 @@ export function patchMaterialShader(
           `#include <lights_fragment_maps>\n${skyMirrorStep(surface)}`,
         );
       }
+      if (leaf) {
+        shader.vertexShader = `uniform vec2 uCrown;\n${shader.vertexShader.replace("#include <beginnormal_vertex>", CROWN_VERTEX)}`;
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <color_fragment>", `#include <color_fragment>\n${LEAF_CARD_STEP}`)
+          .replace("#include <normal_fragment_begin>", CROWN_NORMAL)
+          // Leaves behind the crown's outline would otherwise catch a full grazing mirror of the sky and turn to frost.
+          .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.specularF90 = 0.15;");
+      }
       if (translucent) {
         shader.fragmentShader = shader.fragmentShader.replace(
           "#include <lights_fragment_end>",
-          `#include <lights_fragment_end>\n${FRAGMENT_SSS}`,
+          `#include <lights_fragment_end>\n${sssStep(leaf)}`,
         );
       }
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear13|${translucent ? "sss6" : "solid"}${painted ? "|painted" : ""}${mirror ? `|mirror-${surface}` : ""}${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear15|${translucent ? (leaf ? "leaf9" : "sss7") : "solid"}${painted ? "|painted" : ""}${mirror ? `|mirror-${surface}` : ""}${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
   std.needsUpdate = true;
   // Three clones userData via JSON. Keep live samplers out of that serialization.
   Object.defineProperty(std.userData, "fxUniforms", { value: uniforms, configurable: true });

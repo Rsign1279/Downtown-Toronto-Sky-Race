@@ -17,6 +17,11 @@ export const PATCH_CELL = 19;
 export const PATCH_SHARE = 0.62;
 
 /** Paint loss on sound ground, and how much more tired areas add. */
+/** Sun and weather leave open asphalt this dull. */
+export const ROAD_ROUGH = 0.94;
+/** How much smoother the tyres leave their path, and how wide that path is either side of its middle. */
+export const WHEEL_POLISH = 0.34;
+export const WHEEL_WIDTH = 0.23;
 export const PAINT_LOSS: [number, number] = [0.2, 0.3];
 
 const WEAR_SIZE = 1024;

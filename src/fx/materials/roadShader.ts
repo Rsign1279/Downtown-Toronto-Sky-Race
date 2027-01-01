@@ -1,5 +1,6 @@
 import type * as THREE from "three";
-import { CRACK_MASK, GRAIN_METERS, GRID_ANGLE, MACRO_METERS, PAINT_LOSS, PATCH_CELL, PATCH_SHARE, ROAD_ALBEDO, WEAR_METERS } from "./roadWear";
+import { CRACK_MASK, GRAIN_METERS, GRID_ANGLE, MACRO_METERS, PAINT_LOSS, PATCH_CELL, PATCH_SHARE, ROAD_ALBEDO, ROAD_ROUGH, WEAR_METERS, WHEEL_POLISH, WHEEL_WIDTH } from "./roadWear";
+import { PUDDLE_GLSL } from "./puddles";
 import { LANE_METERS } from "../../render/roadSpace";
 
 const f = (value: number) => value.toFixed(5);
@@ -36,7 +37,7 @@ vec4 fxCell(vec2 p) {
 float fxBand(float value, float half_, float soft) {
   return clamp((half_ - abs(value)) / soft + 0.5, 0.0, 1.0);
 }
-`;
+${PUDDLE_GLSL}`;
 
 // Everything about one road pixel is worked out once here. The roughness and normal steps reuse it.
 export const ROAD_ALBEDO_STEP = `
@@ -90,13 +91,16 @@ vec2 fxRoadSlope = vec2(0.0);
 
   // Streets are paved lane by lane in long runs, and each run ages to its own grey.
   float runAt = rd.x / 87.0 + 0.31 * floor(lane * 0.5);
-  float run = fxCell(vec2(floor(runAt), street ? floor(lane * 0.5) : 9.0)).x;
+  vec4 paving = fxCell(vec2(floor(runAt), street ? floor(lane * 0.5) : 9.0));
+  float run = paving.x;
+  // Some runs were resurfaced last summer, others are overdue. Cracks gather in the old ones.
+  float age = clamp(smoothstep(0.15, 0.75, paving.y) + (0.5 - macro) * 1.2, 0.08, 1.0);
   float tone = 1.0 + (run - 0.5) * 0.24 + (macro - 0.46) * 0.5 + (cloud - 0.46) * 0.42;
   float runJoint = street ? fxBand(min(fract(runAt), 1.0 - fract(runAt)) * 87.0, 0.018, soft.x) : 0.0;
 
   // Traffic wanders a little, so the worn bands do too.
-  float sway = (macro - 0.5) * 0.9;
-  float track = (abs(inLane + sway) - 0.83) / 0.3;
+  float sway = (macro - 0.5) * 0.6;
+  float track = (abs(inLane + sway) - 0.83) / ${f(WHEEL_WIDTH)};
   float wheel = street ? exp(-track * track) * (0.55 + 0.45 * smoothstep(0.25, 0.6, cloud)) : 0.0;
   float drip = (inLane + sway) / 0.36;
   float oil = street ? exp(-drip * drip) * smoothstep(0.3, 0.72, cloud + macro * 0.3) : 0.0;
@@ -127,7 +131,7 @@ vec2 fxRoadSlope = vec2(0.0);
   }
 
   float tired = smoothstep(0.60, 0.72, macro + (cloud - 0.5) * 0.35) * (street ? 0.25 + 0.75 * wheel : 0.5);
-  float crack = clamp(wear.r + wear.b * tired * 0.9, 0.0, 1.0) * (1.0 - cut * 0.85) * amount;
+  float crack = clamp(wear.r + wear.b * tired * 0.9, 0.0, 1.0) * (1.0 - cut * 0.85) * age * amount;
   float tar = wear.g * (1.0 - cut * 0.9) * smoothstep(0.02, 0.3, cloud);
   tar = max(tar, max(seam * 0.85, runJoint * 0.8)) * amount;
 
@@ -189,7 +193,7 @@ vec2 fxRoadSlope = vec2(0.0);
   float worn = mix(1.0, tone, amount);
   worn *= mix(1.0, cutTone, cut * amount);
   worn *= mix(1.0, 0.74, collar * amount);
-  worn *= 1.0 + wheel * 0.17 * amount;
+  worn *= 1.0 + wheel * 0.15 * amount;
   worn *= 1.0 - oil * 0.32 * amount;
   worn *= 1.0 - gutter * 0.3 * amount;
   worn *= 1.0 - rubber * 0.5 * amount;
@@ -205,8 +209,10 @@ vec2 fxRoadSlope = vec2(0.0);
   ground = mix(ground, vec3(0.24), ghost * 0.3 * grain.a * amount);
   ground = mix(ground, vec3(0.095, 0.082, 0.070) * (0.25 + 0.95 * iron.b), metal);
 
-  fxRoadRough = 0.93 - wheel * 0.17 * amount - oil * 0.12 * amount - (grain.a - 0.5) * 0.10;
-  fxRoadRough += (cutTone < 1.0 ? -0.05 : 0.03) * cut;
+  // Tyres polish the stones in their path. Between them the surface stays open and dull, a little by the run.
+  fxRoadRough = ${f(ROAD_ROUGH)} + (cloud - 0.5) * 0.14 + (run - 0.5) * 0.08 - (grain.a - 0.5) * 0.10;
+  fxRoadRough -= (wheel * ${f(WHEEL_POLISH)} + oil * 0.14) * amount;
+  fxRoadRough += (cutTone < 1.0 ? -0.16 : 0.04) * cut * amount;
   fxRoadRough = mix(fxRoadRough, 0.36, tarred * 0.9);
   fxRoadRough = mix(fxRoadRough, 0.46, metal);
   fxRoadRough = mix(fxRoadRough, 0.97, crack);
@@ -242,10 +248,9 @@ vec2 fxRoadSlope = vec2(0.0);
   }
 
   // Water films everything, then stands in ruts, along the kerb and in the low spots.
-  float low = clamp(wheel * 0.3 + gutter * 0.55 + (0.5 - macro) * 1.6 + (0.52 - cloud) * 1.5 + crack * 0.2, 0.0, 1.0);
-  fxRoadPuddle = smoothstep(0.28, 0.62, low) * smoothstep(0.15, 0.6, wet);
+  if (wet > 0.001) fxRoadPuddle = fxPuddle(xz, vRoad, wet);
   ground *= 1.0 - wet * mix(0.42, 0.62, fxRoadPuddle);
-  fxRoadRough = mix(fxRoadRough, fxRoadRough * 0.42, wet);
+  fxRoadRough = mix(fxRoadRough, fxRoadRough * 0.5, min(1.0, wet * 1.6));
   fxRoadRough = mix(fxRoadRough, 0.05, fxRoadPuddle);
   slope *= 1.0 - fxRoadPuddle * 0.95;
 

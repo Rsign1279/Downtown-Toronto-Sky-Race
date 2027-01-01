@@ -34,6 +34,7 @@ export const SHOTS = [
   { id: "asphalt-chase-rain", time: "dusk", weather: "rain", camera: "chase" },
   { id: "bevel-chase", time: "day", weather: "dry", street: [-1.6, 2.6, -6.5, 16, 0.6] },
   { id: "sss-backlit", time: "morning", weather: "dry", street: [-3, 2.2, 6, 24, 7] },
+  { id: "sss-glow", time: "dusk", weather: "dry", street: [1, 2.6, 44, -24, 7] },
   { id: "sss-frontlit", time: "dusk", weather: "dry", street: [-3, 2.2, 6, 24, 7] },
   { id: "gi-bounce", time: "day", weather: "dry", pose: [-1383, 2.8, 112, -1345, 1.2, 122.7] },
   { id: "pbr-chase", time: "day", weather: "dry", street: [3, 2.8, -8, 16, 1] },

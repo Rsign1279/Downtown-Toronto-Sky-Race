@@ -96,6 +96,8 @@ export interface ShaderUniforms {
   uSssGate: { value: number };
   uSssReach: { value: number };
   uEdgeWear: { value: number };
+  /** Height of a tree crown's middle, and 1 when the mesh is such a tree. */
+  uCrown: { value: THREE.Vector2 };
   uThickness: { value: number };
   uFacadeGrime: { value: number };
   uDetailFade: { value: number };
