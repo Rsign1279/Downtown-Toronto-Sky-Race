@@ -313,6 +313,43 @@ float surfFbm2(vec2 p, int octaves) {
   return sum / norm;
 }
 
+float surfFbmSeeded(vec2 p, int octaves, float seed) {
+  float sum = 0.0;
+  float amp = 0.5;
+  float freq = 1.0;
+  float norm = 0.0;
+  for (int i = 0; i < 2; i++) {
+    sum += surfValueNoiseSeeded(p * freq, seed + float(i) * 17.3) * amp;
+    norm += amp;
+    amp *= 0.5;
+    freq *= 2.0;
+  }
+  return sum / norm;
+}
+
+// Simplified ridged noise for low quality (uses value noise)
+float surfRidgedNoise(vec2 p, int octaves, float lacunarity, float gain, float seed) {
+  float sum = 0.0;
+  float amp = 0.5;
+  float freq = 1.0;
+  float norm = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float noise = surfValueNoiseSeeded(p * freq, seed + float(i) * 23.7);
+    float signal = 1.0 - abs(noise * 2.0 - 1.0);
+    sum += signal * signal * amp;
+    norm += amp;
+    amp *= gain;
+    freq *= lacunarity;
+  }
+  return sum / norm;
+}
+
+vec2 surfDomainWarp(vec2 p, float strength, int octaves, float seed) {
+  float warpX = surfFbmSeeded(p * 0.4 + vec2(3.1, 8.4), 2, seed) - 0.5;
+  float warpY = surfFbmSeeded(p * 0.4 + vec2(14.7, 1.9), 2, seed) - 0.5;
+  return p + vec2(warpX, warpY) * strength;
+}
+
 float surfSnowBreakup(vec2 p, float coverage, int octaves, float seed) {
   float noise = surfValueNoiseSeeded(p * 0.02, seed) * 0.6 + surfValueNoiseSeeded(p * 0.06, seed + 5.0) * 0.4;
   return smoothstep(1.0 - coverage - 0.12, 1.0 - coverage + 0.12, noise);
@@ -322,13 +359,20 @@ float surfPuddleShape(vec2 p, float wetness, int octaves, float seed) {
   float noise = surfValueNoiseSeeded(p * 0.08, seed);
   return smoothstep(0.85 - wetness * 0.7, 0.92 - wetness * 0.5, noise);
 }
+
+// Simplified dirt mask for low quality
+float surfDirtMask(vec2 p, int octaves, float seed) {
+  float noise = surfValueNoiseSeeded(p * 0.03, seed);
+  return smoothstep(0.4, 0.7, noise);
+}
 `;
 
-// Medium quality subset
+// Medium quality subset (includes ridged noise for normal detail)
 export const NOISE_GLSL_MEDIUM = /* glsl */ `
 ${NOISE_GLSL_COMMON}
 ${NOISE_GLSL_VALUE}
 ${NOISE_GLSL_FBM}
+${NOISE_GLSL_RIDGED}
 ${NOISE_GLSL_DOMAIN_WARP}
 ${NOISE_GLSL_WORLEY}
 ${NOISE_GLSL_SNOW_BREAKUP}

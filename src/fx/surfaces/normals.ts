@@ -170,6 +170,14 @@ export class TrackRingBuffer {
     stampWidth = STAMP_WIDTH,
     stampLength = STAMP_LENGTH
   ): void {
+    // Guard against invalid dimensions that would cause division by zero
+    if (stampWidth <= 0 || stampLength <= 0 || !Number.isFinite(stampWidth) || !Number.isFinite(stampLength)) {
+      return;
+    }
+    // Guard against invalid coordinates
+    if (!Number.isFinite(worldX) || !Number.isFinite(worldZ) || !Number.isFinite(yaw) || !Number.isFinite(strength)) {
+      return;
+    }
     const { u, v, valid } = this.worldToBuffer(worldX, worldZ);
     if (!valid) return;
 
@@ -362,10 +370,11 @@ export function mudRutDepth(
 
 const NORMAL_BLEND_GLSL = /* glsl */ `
 // Reoriented Normal Mapping blend (preserves detail better than linear blend)
+// Uses immutable temporaries to avoid modifying input arguments
 vec3 blendNormalsRNM(vec3 n1, vec3 n2) {
-  n1.z += 1.0;
-  n2.xy = -n2.xy;
-  return normalize(n1 * dot(n1, n2) / n1.z - n2);
+  vec3 t = n1 + vec3(0.0, 0.0, 1.0);
+  vec3 u = n2 * vec3(-1.0, -1.0, 1.0);
+  return normalize(t * dot(t, u) - u * t.z);
 }
 
 // Whiteout blend (simpler, also good)

@@ -739,7 +739,6 @@ import {
   mudRutDepth,
   vehicleToTrackData,
   type WheelContact,
-  type VehicleTrackData,
 } from "../../../src/fx/surfaces/normals";
 
 describe("normals module adversarial", () => {
@@ -830,19 +829,18 @@ describe("normals module adversarial", () => {
         expect(height).toBe(0);
       });
 
-      it("handles stamp with zero radius - DOCUMENTS BUG: produces NaN", () => {
+      it("handles stamp with zero radius - guards against division by zero", () => {
         const buffer = new TrackRingBuffer(256, 100);
         buffer.recenter(50, 50);
 
-        // Zero-width stamp - this causes division by zero in the ellipse distance calc
-        // normX = localX / (stampWidth / 2) where stampWidth = 0 => division by zero
+        // Zero-width stamp - previously caused division by zero in ellipse distance
+        // Now guarded: stamp() returns early without modifying the buffer
         buffer.stamp(50, 50, 0, 1.0, 0, 0);
         
-        // BUG DOCUMENTED: Zero radius causes NaN due to division by zero
-        // The stamp function should guard against zero/negative radii
+        // Height should remain 0 (stamp was rejected due to invalid dimensions)
         const height = buffer.sampleHeight(50, 50);
-        // Currently this produces NaN - documenting the behavior
-        expect(Number.isNaN(height)).toBe(true);
+        expect(height).toBe(0);
+        expect(Number.isFinite(height)).toBe(true);
       });
 
       it("handles stamp with negative radius", () => {
@@ -1377,7 +1375,7 @@ describe("normals module adversarial", () => {
 
   describe("quality preset consistency", () => {
     it("all quality presets have valid track buffer sizes", () => {
-      for (const [quality, size] of Object.entries(TRACK_BUFFER_SIZES)) {
+      for (const [_quality, size] of Object.entries(TRACK_BUFFER_SIZES)) {
         expect(size).toBeGreaterThan(0);
         expect(size).toBeLessThanOrEqual(4096);
         // Should be power of 2
@@ -1386,7 +1384,7 @@ describe("normals module adversarial", () => {
     });
 
     it("all quality presets have valid detail strengths", () => {
-      for (const [quality, strength] of Object.entries(DETAIL_STRENGTHS)) {
+      for (const [_quality, strength] of Object.entries(DETAIL_STRENGTHS)) {
         expect(strength).toBeGreaterThan(0);
         expect(strength).toBeLessThanOrEqual(1);
       }
