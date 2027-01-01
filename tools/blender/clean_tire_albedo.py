@@ -18,7 +18,8 @@ def clean(src: Path, dst: Path) -> None:
             r, g, b = pixels[x, y]
             luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
             chroma = max(r, g, b) - min(r, g, b)
-            if luma > 38 or chroma > 18:
+            # Sidewall lettering is only a little lighter than the rubber.
+            if luma > 24 or chroma > 10:
                 pixels[x, y] = rubber
     dst.parent.mkdir(parents=True, exist_ok=True)
     image.save(dst)

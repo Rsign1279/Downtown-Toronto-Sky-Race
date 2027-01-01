@@ -38,6 +38,15 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def copy_draco(dest: Path) -> None:
+    src = repo_root() / "node_modules" / "three" / "examples" / "jsm" / "libs" / "draco" / "gltf"
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in ("draco_decoder.js", "draco_decoder.wasm", "draco_wasm_wrapper.js"):
+        source = src / name
+        if source.exists():
+            dest.joinpath(name).write_bytes(source.read_bytes())
+
+
 def reset_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -94,19 +103,14 @@ def ensure_flake_image() -> bpy.types.Image:
     if existing:
         return existing
     size = 512
-    image = bpy.data.images.new("paint_flake", width=size, height=size)
-    pixels = [0.0] * (size * size * 4)
-    for y in range(size):
-        for x in range(size):
-            n = math.sin(x * 12.9898 + y * 78.233) * 43758.5453
-            flake = n - math.floor(n)
-            i = (y * size + x) * 4
-            pixels[i] = 0.5 + (flake - 0.5) * 0.18
-            pixels[i + 1] = 0.5 + ((flake * 1.37) % 1.0 - 0.5) * 0.18
-            pixels[i + 2] = 1.0
-            pixels[i + 3] = 1.0
-    image.pixels = pixels
+    flake_path = repo_root() / "tools" / "blender" / "cache" / "paint_flake.png"
+    flake_path.parent.mkdir(parents=True, exist_ok=True)
+    if not flake_path.exists() or flake_path.stat().st_size < 1000:
+        raise RuntimeError(f"Missing paint flake map at {flake_path}. Run tools/blender/make_flake.py first.")
+    image = bpy.data.images.load(str(flake_path))
+    image.name = "paint_flake"
     image.colorspace_settings.name = "Non-Color"
+    image.pack()
     return image
 
 
@@ -198,6 +202,9 @@ def upgrade_materials(tire_path: str) -> None:
 
     # Drop unused variant materials so iridescence does not ship.
     for mat in list(bpy.data.materials):
+        bsdf = principled(mat)
+        if bsdf is not None:
+            set_input(bsdf, ("Iridescence Weight", "Iridescence"), 0.0)
         if mat.users == 0:
             bpy.data.materials.remove(mat)
 
@@ -311,28 +318,172 @@ def recenter_and_scale(root: bpy.types.Object) -> dict:
     }
 
 
+def under_wheel(obj: bpy.types.Object) -> bool:
+    node: bpy.types.Object | None = obj
+    while node is not None:
+        if node.name.startswith("wheel_") or node.name.startswith("steer_"):
+            return True
+        node = node.parent
+    return False
+
+
+def merge_static_meshes(root: bpy.types.Object) -> None:
+    groups: dict[tuple[str, ...], list[bpy.types.Object]] = {}
+    for obj in list(bpy.data.objects):
+        if obj.type != "MESH" or under_wheel(obj):
+            continue
+        key = tuple(slot.material.name if slot.material else "" for slot in obj.material_slots) or ("",)
+        groups.setdefault(key, []).append(obj)
+
+    for key, objs in groups.items():
+        if len(objs) < 2:
+            if objs:
+                attach_keep_world(objs[0], root)
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in objs:
+            mw = obj.matrix_world.copy()
+            obj.parent = None
+            obj.matrix_world = mw
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        bpy.ops.object.join()
+        joined = bpy.context.view_layer.objects.active
+        if joined is not None:
+            label = key[0] if key and key[0] else "body"
+            joined.name = f"BodyMerged_{label}"
+            attach_keep_world(joined, root)
+
+
 def apply_lod(level: str, lod0_tris: int) -> None:
-    targets = {"lod1": 40000, "lod2": 8000}
+    targets = {"lod1": 38000, "lod2": 7500}
     target = targets[level]
-    ratio = max(0.02, min(1.0, target / max(1, lod0_tris)))
+    ratio = max(0.015, min(1.0, target / max(1, lod0_tris)))
     for obj in bpy.data.objects:
         if obj.type != "MESH":
             continue
         tris = mesh_triangles(obj)
-        if tris < 20:
+        if tris < 12:
             continue
         local = ratio
         name = obj.name.lower()
         if any(token in name for token in ("rim", "tire", "brake", "wheel")):
-            local = min(1.0, ratio * (1.15 if level == "lod2" else 1.35))
+            local = min(1.0, ratio * (1.05 if level == "lod2" else 1.2))
         if any(token in name for token in ("glass", "window", "windshield")):
-            local = min(1.0, max(ratio * 1.4, 0.12 if level == "lod2" else 0.22))
+            local = min(1.0, max(ratio * 1.4, 0.1 if level == "lod2" else 0.2))
         mod = obj.modifiers.new("lod_decimate", "DECIMATE")
         mod.ratio = local
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
         bpy.ops.object.modifier_apply(modifier=mod.name)
         obj.select_set(False)
+
+
+def convert_images_to_webp(path: Path) -> None:
+    from io import BytesIO
+    from PIL import Image
+
+    data = path.read_bytes()
+    json_len = int.from_bytes(data[12:16], "little")
+    doc = json.loads(data[20 : 20 + json_len])
+    bin_start = 20 + json_len
+    bin_len = int.from_bytes(data[bin_start : bin_start + 4], "little")
+    blob = bytearray(data[bin_start + 8 : bin_start + 8 + bin_len])
+
+    replacements: dict[int, bytes] = {}
+    for image in doc.get("images", []):
+        view_index = image.get("bufferView")
+        if view_index is None:
+            continue
+        view = doc["bufferViews"][view_index]
+        start = view.get("byteOffset", 0)
+        payload = bytes(blob[start : start + view["byteLength"]])
+        picture = Image.open(BytesIO(payload))
+        if picture.mode not in ("RGB", "RGBA"):
+            picture = picture.convert("RGBA" if "A" in picture.mode else "RGB")
+        encoded = BytesIO()
+        picture.save(encoded, format="WEBP", quality=90, method=4)
+        replacements[view_index] = encoded.getvalue()
+        image["mimeType"] = "image/webp"
+
+    if not replacements:
+        return
+
+    new_blob = bytearray()
+    for index, view in enumerate(doc["bufferViews"]):
+        start = view.get("byteOffset", 0)
+        chunk = replacements.get(index, bytes(blob[start : start + view["byteLength"]]))
+        pad = (4 - (len(new_blob) % 4)) % 4
+        new_blob.extend(b"\x00" * pad)
+        view["byteOffset"] = len(new_blob)
+        view["byteLength"] = len(chunk)
+        new_blob.extend(chunk)
+    pad = (4 - (len(new_blob) % 4)) % 4
+    new_blob.extend(b"\x00" * pad)
+    doc["buffers"][0]["byteLength"] = len(new_blob)
+
+    used = set(doc.get("extensionsUsed") or [])
+    required = set(doc.get("extensionsRequired") or [])
+    used.add("EXT_texture_webp")
+    required.add("EXT_texture_webp")
+    doc["extensionsUsed"] = sorted(used)
+    doc["extensionsRequired"] = sorted(required)
+    for texture in doc.get("textures", []):
+        source = texture.get("source")
+        if source is None:
+            continue
+        extensions = texture.setdefault("extensions", {})
+        extensions["EXT_texture_webp"] = {"source": source}
+        texture.pop("source", None)
+
+    encoded = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    json_pad = (4 - (len(encoded) % 4)) % 4
+    encoded += b" " * json_pad
+    total = 12 + 8 + len(encoded) + 8 + len(new_blob)
+    out = bytearray()
+    out += b"glTF"
+    out += (2).to_bytes(4, "little")
+    out += total.to_bytes(4, "little")
+    out += len(encoded).to_bytes(4, "little")
+    out += b"JSON"
+    out += encoded
+    out += len(new_blob).to_bytes(4, "little")
+    out += b"BIN\x00"
+    out += new_blob
+    path.write_bytes(out)
+
+
+def enable_occlusion(path: Path) -> None:
+    data = path.read_bytes()
+    json_len = int.from_bytes(data[12:16], "little")
+    json_bytes = data[20 : 20 + json_len]
+    doc = json.loads(json_bytes)
+    changed = False
+    for material in doc.get("materials", []):
+        occlusion = material.get("occlusionTexture")
+        if occlusion and occlusion.get("strength", 1) == 0:
+            occlusion["strength"] = 1
+            changed = True
+        extensions = material.get("extensions") or {}
+        if "KHR_materials_iridescence" in extensions:
+            extensions.pop("KHR_materials_iridescence", None)
+            material["extensions"] = extensions
+            changed = True
+    if not changed:
+        return
+    encoded = json.dumps(doc, separators=(",", ":")).encode("utf-8")
+    pad = (4 - (len(encoded) % 4)) % 4
+    encoded += b" " * pad
+    rest = data[20 + json_len :]
+    total = 12 + 8 + len(encoded) + len(rest)
+    out = bytearray()
+    out += data[:8]
+    out += total.to_bytes(4, "little")
+    out += len(encoded).to_bytes(4, "little")
+    out += data[16:20]
+    out += encoded
+    out += rest
+    path.write_bytes(out)
 
 
 def export_glb(path: Path) -> None:
@@ -349,11 +500,9 @@ def export_glb(path: Path) -> None:
         export_lights=False,
         export_extras=True,
         export_draco_mesh_compression_enable=True,
+        export_image_format="AUTO",
     )
-    try:
-        bpy.ops.export_scene.gltf(**kwargs, export_image_format="AUTO")
-    except TypeError:
-        bpy.ops.export_scene.gltf(**kwargs)
+    bpy.ops.export_scene.gltf(**kwargs)
 
 
 def build_hero(src: str, tire: str) -> dict:
@@ -366,6 +515,7 @@ def build_hero(src: str, tire: str) -> dict:
     parent_roots(root)
     rebuild_wheel_pivots(root)
     stats = recenter_and_scale(root)
+    merge_static_meshes(root)
     stats["triangles_lod0"] = scene_triangles()
     stats["objects"] = sorted(obj.name for obj in bpy.data.objects)
     return stats
@@ -396,6 +546,7 @@ def main() -> None:
         export_glb(out_dir / f"{level}.glb")
         report[level] = {"triangles": scene_triangles()}
 
+    copy_draco(out_dir / "draco")
     (out_dir / "build_report.json").write_text(json.dumps(report, indent=2))
     print("HERO BUILD", json.dumps({k: ({kk: vv for kk, vv in v.items() if kk != "objects"} if isinstance(v, dict) else v) for k, v in report.items()}, indent=2))
 

@@ -7,6 +7,8 @@ export const HERO_STEER_NAMES = ["steer_FL", "steer_FR", "steer_RL", "steer_RR"]
 export interface HeroWheelBinding {
   wheel: THREE.Object3D | null;
   steer: THREE.Object3D | null;
+  rest: THREE.Vector3;
+  restPhysicsY: number | null;
 }
 
 export function findNamedNode(root: THREE.Object3D, name: string): THREE.Object3D | null {
@@ -24,9 +26,14 @@ export function findNamedNode(root: THREE.Object3D, name: string): THREE.Object3
 export function bindHeroWheels(root: THREE.Object3D): HeroWheelBinding[] {
   return HERO_WHEEL_NAMES.map((wheelName, index) => {
     const steerName = HERO_STEER_NAMES[index];
+    const wheel = findNamedNode(root, wheelName);
+    const steer = steerName ? findNamedNode(root, steerName) : null;
+    const pivot = steer ?? wheel;
     return {
-      wheel: findNamedNode(root, wheelName),
-      steer: steerName ? findNamedNode(root, steerName) : null,
+      wheel,
+      steer,
+      rest: pivot ? pivot.position.clone() : new THREE.Vector3(),
+      restPhysicsY: null,
     };
   });
 }
@@ -63,7 +70,9 @@ export function applyHeroWheelPose(
     const local = new THREE.Vector3(wheel.worldPos.x, wheel.worldPos.y, wheel.worldPos.z);
     if (pivot.parent) pivot.parent.worldToLocal(local);
     else carGroup.worldToLocal(local);
-    pivot.position.copy(local);
+    if (binding.restPhysicsY === null) binding.restPhysicsY = local.y;
+    // Keep the authored track and wheelbase. Physics hubs sit on a narrower, shorter stance.
+    pivot.position.set(binding.rest.x, binding.rest.y + (local.y - binding.restPhysicsY), binding.rest.z);
     const steerAngle = index < 2 ? wheel.steer : 0;
     if (binding.steer) {
       binding.steer.rotation.order = "YXZ";

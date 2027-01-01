@@ -21,8 +21,20 @@ export function classifyHeroMaterial(name: string, material?: THREE.Material): H
   const physical = material as THREE.MeshPhysicalMaterial | undefined;
   if (physical && "transmission" in physical && physical.transmission > 0) return "glass";
   if (key.includes("rubber") || key.includes("tire") || key.includes("tyre")) return "rubber";
-  if (key.includes("metal") || key.includes("chrome") || key.includes("rim")) return "metal";
-  if (key.includes("trim") || key.includes("interior") || key.includes("plastic")) return "trim";
+  if (
+    key.includes("metal") ||
+    key.includes("chrome") ||
+    key.includes("rim") ||
+    key.includes("brake") ||
+    key.includes("caliper") ||
+    key.includes("hardware") ||
+    key.includes("mechanical")
+  ) {
+    return "metal";
+  }
+  if (key.includes("trim") || key.includes("interior") || key.includes("plastic") || key.includes("floormat") || key.includes("dashboard")) {
+    return "trim";
+  }
   return "other";
 }
 

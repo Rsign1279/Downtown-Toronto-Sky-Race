@@ -2,6 +2,8 @@
 
 Photoreal race car meshes for Downtown Toronto Sky Race. The module lives in `src/fx/herocar/` and wraps `createCarView` from `src/main.ts`. The original box car in `src/render/carMesh.ts` stays as the fallback while the glbs load, or when the toggle is off.
 
+Shared files touched: `src/main.ts` (factory wrap, runtime bind, per-frame update), `src/fx/materials/apply.ts` (skip meshes tagged `userData.herocar` so the city material pass does not replace clearcoat paint or transmission glass), `docs/CREDITS.md`, and `.gitignore`. `src/fx/cars/` and `src/render/carMesh.ts` are unchanged.
+
 ## Assets
 
 The loader reads:
@@ -26,7 +28,7 @@ If a file is missing or fails to decode, the loader fails soft and the box car s
 
 ## Runtime
 
-LOD0 is reserved for the player car, including the menu preview. AI cars use LOD1 nearby and LOD2 past 78 m.
+LOD0 is reserved for the player car, including the menu preview. AI cars use LOD1 nearby and LOD2 past 78 m. Wheel pivots keep the authored track and wheelbase, and only the suspension height follows the physics hubs.
 
 Headlight intensity follows `0.25 + headlight * 1.4`. Tail intensity is `1.6` while braking and `0.35` otherwise.
 
@@ -42,6 +44,8 @@ The feature defaults on and persists under `toronto-fx-herocar`. Runtime access 
 - `stats()` with `ready`, `lod`, `triangles`, and `usingFallback`
 
 ## Credits
+
+Rebuild from source with `python3 tools/blender/fetch_sources.py`, `python3 tools/blender/make_flake.py`, then `blender -b -P tools/blender/build_herocar.py -- --src tools/blender/cache/CarConcept.glb --tire tools/blender/cache/tire_sidewall_clean.png`, then `python3 tools/blender/pack_glb.py public/models/herocar/lod0.glb public/models/herocar/lod1.glb public/models/herocar/lod2.glb`.
 
 See `docs/CREDITS.md` for libraries, original work, and the hero chase car attribution.
 

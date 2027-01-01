@@ -13,6 +13,7 @@ import {
   pickHeroLod,
   resetHeroCarRuntime,
   setHeroCarGltfLoader,
+  applyHeroWheelPose,
   syncHeroWheels,
   toHeroPhysicalMaterial,
   wrapCreateCarView,
@@ -189,6 +190,10 @@ describe("herocar persist", () => {
 describe("herocar loader mapping", () => {
   it("maps paint, glass, and lamps onto MeshPhysicalMaterial", () => {
     expect(classifyHeroMaterial("paint")).toBe("paint");
+    expect(classifyHeroMaterial("paint.001")).toBe("paint");
+    expect(classifyHeroMaterial("paint_accent")).toBe("other");
+    expect(classifyHeroMaterial("brake_disc")).toBe("metal");
+    expect(classifyHeroMaterial("caliper")).toBe("metal");
     expect(classifyHeroMaterial("headlight")).toBe("headlight");
     expect(classifyHeroMaterial("light_front")).toBe("headlight");
     expect(classifyHeroMaterial("brakelight")).toBe("taillight");
@@ -237,6 +242,10 @@ describe("herocar wheels", () => {
     const group = new THREE.Group();
     group.add(root);
     group.position.set(0, 0.42, 0);
+    root.getObjectByName("steer_FL")!.position.set(-1.03, 0.15, 1.48);
+    root.getObjectByName("steer_FR")!.position.set(1.03, 0.15, 1.48);
+    root.getObjectByName("wheel_RL")!.position.set(-1.03, 0.15, -1.48);
+    root.getObjectByName("wheel_RR")!.position.set(1.03, 0.15, -1.48);
     group.updateMatrixWorld(true);
     const bindings = bindHeroWheels(root);
     expect(bindings[0]?.wheel?.name).toBe("wheel_FL");
@@ -266,10 +275,23 @@ describe("herocar wheels", () => {
     expect(wheelFL.rotation.y).toBeCloseTo(0);
     expect(wheelRL.rotation.y).toBeCloseTo(0);
     expect(wheelRL.rotation.x).toBeCloseTo(0.8);
-    expect(steerFL.position.x).toBeCloseTo(-0.8);
-    expect(steerFL.position.z).toBeCloseTo(1.2);
-    expect(wheelRL.position.x).toBeCloseTo(-0.81);
-    expect(wheelRL.position.z).toBeCloseTo(-1.2);
+    expect(steerFL.position.x).toBeCloseTo(-1.03);
+    expect(steerFL.position.z).toBeCloseTo(1.48);
+    expect(steerFL.position.y).toBeCloseTo(0.15);
+    expect(wheelRL.position.x).toBeCloseTo(-1.03);
+    expect(wheelRL.position.z).toBeCloseTo(-1.48);
+
+    const compressed = telemetry({
+      wheels: [
+        wheel({ worldPos: { x: -0.8, y: 0.28, z: 1.2 }, steer: 0.3, omega: 10 }),
+        wheel({ worldPos: { x: 0.8, y: 0.28, z: 1.2 }, steer: 0.3, omega: 10 }),
+        wheel({ worldPos: { x: -0.81, y: 0.28, z: -1.2 }, steer: 0, omega: 8 }),
+        wheel({ worldPos: { x: 0.81, y: 0.28, z: -1.2 }, steer: 0, omega: 8 }),
+      ],
+    });
+    applyHeroWheelPose(group, bindings, compressed, spin);
+    expect(steerFL.position.x).toBeCloseTo(-1.03);
+    expect(steerFL.position.y).toBeCloseTo(0.1);
   });
 });
 
