@@ -42,6 +42,8 @@ export interface PostfxToggles {
   grading: boolean;
   dof: boolean;
   volumetrics: boolean;
+  motionBlur: boolean;
+  shutterAngle: number;
   look: GradeLook;
   dofMode: DofMode;
 }
@@ -53,8 +55,13 @@ export interface PostfxStats {
   grading: boolean;
   dof: boolean;
   volumetrics: boolean;
+  motionBlur: boolean;
+  shutterAngle: number;
   look: GradeLook;
   dofMode: DofMode;
+  motionBlurStrength: number;
+  motionBlurScale: number;
+  motionBlurTaps: number;
   exposure: number;
   focusDistance: number;
   bloomMips: number;
@@ -77,6 +84,7 @@ export const FEATURES = [
   { id: "bloom", label: "Emissive bloom" },
   { id: "grading", label: "Color grading" },
   { id: "dof", label: "Depth of field" },
+  { id: "motionBlur", label: "Motion blur" },
   { id: "volumetrics", label: "Volumetric light" },
 ] as const;
 
@@ -87,6 +95,8 @@ export const DEFAULT_TOGGLES: PostfxToggles = {
   grading: true,
   dof: true,
   volumetrics: true,
+  motionBlur: true,
+  shutterAngle: 180,
   look: "cinematic",
   dofMode: "subtle",
 };

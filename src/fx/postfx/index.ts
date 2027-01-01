@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clamp, finiteOr } from "./math";
 import { mountPanel } from "./panel";
 import { PostfxPipeline } from "./pipeline";
 import {
@@ -24,7 +25,12 @@ export interface PostfxModule extends FxModule {
   stats(): PostfxStats;
   setLook(look: GradeLook): void;
   setDofMode(mode: DofMode): void;
+  setShutterAngle(degrees: number): void;
   getToggles(): PostfxToggles;
+}
+
+function validAngle(degrees: number): number {
+  return clamp(finiteOr(degrees, DEFAULT_TOGGLES.shutterAngle), 0, 360);
 }
 
 function loadToggles(): PostfxToggles {
@@ -33,6 +39,8 @@ function loadToggles(): PostfxToggles {
     if (!raw) return { ...DEFAULT_TOGGLES };
     const parsed = JSON.parse(raw) as Partial<PostfxToggles>;
     return {
+      motionBlur: typeof parsed.motionBlur === "boolean" ? parsed.motionBlur : DEFAULT_TOGGLES.motionBlur,
+      shutterAngle: validAngle(parsed.shutterAngle ?? DEFAULT_TOGGLES.shutterAngle),
       bloom: parsed.bloom ?? DEFAULT_TOGGLES.bloom,
       grading: parsed.grading ?? DEFAULT_TOGGLES.grading,
       dof: parsed.dof ?? DEFAULT_TOGGLES.dof,
@@ -67,7 +75,7 @@ export function createModule(ctx: FxContext): PostfxModule {
     id: "postfx",
     features: FEATURES.map((feature) => ({ id: feature.id, label: feature.label })),
     setEnabled(featureId, on) {
-      if (featureId === "bloom" || featureId === "grading" || featureId === "dof" || featureId === "volumetrics") {
+      if (featureId === "motionBlur" || featureId === "bloom" || featureId === "grading" || featureId === "dof" || featureId === "volumetrics") {
         toggles = { ...toggles, [featureId]: on };
         pipeline.setToggles(toggles);
         panel.sync(toggles);
@@ -113,6 +121,12 @@ export function createModule(ctx: FxContext): PostfxModule {
       saveToggles(toggles);
       publish();
     },
+    setShutterAngle(degrees) {
+      toggles = { ...toggles, shutterAngle: validAngle(degrees) };
+      pipeline.setToggles(toggles);
+      panel.sync(toggles);
+      saveToggles(toggles);
+    },
     getToggles() {
       return { ...toggles };
     },
@@ -127,6 +141,7 @@ export function createModule(ctx: FxContext): PostfxModule {
       setEnabled: (id: string, on: boolean) => module.setEnabled(id, on),
       setLook: (look: GradeLook) => module.setLook(look),
       setDofMode: (mode: DofMode) => module.setDofMode(mode),
+      setShutterAngle: (degrees: number) => module.setShutterAngle(degrees),
       toggles: () => module.getToggles(),
     };
   }

@@ -42,6 +42,8 @@ export function mountPanel(
       <label><span>Bloom</span><input type="checkbox" data-fx="bloom"/></label>
       <label><span>Grading</span><input type="checkbox" data-fx="grading"/></label>
       <label><span>Depth of field</span><input type="checkbox" data-fx="dof"/></label>
+      <label><span>Motion blur</span><input type="checkbox" data-fx="motionBlur"/></label>
+      <label><span>Shutter angle</span><input type="range" min="0" max="360" data-fx="shutterAngle"/></label>
       <label><span>Volumetrics</span><input type="checkbox" data-fx="volumetrics"/></label>
       <label><span>Look</span>
         <select data-fx="look">
@@ -69,6 +71,8 @@ export function mountPanel(
     (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked = next.bloom;
     (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked = next.grading;
     (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked = next.dof;
+    (root.querySelector('[data-fx="motionBlur"]') as HTMLInputElement).checked = next.motionBlur;
+    (root.querySelector('[data-fx="shutterAngle"]') as HTMLInputElement).valueAsNumber = next.shutterAngle;
     (root.querySelector('[data-fx="volumetrics"]') as HTMLInputElement).checked = next.volumetrics;
     (root.querySelector('[data-fx="look"]') as HTMLSelectElement).value = next.look;
     (root.querySelector('[data-fx="dofMode"]') as HTMLSelectElement).value = next.dofMode;
@@ -79,6 +83,8 @@ export function mountPanel(
     bloom: (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked,
     grading: (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked,
     dof: (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked,
+    motionBlur: (root.querySelector('[data-fx="motionBlur"]') as HTMLInputElement).checked,
+    shutterAngle: (root.querySelector('[data-fx="shutterAngle"]') as HTMLInputElement).valueAsNumber,
     volumetrics: (root.querySelector('[data-fx="volumetrics"]') as HTMLInputElement).checked,
     look: (root.querySelector('[data-fx="look"]') as HTMLSelectElement).value as GradeLook,
     dofMode: (root.querySelector('[data-fx="dofMode"]') as HTMLSelectElement).value as DofMode,
