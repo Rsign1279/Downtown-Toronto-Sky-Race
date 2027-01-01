@@ -32,7 +32,7 @@ LOD0 is reserved for the player car, including the menu preview. AI cars use LOD
 
 Headlight intensity follows `0.25 + headlight * 1.4`. Tail intensity is `1.6` while braking and `0.35` otherwise.
 
-Hero meshes are tagged `userData.herocar = true`. After the materials apply pass replaces a material, the next hero update restores the mapped `MeshPhysicalMaterial`. Software rasterizers call `blendTransmission` on glass.
+Hero meshes are tagged `userData.herocar = true`. The city materials pass skips those meshes so clearcoat paint and glass stay intact. Hero meshes receive shadows and do not cast them, because cascade maps would redraw the LOD0 triangle count past the chase budget in `docs/fx/perf.md`. Software rasterizers call `blendTransmission` on glass.
 
 The files use Draco mesh compression. The decoder lives at `/models/herocar/draco/`. KTX2 textures use the dressing Basis transcoder at `/fx/dressing/basis/`. Meshopt is enabled on the GLTF loader.
 

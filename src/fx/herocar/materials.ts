@@ -141,7 +141,9 @@ export function upgradeHeroMaterials(root: THREE.Object3D, software: boolean): v
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.userData.herocar = true;
-    mesh.castShadow = true;
+    // Cascade shadow maps redraw every hero triangle. The chase budget cannot
+    // absorb LOD0 in each cascade, so the hero mesh receives shadows and skips casting.
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     const upgraded = materialsOf(mesh).map((material) => {
       if ((material as THREE.MeshPhysicalMaterial).userData?.herocarMapped) return material;
