@@ -99,9 +99,9 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         float sidewalk = 1.0 - step(0.058, vWorldPos.y);
         float curbTop = step(0.12, vWorldPos.y);
         float snowFace = max(sidewalk, curbTop);
-        float coarse = surfValueNoiseSeeded(vWorldPos.xz * 0.18, uSeed + 200.0);
-        float fine = surfValueNoiseSeeded(vWorldPos.xz * 0.85, uSeed + 211.0);
-        float grain = surfHash2(floor(vWorldPos.xz * 3.4) + uSeed);
+        float coarse = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
+        float fine = surfFbmSeeded(vWorldPos.xz * 0.85, 3, uSeed + 211.0);
+        float grain = surfFbmSeeded(vWorldPos.xz * 3.4, 2, uSeed + 223.0);
         float signedNoise = (coarse - 0.50) * 1.20 + (fine - 0.50) * 1.35 + (grain - 0.50) * 0.90;
         float sparkle = step(0.955, surfHash3(vec3(vWorldPos.xz * 4.8, uSeed)));
         float modulate = 0.500 + signedNoise * snow * upFacing * mix(0.95, 1.45, snowFace) + sparkle * 0.012;
@@ -143,7 +143,6 @@ function createDirtOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
       
       void main() {
         if (uEnabled < 0.5) discard;
-        if (length(cameraPosition - vWorldPos) > 70.0) discard;
         
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
@@ -156,7 +155,7 @@ function createDirtOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         
         if (dirt < 0.12) discard;
         
-        float variation = surfHash2(floor(vWorldPos.xz * 0.35) + uSeed);
+        float variation = surfFbmSeeded(vWorldPos.xz * 0.15, 2, uSeed + 300.0);
         float darken = mix(0.78, 0.90, variation);
         darken = mix(darken, darken * 0.86, uWetness);
         float factor = mix(1.0, darken, dirt * upFacing * 0.55);

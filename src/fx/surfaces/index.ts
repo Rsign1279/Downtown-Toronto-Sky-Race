@@ -180,6 +180,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       ctx.camera.getWorldPosition(cameraPos);
       maskBake.update(cameraPos.x, cameraPos.z, lastState, quality);
       overlays?.setMaskBake(maskBake.texture, maskBake.origin.x, maskBake.origin.y, maskBake.size);
+      normalDetail?.setMaskBake(maskBake.texture, maskBake.heightTexture, maskBake.origin.x, maskBake.origin.y, maskBake.size, maskBake.heightOrigin.x, maskBake.heightOrigin.y, maskBake.heightSize);
       ctx.scene.traverse((object) => {
         const mesh = object as { isMesh?: boolean; name?: string; geometry?: import("three").BufferGeometry };
         if (!mesh.isMesh || !mesh.geometry || !mesh.name?.startsWith("surfaces-")) return;

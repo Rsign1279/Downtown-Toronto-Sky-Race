@@ -298,7 +298,7 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 ## Draw cost
 
-Overlay meshes are tagged `userData.kind = "contact"` so the lighting shadow scan does not redraw them into cascade maps. Road overlays also keep only the triangles within 130 m of the camera. Dirt, snow, puddle, and wet masks are baked into a 256 px camera-local texture and sampled by the overlay shaders. The roughness overlay stays hidden on a dry road and draws in rain and snow.
+Overlay meshes are tagged `userData.kind = "contact"` so the lighting shadow scan does not redraw them into cascade maps. Road overlays also keep only the triangles within 130 m of the camera. Dirt, snow, puddle, and wet masks are baked into a 256 px camera-local texture and sampled by the overlay shaders. Asphalt height is baked into a 768 px texture so the normal overlay can sample relief instead of recomputing noise on every road pixel.
 
 ## Quality Presets
 

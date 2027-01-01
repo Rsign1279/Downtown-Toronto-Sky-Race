@@ -417,7 +417,6 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
       
       void main() {
         if (uEnabled < 0.5) discard;
-        if (vDistToCamera > 70.0) discard;
         
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
@@ -585,9 +584,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
       if (state.wetness > 0.05 || state.snowCover > 0.05) trackBuffer.sync();
 
       // Show overlay only when relevant and not in menu
-      // Dry asphalt already reads as matte. The roughness overlay is for rain,
-      // snow, and ice, where the highlight difference is the point of the feature.
-      overlayMesh.visible = enabled && !state.inMenu && (state.wetness > 0.05 || state.snowCover > 0.05);
+      overlayMesh.visible = enabled && !state.inMenu;
     },
 
     getRoughnessAt(x: number, z: number): number {

@@ -10,6 +10,7 @@ import { MASK_GLSL_DIRT, dirtMask } from "./masks";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS, fbm, ridgedNoise, smoothstep, clamp01 } from "./noise";
 import { createOverlayGeometry, markContactOverlay } from "./overlayGeom";
+import { MASK_SAMPLE_GLSL } from "./maskBake";
 
 // Track buffer resolutions per quality preset
 export const TRACK_BUFFER_SIZES = {
@@ -427,21 +428,25 @@ uniform float uAsphaltDetailStrength;
 uniform float uDetailFadeNear;
 uniform float uDetailFadeFar;
 
+uniform sampler2D uHeightMap;
+uniform vec2 uHeightOrigin;
+uniform float uHeightSize;
+
 float asphaltHeight(vec2 worldXZ) {
-  float aggregate = surfValueNoise(worldXZ * 9.5);
-  float grain = surfHash2(floor(worldXZ * 22.0));
-  float crack = step(0.82, surfHash2(floor(worldXZ * 3.4)));
-  return aggregate * 0.42 + grain * 0.28 + crack * 0.18;
+  vec2 uv = (worldXZ - uHeightOrigin) / uHeightSize;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 0.5;
+  return texture2D(uHeightMap, uv).r;
 }
 
 vec3 asphaltDetailNormal(vec2 worldXZ, float distanceToCamera) {
   float distFade = 1.0 - smoothstep(uDetailFadeNear, uDetailFadeFar, distanceToCamera);
   if (distFade < 0.01) return vec3(0.0, 1.0, 0.0);
 
+  float e = 0.16;
   float h = asphaltHeight(worldXZ);
-  float dx = dFdx(h);
-  float dz = dFdy(h);
-  vec3 normal = normalize(vec3(-dx * uAsphaltDetailStrength * 18.0, 1.0, -dz * uAsphaltDetailStrength * 18.0));
+  float dx = (asphaltHeight(worldXZ + vec2(e, 0.0)) - h) / e;
+  float dz = (asphaltHeight(worldXZ + vec2(0.0, e)) - h) / e;
+  vec3 normal = normalize(vec3(-dx * uAsphaltDetailStrength * 0.72, 1.0, -dz * uAsphaltDetailStrength * 0.72));
   return mix(vec3(0.0, 1.0, 0.0), normal, distFade);
 }
 `;
@@ -484,6 +489,12 @@ interface NormalDetailUniforms extends Record<string, THREE.IUniform> {
   uEnabled: { value: number };
   uOctaves: { value: number };
   uSeed: { value: number };
+  uMaskMap: { value: THREE.Texture | null };
+  uHeightMap: { value: THREE.Texture | null };
+  uMaskOrigin: { value: THREE.Vector2 };
+  uMaskSize: { value: number };
+  uHeightOrigin: { value: THREE.Vector2 };
+  uHeightSize: { value: number };
 }
 
 function createNormalDetailUniforms(): NormalDetailUniforms {
@@ -501,6 +512,12 @@ function createNormalDetailUniforms(): NormalDetailUniforms {
     uEnabled: { value: 1 },
     uOctaves: { value: 3 },
     uSeed: { value: 0 },
+    uMaskMap: { value: null },
+    uHeightMap: { value: null },
+    uMaskOrigin: { value: new THREE.Vector2() },
+    uMaskSize: { value: 280 },
+    uHeightOrigin: { value: new THREE.Vector2() },
+    uHeightSize: { value: 120 },
   };
 }
 
@@ -536,6 +553,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
     fragmentShader: /* glsl */ `
       ${noiseGlsl}
       ${MASK_GLSL_DIRT}
+      ${MASK_SAMPLE_GLSL}
       ${NORMAL_BLEND_GLSL}
       ${TRACK_NORMAL_GLSL}
       ${ASPHALT_DETAIL_GLSL}
@@ -553,7 +571,6 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
       
       void main() {
         if (uEnabled < 0.5) discard;
-        if (vDistToCamera > 62.0) discard;
         
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
@@ -573,7 +590,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
-        float grain = surfHash2(floor(worldXZ * 18.0)) - 0.5;
+        float grain = surfFbmSeeded(worldXZ * 22.0, 2, 4.7) - 0.5;
         float slope = (asphaltNormal.x + asphaltNormal.z) * 0.62
           + (mudNormal.x + mudNormal.z) * 0.18
           + (trackNormal.x + trackNormal.z) * 0.85
@@ -594,6 +611,7 @@ export interface NormalDetailSystem {
   setQuality(q: SurfacesQuality): void;
   stampWheels(vehicles: VehicleTrackData[], snowCover: number): void;
   update(dt: number, state: SurfacesFrameState, cameraPos: THREE.Vector3): void;
+  setMaskBake(mask: THREE.Texture, height: THREE.Texture, originX: number, originZ: number, size: number, heightOriginX: number, heightOriginZ: number, heightSize: number): void;
   dispose(): void;
   stats(): Record<string, number | boolean | string>;
 }
@@ -689,6 +707,15 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
       }
 
       trackBuffer.sync();
+    },
+
+    setMaskBake(mask: THREE.Texture, height: THREE.Texture, originX: number, originZ: number, size: number, heightOriginX: number, heightOriginZ: number, heightSize: number) {
+      uniforms.uMaskMap.value = mask;
+      uniforms.uHeightMap.value = height;
+      uniforms.uMaskOrigin.value.set(originX, originZ);
+      uniforms.uMaskSize.value = size;
+      uniforms.uHeightOrigin.value.set(heightOriginX, heightOriginZ);
+      uniforms.uHeightSize.value = heightSize;
     },
 
     update(dt: number, state: SurfacesFrameState, cameraPos: THREE.Vector3) {
