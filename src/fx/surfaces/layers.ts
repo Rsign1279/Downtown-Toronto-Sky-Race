@@ -10,7 +10,7 @@ import { dirtMask, puddleMask, snowMask } from "./masks";
 import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_SNOW, MASK_GLSL_PUDDLE, MASK_GLSL_WET } from "./masks";
 import { clamp01, fbm, smoothstep } from "./noise";
-import { createNamedOverlayGeometry, createOverlayGeometry } from "./overlayGeom";
+import { createNamedOverlayGeometry, createOverlayGeometry, markContactOverlay } from "./overlayGeom";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 
 export const LAYER_BUDGETS = {
@@ -210,6 +210,9 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
   snowRoadMesh.name = "surfaces-layer-snow-road";
   snowWalkMesh.name = "surfaces-layer-snow-walk";
   wetMesh.name = "surfaces-layer-wet";
+  markContactOverlay(snowRoadMesh);
+  markContactOverlay(snowWalkMesh);
+  markContactOverlay(wetMesh);
   group.add(snowRoadMesh, snowWalkMesh, wetMesh);
 
   const rustMat = new THREE.MeshBasicMaterial({
@@ -222,6 +225,7 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
   const rustMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.1, 2.8), rustMat, Math.max(1, tramRoads.length));
   rustMesh.name = "surfaces-layer-rust";
   rustMesh.frustumCulled = false;
+  markContactOverlay(rustMesh);
   const dummy = new THREE.Object3D();
   tramRoads.forEach((road, index) => {
     dummy.position.set(road.pts[0]!, 1.35, road.pts[1]!);

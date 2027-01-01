@@ -8,7 +8,8 @@ import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_ALL } from "./masks";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS } from "./noise";
-import { createOverlayGeometry } from "./overlayGeom";
+import { createOverlayGeometry, markContactOverlay } from "./overlayGeom";
+import { MASK_SAMPLE_GLSL } from "./maskBake";
 
 interface OverlayUniforms extends Record<string, THREE.IUniform> {
   uWetness: { value: number };
@@ -17,6 +18,9 @@ interface OverlayUniforms extends Record<string, THREE.IUniform> {
   uSeed: { value: number };
   uTime: { value: number };
   uEnabled: { value: number };
+  uMaskMap: { value: THREE.Texture | null };
+  uMaskOrigin: { value: THREE.Vector2 };
+  uMaskSize: { value: number };
 }
 
 function createOverlayUniforms(): OverlayUniforms {
@@ -27,6 +31,9 @@ function createOverlayUniforms(): OverlayUniforms {
     uSeed: { value: 0 },
     uTime: { value: 0 },
     uEnabled: { value: 1 },
+    uMaskMap: { value: null },
+    uMaskOrigin: { value: new THREE.Vector2() },
+    uMaskSize: { value: 280 },
   };
 }
 
@@ -63,6 +70,7 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
     fragmentShader: /* glsl */ `
       ${noiseGlsl}
       ${MASK_GLSL_ALL}
+      ${MASK_SAMPLE_GLSL}
       
       uniform float uWetness;
       uniform float uSnowCover;
@@ -80,8 +88,8 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
         
-        int octaves = int(uOctaves);
-        float snow = surfSnowMask(vWorldPos, uSnowCover, octaves, uSeed);
+        vec4 masks = surfSampleMasks(vWorldPos.xz);
+        float snow = masks.g;
         
         snow = smoothstep(0.10, 0.70, snow);
         if (snow < 0.03) discard;
@@ -91,9 +99,9 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         float sidewalk = 1.0 - step(0.058, vWorldPos.y);
         float curbTop = step(0.12, vWorldPos.y);
         float snowFace = max(sidewalk, curbTop);
-        float coarse = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
-        float fine = surfFbmSeeded(vWorldPos.xz * 0.85, 3, uSeed + 211.0);
-        float grain = surfFbmSeeded(vWorldPos.xz * 3.4, 2, uSeed + 223.0);
+        float coarse = surfValueNoiseSeeded(vWorldPos.xz * 0.18, uSeed + 200.0);
+        float fine = surfValueNoiseSeeded(vWorldPos.xz * 0.85, uSeed + 211.0);
+        float grain = surfHash2(floor(vWorldPos.xz * 3.4) + uSeed);
         float signedNoise = (coarse - 0.50) * 1.20 + (fine - 0.50) * 1.35 + (grain - 0.50) * 0.90;
         float sparkle = step(0.955, surfHash3(vec3(vWorldPos.xz * 4.8, uSeed)));
         float modulate = 0.500 + signedNoise * snow * upFacing * mix(0.95, 1.45, snowFace) + sparkle * 0.012;
@@ -122,6 +130,7 @@ function createDirtOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
     fragmentShader: /* glsl */ `
       ${noiseGlsl}
       ${MASK_GLSL_ALL}
+      ${MASK_SAMPLE_GLSL}
       
       uniform float uWetness;
       uniform float uSnowCover;
@@ -134,20 +143,20 @@ function createDirtOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
       
       void main() {
         if (uEnabled < 0.5) discard;
+        if (length(cameraPosition - vWorldPos) > 70.0) discard;
         
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
         
-        int octaves = int(uOctaves);
-        float dirt = surfDirtMask(vWorldPos.xz, octaves, uSeed);
+        vec4 masks = surfSampleMasks(vWorldPos.xz);
+        float dirt = masks.r;
         
-        // Only show dirt if there's no significant snow
-        float snowMask = surfSnowMask(vWorldPos, uSnowCover, octaves, uSeed);
-        dirt *= (1.0 - snowMask);
+        // Snow cover is zero on a dry road, so skip the snow mask there.
+        if (uSnowCover > 0.01) dirt *= (1.0 - masks.g);
         
         if (dirt < 0.12) discard;
         
-        float variation = surfFbmSeeded(vWorldPos.xz * 0.15, 2, uSeed + 300.0);
+        float variation = surfHash2(floor(vWorldPos.xz * 0.35) + uSeed);
         float darken = mix(0.78, 0.90, variation);
         darken = mix(darken, darken * 0.86, uWetness);
         float factor = mix(1.0, darken, dirt * upFacing * 0.55);
@@ -163,8 +172,9 @@ export interface SurfaceOverlays {
   uniforms: OverlayUniforms;
   setEnabled(on: boolean): void;
   setQuality(q: SurfacesQuality): void;
-  update(dt: number, state: SurfacesFrameState): void;
-  dispose(): void;
+    update(dt: number, state: SurfacesFrameState): void;
+    setMaskBake(texture: THREE.Texture, originX: number, originZ: number, size: number): void;
+    dispose(): void;
 }
 
 export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
@@ -185,11 +195,13 @@ export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
   snowMesh.name = "surfaces-snow-overlay";
   snowMesh.renderOrder = 100;
   snowMesh.position.y = 0.02; // 2cm lift
+  markContactOverlay(snowMesh);
 
   const dirtMesh = new THREE.Mesh(roadGeometry, dirtMaterial);
   dirtMesh.name = "surfaces-dirt-overlay";
   dirtMesh.renderOrder = 99;
   dirtMesh.position.y = 0.01; // 1cm lift
+  markContactOverlay(dirtMesh);
 
   ctx.scene.add(snowMesh);
   ctx.scene.add(dirtMesh);
@@ -215,6 +227,12 @@ export function createSurfaceOverlays(ctx: SurfacesContext): SurfaceOverlays {
 
       dirtMesh.material = createDirtOverlayMaterial(q);
       Object.assign((dirtMesh.material as THREE.ShaderMaterial).uniforms, uniforms);
+    },
+
+    setMaskBake(texture: THREE.Texture, originX: number, originZ: number, size: number) {
+      uniforms.uMaskMap.value = texture;
+      uniforms.uMaskOrigin.value.set(originX, originZ);
+      uniforms.uMaskSize.value = size;
     },
 
     update(dt: number, state: SurfacesFrameState) {

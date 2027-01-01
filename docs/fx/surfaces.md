@@ -296,6 +296,10 @@ Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High u
 
 `weather.ts` maps wetness and snowCover onto puddle fill and ripple strength, and smooths weather changes so the chase view does not jump in a single frame. Rain puddles get animated ripple rings. Snow wheel paths pick up a slush tint. The surfaces panel shows the live wetness and snowCover readout.
 
+## Draw cost
+
+Overlay meshes are tagged `userData.kind = "contact"` so the lighting shadow scan does not redraw them into cascade maps. Road overlays also keep only the triangles within 130 m of the camera. Dirt, snow, puddle, and wet masks are baked into a 256 px camera-local texture and sampled by the overlay shaders. The roughness overlay stays hidden on a dry road and draws in rain and snow.
+
 ## Quality Presets
 
 | Preset | Texture Size | Octaves |

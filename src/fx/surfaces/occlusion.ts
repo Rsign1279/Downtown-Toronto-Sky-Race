@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { CITY } from "../../world/cityData";
+import { markContactOverlay } from "./overlayGeom";
 
 export const AO_BUDGETS = {
   low: { instances: 320, distance: 70, chunks: 2 },
@@ -363,6 +364,7 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
   carMesh.name = "surfaces-ao-cars";
   carMesh.frustumCulled = false;
   carMesh.renderOrder = 111;
+  markContactOverlay(carMesh);
   carMesh.count = 0;
   const carStrength = new THREE.InstancedBufferAttribute(new Float32Array(12), 1);
   const carFade = new THREE.InstancedBufferAttribute(new Float32Array(12).fill(1), 1);
@@ -392,6 +394,7 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       // Instance bounds stay at the origin unless recomputed, and the race
       // starts far from (0, 0), so culling would hide every ground decal.
       mesh.frustumCulled = false;
+      markContactOverlay(mesh);
       // Draw after the surface overlays so contact shade stays on the finished ground.
       mesh.renderOrder = 110;
       slice.forEach((item, index) => {

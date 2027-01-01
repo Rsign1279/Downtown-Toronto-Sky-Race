@@ -9,7 +9,7 @@ import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_DIRT, dirtMask } from "./masks";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS, fbm, ridgedNoise, smoothstep, clamp01 } from "./noise";
-import { createOverlayGeometry } from "./overlayGeom";
+import { createOverlayGeometry, markContactOverlay } from "./overlayGeom";
 
 // Track buffer resolutions per quality preset
 export const TRACK_BUFFER_SIZES = {
@@ -428,23 +428,20 @@ uniform float uDetailFadeNear;
 uniform float uDetailFadeFar;
 
 float asphaltHeight(vec2 worldXZ) {
-  float cracks = surfRidgedNoise(worldXZ * 3.4, 2, 2.0, 0.5, 2.4);
-  float patchCenter = surfFbmSeeded(worldXZ * 0.28, 2, 3.1);
-  float patchEdge = smoothstep(0.66, 0.72, patchCenter) - smoothstep(0.82, 0.88, patchCenter);
-  float aggregate = surfFbmSeeded(worldXZ * 9.5, 2, 17.2);
-  float grain = surfFbmSeeded(worldXZ * 22.0, 2, 21.4);
-  return cracks * 0.10 + patchEdge * 0.05 + aggregate * 0.22 + grain * 0.20;
+  float aggregate = surfValueNoise(worldXZ * 9.5);
+  float grain = surfHash2(floor(worldXZ * 22.0));
+  float crack = step(0.82, surfHash2(floor(worldXZ * 3.4)));
+  return aggregate * 0.42 + grain * 0.28 + crack * 0.18;
 }
 
 vec3 asphaltDetailNormal(vec2 worldXZ, float distanceToCamera) {
   float distFade = 1.0 - smoothstep(uDetailFadeNear, uDetailFadeFar, distanceToCamera);
   if (distFade < 0.01) return vec3(0.0, 1.0, 0.0);
 
-  float e = 0.11;
   float h = asphaltHeight(worldXZ);
-  float dx = (asphaltHeight(worldXZ + vec2(e, 0.0)) - h) / e;
-  float dz = (asphaltHeight(worldXZ + vec2(0.0, e)) - h) / e;
-  vec3 normal = normalize(vec3(-dx * uAsphaltDetailStrength * 0.72, 1.0, -dz * uAsphaltDetailStrength * 0.72));
+  float dx = dFdx(h);
+  float dz = dFdy(h);
+  vec3 normal = normalize(vec3(-dx * uAsphaltDetailStrength * 18.0, 1.0, -dz * uAsphaltDetailStrength * 18.0));
   return mix(vec3(0.0, 1.0, 0.0), normal, distFade);
 }
 `;
@@ -556,6 +553,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
       
       void main() {
         if (uEnabled < 0.5) discard;
+        if (vDistToCamera > 62.0) discard;
         
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
@@ -575,7 +573,7 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
-        float grain = surfFbmSeeded(worldXZ * 22.0, 2, 4.7) - 0.5;
+        float grain = surfHash2(floor(worldXZ * 18.0)) - 0.5;
         float slope = (asphaltNormal.x + asphaltNormal.z) * 0.62
           + (mudNormal.x + mudNormal.z) * 0.18
           + (trackNormal.x + trackNormal.z) * 0.85
@@ -622,6 +620,7 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
   overlayMesh.name = "surfaces-normal-detail-overlay";
   overlayMesh.renderOrder = 101;
   overlayMesh.position.y = 0.03;
+  markContactOverlay(overlayMesh);
 
   ctx.scene.add(overlayMesh);
 

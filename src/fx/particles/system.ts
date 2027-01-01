@@ -107,6 +107,9 @@ function makePool(capacity: number, color: number, opacity: number): Pool {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 120;
+  mesh.userData.kind = "contact";
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
   plane.dispose();
   return { mesh, capacity, cursor: 0, spawn, vel, birth, life, size, kind };
 }

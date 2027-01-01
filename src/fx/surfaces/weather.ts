@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { getNoiseGlsl } from "./noise.glsl";
 import { MASK_GLSL_PUDDLE } from "./masks";
 import { clamp01 } from "./noise";
-import { createNamedOverlayGeometry } from "./overlayGeom";
+import { createNamedOverlayGeometry, markContactOverlay } from "./overlayGeom";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 
 export interface WeatherDrive {
@@ -116,6 +116,7 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
   mesh.name = "surfaces-weather-polish";
   mesh.position.y = 0.062;
   mesh.renderOrder = 105;
+  markContactOverlay(mesh);
   ctx.scene.add(mesh);
 
   return {

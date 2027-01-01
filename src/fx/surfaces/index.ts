@@ -15,6 +15,8 @@ import type {
 } from "./types";
 import { SURFACES_FEATURES } from "./types";
 import { createSurfaceOverlays, type SurfaceOverlays } from "./overlays";
+import { clipOverlayGeometry } from "./overlayGeom";
+import { createMaskBake, type MaskBake } from "./maskBake";
 import { NOISE_BUDGETS } from "./noise";
 import {
   createNormalDetailSystem,
@@ -117,6 +119,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   let occlusion: OcclusionSystem | null = createOcclusionSystem(ctx);
   let layers: LayerSystem | null = createLayerSystem(ctx);
   let weatherPolish: WeatherPolishSystem | null = createWeatherPolishSystem(ctx);
+  const maskBake: MaskBake = createMaskBake(ctx);
   const cameraPos = new THREE.Vector3();
   let smoothWetness = 0;
   let smoothSnow = 0;
@@ -175,6 +178,14 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       }
       void mapWeatherState(lastState);
       ctx.camera.getWorldPosition(cameraPos);
+      maskBake.update(cameraPos.x, cameraPos.z, lastState, quality);
+      overlays?.setMaskBake(maskBake.texture, maskBake.origin.x, maskBake.origin.y, maskBake.size);
+      ctx.scene.traverse((object) => {
+        const mesh = object as { isMesh?: boolean; name?: string; geometry?: import("three").BufferGeometry };
+        if (!mesh.isMesh || !mesh.geometry || !mesh.name?.startsWith("surfaces-")) return;
+        if (mesh.name.includes("ao-") || mesh.name.includes("rust") || mesh.name.includes("particle")) return;
+        clipOverlayGeometry(mesh.geometry, cameraPos.x, cameraPos.z, 130);
+      });
       if (overlays && toggles.noise) overlays.update(dt, lastState);
       if (normalDetail && toggles.normals) normalDetail.update(dt, lastState, cameraPos);
       if (roughnessSystem && toggles.roughness) roughnessSystem.update(dt, lastState);
@@ -206,6 +217,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       layers?.dispose();
       layers = null;
       weatherPolish?.dispose();
+      maskBake.dispose();
       weatherPolish = null;
       unmountSurfacesPanel();
       const fx = host();

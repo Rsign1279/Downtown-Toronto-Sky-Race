@@ -26,7 +26,7 @@ import {
 import { TrackRingBuffer, TRACK_BUFFER_SIZES } from "./normals";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
 import { NOISE_BUDGETS, fbm, smoothstep, clamp01, type NoiseQuality } from "./noise";
-import { createOverlayGeometry } from "./overlayGeom";
+import { createOverlayGeometry, markContactOverlay } from "./overlayGeom";
 
 // Roughness constants for different surface types
 export const ROUGHNESS_VALUES = {
@@ -417,16 +417,25 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
       
       void main() {
         if (uEnabled < 0.5) discard;
+        if (vDistToCamera > 70.0) discard;
         
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
         
         vec2 worldXZ = vWorldPos.xz;
         
-        // Calculate roughness at this position
-        float puddle = surfPuddleMask(worldXZ, uWetness, uOctaves, uSeed);
-        float wet = surfWetPatchMask(worldXZ, uWetness, uOctaves, uSeed);
-        float ice = surfIcePatchMask(worldXZ, uSnowCover, uWetness, uOctaves, uSeed);
+        // Dry chase frames skip the wet and ice masks. Those masks only
+        // change the overlay once rain or snow is present.
+        float puddle = 0.0;
+        float wet = 0.0;
+        float ice = 0.0;
+        if (uWetness > 0.05) {
+          puddle = surfPuddleMask(worldXZ, uWetness, uOctaves, uSeed);
+          wet = surfWetPatchMask(worldXZ, uWetness, uOctaves, uSeed);
+        }
+        if (uSnowCover > 0.05) {
+          ice = surfIcePatchMask(worldXZ, uSnowCover, uWetness, uOctaves, uSeed);
+        }
         float roughness = 0.78 - wet * 0.22 - puddle * 0.58 - ice * 0.62;
         roughness = clamp(roughness, 0.04, 0.96);
         
@@ -514,6 +523,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
   overlayMesh.name = "surfaces-roughness-overlay";
   overlayMesh.renderOrder = 102;
   overlayMesh.position.y = 0.04; // 4cm lift
+  markContactOverlay(overlayMesh);
 
   ctx.scene.add(overlayMesh);
 
@@ -575,7 +585,9 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
       if (state.wetness > 0.05 || state.snowCover > 0.05) trackBuffer.sync();
 
       // Show overlay only when relevant and not in menu
-      overlayMesh.visible = enabled && !state.inMenu;
+      // Dry asphalt already reads as matte. The roughness overlay is for rain,
+      // snow, and ice, where the highlight difference is the point of the feature.
+      overlayMesh.visible = enabled && !state.inMenu && (state.wetness > 0.05 || state.snowCover > 0.05);
     },
 
     getRoughnessAt(x: number, z: number): number {
