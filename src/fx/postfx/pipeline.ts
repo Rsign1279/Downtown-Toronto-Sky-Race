@@ -127,7 +127,7 @@ export class PostfxPipeline {
   }
 
   update(dt: number, state: FxState): void {
-    if (state.timeOfDay !== "day" && state.timeOfDay !== "dusk" && state.timeOfDay !== "night") {
+    if (!["day", "morning", "dusk", "blueHour", "night"].includes(state.timeOfDay)) {
       state = { ...state, timeOfDay: "day" };
     }
     this.lastState = state;
@@ -137,7 +137,7 @@ export class PostfxPipeline {
     const preset = this.toggles.look === "film" ? this.toggles.filmPreset : "auto";
     if (preset === "auto") this.grade.setConditions(state.timeOfDay, state.weather);
     else if (preset === "rain" || preset === "snow") this.grade.setConditions(state.timeOfDay, preset);
-    else this.grade.setConditions(preset, "dry");
+    else this.grade.setConditions(preset, "dry", state.timeOfDay);
     this.volume.setConditions(state.timeOfDay, state.weather, state.wetness);
     const cinematic = state.inReplay || state.inMenu;
     const driving = !cinematic;

@@ -7,6 +7,7 @@ export type GradeLook = "natural" | "cinematic" | "vivid" | "film";
 export const FILM_PRESETS = {
   auto: "Follow time and weather",
   day: "Natural day",
+  morning: "Morning",
   dusk: "Golden hour",
   blueHour: "Blue hour",
   night: "Neon night",
