@@ -292,12 +292,14 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
         liveSpray,
         sprayOn,
         weatherOn,
-        hidesBase: sprayOn || weatherOn,
+        hidesBase: true,
         draws: 3,
       };
     },
     hidesBase() {
-      return sprayOn || weatherOn;
+      // The base Points stay hidden while this module is mounted. Turning the
+      // FX toggles off must not reveal the older snow and spray sprites.
+      return true;
     },
   };
 }
