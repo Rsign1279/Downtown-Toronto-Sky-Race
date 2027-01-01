@@ -16,6 +16,10 @@ describe("particle emission", () => {
     expect(sprayRate("snow", 70, 0.4, 0)).toBeGreaterThan(0);
   });
 
+  it("raises snow spray once the car is above 40 km/h", () => {
+    expect(sprayRate("snow", 48, 0.5, 0)).toBeGreaterThan(sprayRate("snow", 32, 0.5, 0) * 2);
+  });
+
   it("keeps menu weather particles above 20 in rain and snow", () => {
     expect(weatherRate("rain", "medium", true)).toBeGreaterThan(20);
     expect(weatherRate("snow", "medium", true)).toBeGreaterThan(20);

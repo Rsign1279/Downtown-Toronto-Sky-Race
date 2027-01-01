@@ -38,8 +38,8 @@ void main() {
   vec3 axisRight = iKind < 0.5 ? rainRight : right;
   vec3 axisUp = iKind < 0.5 ? rainUp : up;
   float dist = length(cameraPosition - pos);
-  float flakeScale = iKind > 0.5 && iKind < 1.5 ? clamp(dist / 10.0, 1.2, 4.2) : 1.0;
-  float sprayScale = iKind > 1.5 ? clamp(dist / 10.0, 1.15, 2.6) : 1.0;
+  float flakeScale = iKind > 0.5 && iKind < 1.5 ? clamp(dist / 8.0, 1.45, 3.8) : 1.0;
+  float sprayScale = iKind > 1.5 ? clamp(dist / 8.0, 1.35, 3.1) : 1.0;
   float size = iSize * flakeScale * sprayScale;
   vec3 world = pos + axisRight * position.x * size + axisUp * position.y * size * stretch;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
@@ -57,11 +57,13 @@ void main() {
   if (vAge < 0.0 || vAge > vLife) discard;
   float fade = 1.0 - vAge / max(vLife, 0.001);
   vec2 p = vUv * 2.0 - 1.0;
-  float radial = 1.0 - smoothstep(0.15, 1.0, length(p));
+  float radial = 1.0 - smoothstep(0.05, 0.92, length(p));
   float streak = 1.0 - smoothstep(0.12, 0.55, abs(p.x));
   float shape = vKind < 0.5 ? streak * (1.0 - abs(p.y) * 0.15) : radial;
+  // Snow flakes stay opaque through most of the sprite so they read at chase distance.
+  float flakeBoost = vKind > 0.5 && vKind < 1.5 ? 1.15 : 1.0;
   if (shape < 0.04) discard;
-  gl_FragColor = vec4(uColor, uOpacity * fade * shape);
+  gl_FragColor = vec4(uColor, clamp(uOpacity * fade * shape * flakeBoost, 0.0, 1.0));
 }
 `;
 
@@ -107,6 +109,7 @@ function makePool(capacity: number, color: number, opacity: number): Pool {
     fragmentShader: FRAG,
     transparent: true,
     depthWrite: false,
+    depthTest: true,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
@@ -190,6 +193,11 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
     setWeatherEnabled(on: boolean) {
       weatherOn = on;
       weatherPool.mesh.visible = on;
+      if (!on) {
+        weatherPool.birth.fill(-999);
+        markDirty(weatherPool);
+        liveWeather = 0;
+      }
     },
     setQuality(q: ParticlesQuality) {
       if (q === quality) return;
@@ -201,7 +209,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
       (weatherPool.mesh.material as THREE.ShaderMaterial).uniforms.uTime!.value = time;
       (sprayPool.mesh.material as THREE.ShaderMaterial).uniforms.uTime!.value = time;
       (smokePool.mesh.material as THREE.ShaderMaterial).uniforms.uTime!.value = time;
-      (sprayPool.mesh.material as THREE.ShaderMaterial).uniforms.uOpacity!.value = state.weather === "snow" ? 0.72 : 0.32;
+      (sprayPool.mesh.material as THREE.ShaderMaterial).uniforms.uOpacity!.value = state.weather === "snow" ? 0.92 : 0.42;
 
       weatherPool.mesh.visible = weatherOn && state.weather !== "dry";
       sprayPool.mesh.visible = sprayOn;
@@ -211,17 +219,18 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
 
       if (weatherOn && state.weather !== "dry") {
         const target = weatherRate(state.weather, quality, state.inMenu);
-        const count = Math.min(48, Math.max(state.inMenu ? 8 : 4, Math.ceil(target * dt * 0.35)));
+        const snowing = state.weather === "snow";
+        const count = Math.min(snowing ? 64 : 48, Math.max(state.inMenu ? 8 : 4, Math.ceil(target * dt * (snowing ? 0.48 : 0.35))));
         const cam = ctx.camera.position;
         for (let i = 0; i < count; i++) {
-          const x = cam.x + (Math.random() - 0.5) * 36;
-          const y = cam.y + 6 + Math.random() * 12;
-          const z = cam.z + (Math.random() - 0.5) * 36;
-          if (Math.hypot(x - cam.x, z - cam.z) < 5.5) continue;
+          const x = cam.x + (Math.random() - 0.5) * (snowing ? 28 : 36);
+          const y = cam.y + (snowing ? 2.4 + Math.random() * 8.0 : 6 + Math.random() * 12);
+          const z = cam.z + (Math.random() - 0.5) * (snowing ? 28 : 36);
+          if (Math.hypot(x - cam.x, z - cam.z) < (snowing ? 3.2 : 5.5)) continue;
           if (state.weather === "rain") {
             emit(weatherPool, x, y, z, 1.8, -18, 0.5, particleLife("rain"), 0.018 + Math.random() * 0.012, 0, time);
           } else {
-            emit(weatherPool, x, y, z, 0.6, -2.4, 0.3, particleLife("snow"), 0.62 + Math.random() * 0.34, 1, time);
+            emit(weatherPool, x, y, z, 0.45, -1.8, 0.25, particleLife("snow"), 0.42 + Math.random() * 0.28, 1, time);
           }
         }
         liveWeather = Math.min(weatherPool.capacity, target);
@@ -229,14 +238,14 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
         const mat = weatherPool.mesh.material as THREE.ShaderMaterial;
         (mat.uniforms.uColor!.value as THREE.Color).setHex(state.weather === "snow" ? 0xf4f7fb : 0xd5e6f2);
         const nightBoost = state.timeOfDay === "night" ? 0.18 : 0;
-        mat.uniforms.uOpacity!.value = (state.weather === "snow" ? 0.95 : 0.48) + nightBoost;
+        mat.uniforms.uOpacity!.value = (state.weather === "snow" ? 1.0 : 0.48) + nightBoost;
       }
 
       if (sprayOn) {
         for (const car of cars) {
           const slip = car.wheels.reduce((sum, wheel) => sum + Math.hypot(wheel.slipRatio, Math.tan(wheel.slipAngle)), 0) / Math.max(1, car.wheels.length);
           const rate = sprayRate(state.weather, car.speedKmh, Math.max(state.wetness, state.snowCover), slip);
-          const n = Math.min(22, Math.ceil(rate * dt * 2.4));
+          const n = Math.min(state.weather === "snow" ? 28 : 22, Math.ceil(rate * dt * (state.weather === "snow" ? 3.2 : 2.4)));
           const speed = Math.hypot(car.velocity.x, car.velocity.z) || 1;
           const backX = -car.velocity.x / speed;
           const backZ = -car.velocity.z / speed;
@@ -248,7 +257,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
               const x = wheel.worldPos.x + backX * back + side;
               const z = wheel.worldPos.z + backZ * back + side;
               if (state.weather === "snow") {
-                emit(sprayPool, x, wheel.worldPos.y + 0.28, z, backX * 4.4 + (Math.random() - 0.5), 1.85, backZ * 4.4, particleLife("powder"), 0.42 + Math.random() * 0.28, 2, time);
+                emit(sprayPool, x, wheel.worldPos.y + 0.42, z, backX * 4.8 + (Math.random() - 0.5), 2.35, backZ * 4.8, particleLife("powder"), 0.62 + Math.random() * 0.38, 2, time);
                 liveSpray += 1;
               } else if (state.weather === "rain" || state.wetness > 0.2) {
                 emit(sprayPool, x, wheel.worldPos.y + 0.18, z, backX * 4.6 + (Math.random() - 0.5) * 0.8, 1.15, backZ * 4.6, particleLife("spray"), 0.26 + Math.random() * 0.18, 2, time);
