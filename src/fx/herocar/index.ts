@@ -16,7 +16,7 @@ import {
 } from "./materials";
 import { loadHeroCarEnabled, saveHeroCarEnabled } from "./persist";
 import { advanceWheelSpin, applyHeroWheelPose, bindHeroWheels, type HeroWheelBinding } from "./wheels";
-import { setPlayerCarFactory, type CarFactory, type CarFrame, type CarModel, type CarOptions, type WheelPose } from "../cars/carFactory";
+import { onPlayerCarFactory, setPlayerCarFactory, type CarFactory, type CarFrame, type CarModel, type CarOptions, type WheelPose } from "../cars/carFactory";
 import { createLayeredPaint, keepLayeredPaint, type LayeredPaint } from "../cars/paint";
 
 export { HEROCAR_STORAGE_KEY, loadHeroCarEnabled, saveHeroCarEnabled } from "./persist";
@@ -67,6 +67,9 @@ let loadFailed = false;
 let started = false;
 let factoryMode = false;
 let activeFactory: CarFactory | null = null;
+let ownFactoryActive = false;
+let settingOwnFactory = false;
+let stopFactoryWatch: (() => void) | null = null;
 
 function storage(): Storage | null {
   try {
@@ -213,7 +216,7 @@ function ensureKit(): void {
     }
     kit = loaded;
     for (const binding of bindings) attachKit(binding);
-    if (factoryMode && enabled) registerHeroFactory();
+    if (factoryMode && enabled && ownFactoryActive) registerHeroFactory();
     return loaded;
   });
 }
@@ -243,8 +246,8 @@ function publishApi(): void {
       enabled = Boolean(on);
       saveHeroCarEnabled(storage(), enabled);
       if (enabled) {
+        if (factoryMode) registerHeroFactory();
         ensureKit();
-        if (factoryMode && kit) registerHeroFactory();
       } else if (factoryMode) {
         unregisterHeroFactory();
       }
@@ -518,21 +521,41 @@ function registerHeroFactory(): void {
   if (!activeFactory) {
     activeFactory = (ctx, opts) => createHeroPlayerModel(ctx, opts);
   }
-  setPlayerCarFactory(activeFactory);
+  ownFactoryActive = true;
+  settingOwnFactory = true;
+  try {
+    setPlayerCarFactory(activeFactory);
+  } finally {
+    settingOwnFactory = false;
+  }
 }
 
 function unregisterHeroFactory(): void {
-  if (!activeFactory) return;
+  if (!ownFactoryActive) return;
+  ownFactoryActive = false;
   activeFactory = null;
-  setPlayerCarFactory(null);
+  settingOwnFactory = true;
+  try {
+    setPlayerCarFactory(null);
+  } finally {
+    settingOwnFactory = false;
+  }
 }
 
 /** Installs the Blender hero car through PR #14's setPlayerCarFactory hook and layered paint builder. */
 export function installHeroCarFactory(): void {
   startRuntime();
   factoryMode = true;
+  if (!stopFactoryWatch) {
+    stopFactoryWatch = onPlayerCarFactory(() => {
+      if (!settingOwnFactory) {
+        ownFactoryActive = false;
+        activeFactory = null;
+      }
+    });
+  }
   if (enabled) {
-    if (kit) registerHeroFactory();
-    else ensureKit();
+    registerHeroFactory();
+    ensureKit();
   }
 }

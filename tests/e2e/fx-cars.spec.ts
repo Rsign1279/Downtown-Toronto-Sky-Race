@@ -16,7 +16,11 @@ test.beforeAll(async ({ browser }) => {
 
 test.beforeEach(async () => {
   for (const feature of ["bodies", "reflections", "contactShadow"] as const) await setCars(page, feature, true);
-  await page.evaluate(() => (window as unknown as FxWindow).__fx.lighting.setEnabled("shadows", true));
+  await page.evaluate(() => {
+    const fx = (window as unknown as FxWindow & { __fx: { herocar?: { setEnabled(on: boolean): void } } }).__fx;
+    fx.lighting.setEnabled("shadows", true);
+    fx.herocar?.setEnabled(false);
+  });
 });
 
 test.afterEach(() => {

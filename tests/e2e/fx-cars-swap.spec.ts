@@ -38,6 +38,7 @@ test("an override takes over the player's car alone, in the same layered paint, 
   const errors = watchErrors(page);
   await open(page);
   await start(page, { car: "harbor-gt", quality: "high" });
+  await page.evaluate(() => (window as unknown as { __fx?: { herocar?: { setEnabled(on: boolean): void } } }).__fx?.herocar?.setEnabled(false));
   const car = await carPose(page);
   const pose = orbit(car, 40, 4.6, 1.7);
   await look(page, pose);

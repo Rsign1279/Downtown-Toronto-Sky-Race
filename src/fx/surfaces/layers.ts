@@ -266,6 +266,8 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
       if (!enabled) return;
       if (mesh.userData.surfacesLayerClone) return;
       const current = mesh.material;
+      const currentList = Array.isArray(current) ? current : [current];
+      if (currentList.some((item) => item?.userData?.fxCarLayers || "coat" in item)) return;
       saved.push({ mesh, material: current });
       const clone = Array.isArray(current)
         ? current.map((item) => item.clone())
@@ -297,7 +299,8 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
               diffuseColor.rgb += vec3(0.22, 0.23, 0.24) * scratch * uScratchDensity;`,
             );
         };
-        std.customProgramCacheKey = () => `surfaces-scratch-${density.toFixed(2)}`;
+        const prevKey = std.customProgramCacheKey.bind(std);
+        std.customProgramCacheKey = () => `${prevKey()}|surfaces-scratch-${density.toFixed(2)}`;
         std.needsUpdate = true;
       }
       mesh.material = clone;

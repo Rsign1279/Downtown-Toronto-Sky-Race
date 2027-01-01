@@ -14,6 +14,7 @@ const CONTROL: Region = [[0, 0], [1, 0], [1, 0.08], [0, 0.08]];
 interface View { car: CarPose; pose: Pose; on(points: Vec[]): Region }
 /** Camera and target in metres from the middle of the car: left, up, ahead. */
 async function view(page: Page, eye: Vec, target: Vec): Promise<View> {
+  await page.evaluate(() => (window as unknown as { __fx?: { herocar?: { setEnabled(on: boolean): void } } }).__fx?.herocar?.setEnabled(false));
   const car = await carPose(page);
   const pose = { eye: byCar(car, ...eye), target: byCar(car, ...target) };
   await look(page, pose);

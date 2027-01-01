@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("hero car is present in the chase view with the HUD hidden", async ({ page }) => {
+test("hero car is present in the chase view with the HUD hidden", async ({ page }, testInfo) => {
   test.setTimeout(180000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -35,7 +35,7 @@ test("hero car is present in the chase view with the HUD hidden", async ({ page 
   expect(stats?.lod).toBe(0);
   expect(stats?.triangles ?? 0).toBeGreaterThan(100000);
 
-  await page.locator("#view").screenshot({ path: "/opt/cursor/artifacts/ingame_chase_herocar.png" });
+  await page.locator("#view").screenshot({ path: testInfo.outputPath("ingame_chase_herocar.png") });
 
   await page.evaluate(() => {
     const fx = (window as unknown as { __fx?: { herocar?: { setEnabled: (on: boolean) => void } } }).__fx;
@@ -45,7 +45,7 @@ test("hero car is present in the chase view with the HUD hidden", async ({ page 
     const fx = (window as unknown as { __fx?: { herocar?: { stats: () => { usingFallback: boolean } } } }).__fx;
     return fx?.herocar?.stats().usingFallback === true;
   });
-  await page.locator("#view").screenshot({ path: "/opt/cursor/artifacts/ingame_chase_oldcar.png" });
+  await page.locator("#view").screenshot({ path: testInfo.outputPath("ingame_chase_oldcar.png") });
 
   expect(errors, errors.join("\n")).toEqual([]);
 });
