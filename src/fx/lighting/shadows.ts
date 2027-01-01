@@ -355,6 +355,16 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
       const intensity = tuneSunIntensity(state);
       aimSun(sunDirection);
       ctx.camera.updateMatrixWorld();
+      // Hero LOD0 lives on layer 1 so only the near cascade redraws those triangles.
+      ctx.camera.layers.enable(1);
+      if (csm) {
+        csm.lights.forEach((light, index) => {
+          light.shadow.camera.layers.set(0);
+          // Three.js ignores a shadow camera that only has layer 0 and falls back to the main camera.
+          if (index === 0) light.shadow.camera.layers.enable(1);
+          else light.shadow.camera.layers.enable(2);
+        });
+      }
 
       scanAge += 1;
       if (scanAge === 1 || scanAge % 30 === 0) {

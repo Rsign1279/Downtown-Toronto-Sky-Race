@@ -356,6 +356,7 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       ctx.renderer.shadowMap.autoUpdate = false;
       ctx.renderer.setRenderTarget(target);
       ctx.renderer.clear();
+      reflectCam.layers.enable(1);
       ctx.renderer.render(ctx.scene, reflectCam);
       ctx.renderer.setRenderTarget(current);
       ctx.renderer.xr.enabled = xr;

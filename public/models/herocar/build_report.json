@@ -1,0 +1,78 @@
+{
+  "lod0": {
+    "scale": 1.0556788251562783,
+    "size_blender": [
+      1.9803425669670105,
+      4.599999904632568,
+      1.2600001208484173
+    ],
+    "origin_min": [
+      -0.9903426170349121,
+      -2.4611518383026123,
+      -1.1175870895385742e-08
+    ],
+    "wheelbase": 2.720000147819519,
+    "wheel_FL": [
+      -0.7999999523162842,
+      -1.3600001335144043,
+      0.32938942313194275
+    ],
+    "body_scale": [
+      0.8022420561732179,
+      1.038862340810915
+    ],
+    "wheel_scale": 0.8263827291417246,
+    "track_front": 1.6000001430511475,
+    "triangles_lod0": 213195,
+    "objects": [
+      "BodyHeadlights",
+      "BodyMerged_Floormat",
+      "BodyMerged_Hardware",
+      "BodyMerged_Interior 1",
+      "BodyMerged_Interior 3 Carmine",
+      "BodyMerged_Material_2",
+      "BodyMerged_Mechanical",
+      "BodyMerged_Mechanical.001",
+      "BodyMerged_glass",
+      "BodyMerged_mirror_glass",
+      "BodyMerged_paint",
+      "BodyMerged_paint_accent",
+      "BodyTaillights",
+      "BodyTurnsignalsRear",
+      "InteriorMid",
+      "InteriorSeatsColor2",
+      "InteriorSteeringDash",
+      "Mesh_89",
+      "Mesh_91",
+      "Mesh_93",
+      "Mesh_95",
+      "WheelFrontLBrakeDisc",
+      "WheelFrontLBrakePad",
+      "WheelFrontLRim",
+      "WheelFrontRBrakeDisc",
+      "WheelFrontRBrakePad",
+      "WheelFrontRRim",
+      "WheelRearLBrakeDisc",
+      "WheelRearLBrakePad",
+      "WheelRearLRim",
+      "WheelRearRBrakeDisc",
+      "WheelRearRBrakePad",
+      "WheelRearRRim",
+      "herocar",
+      "steer_FL",
+      "steer_FR",
+      "steer_RL",
+      "steer_RR",
+      "wheel_FL",
+      "wheel_FR",
+      "wheel_RL",
+      "wheel_RR"
+    ]
+  },
+  "lod1": {
+    "triangles": 41000
+  },
+  "lod2": {
+    "triangles": 8300
+  }
+}

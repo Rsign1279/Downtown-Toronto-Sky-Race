@@ -8,3 +8,6 @@ blob-report
 *.log
 .vite
 .turbo
+tools/blender/cache
+tools/blender/herocar.blend
+tools/blender/herocar.blend1

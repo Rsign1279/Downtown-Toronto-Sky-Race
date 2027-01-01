@@ -175,6 +175,7 @@ export function applyMaterials(
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
     if (!mesh.geometry) return;
+    if (mesh.userData.herocar) return;
     if (mesh.userData.surface === "water") {
       stats.skippedWater += 1;
       return;
@@ -295,6 +296,7 @@ export function refreshBevels(
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh && !(object as THREE.InstancedMesh).isInstancedMesh) return;
     if (!mesh.geometry) return;
+    if (mesh.userData.herocar) return;
     const ribbon = isRibbonMesh(mesh);
     if (ribbon) {
       const source = backups.get(mesh)?.geometry ?? mesh.geometry;
