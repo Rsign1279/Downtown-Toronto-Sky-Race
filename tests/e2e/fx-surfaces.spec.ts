@@ -331,6 +331,10 @@ test.describe("FX Surfaces Module", () => {
       return;
     }
 
+    await page.waitForFunction(() => {
+      const fx = (window as unknown as { __fx?: { herocar?: { stats: () => { ready: boolean } } } }).__fx;
+      return !fx?.herocar || fx.herocar.stats().ready;
+    }, null, { timeout: 60000 });
     const initialRender = await page.evaluate(() => window.__RACE_TEST__!.renderStats());
 
     for (let i = 0; i < 10; i++) {

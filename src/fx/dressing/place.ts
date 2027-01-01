@@ -1,3 +1,4 @@
+import { lampPlan } from "../streetlamps/placement";
 import { CITY } from "../../world/cityData";
 import { circuitEdges } from "../../world/cityWorld";
 import { DRESSING } from "./data";
@@ -315,7 +316,7 @@ export function planDressing(quality: Quality, circuitId: string | null, seed = 
       }
       list.length = count;
     }
-    fillGaps(trees, quality, new DressingRng(seed ^ 0x28129));
+    fillGaps(trees, quality, new DressingRng(seed ^ 0x28129), streetlights);
   }
 
   const all = [
@@ -407,7 +408,7 @@ function plantTrees(list: Placement[], quality: Quality, rng: DressingRng): void
 }
 
 // Keep the original trees in place and fill only gaps wider than a crown.
-function fillGaps(trees: Placement[], quality: Quality, rng: DressingRng): void {
+function fillGaps(trees: Placement[], quality: Quality, rng: DressingRng, streetlights: Placement[] = []): void {
   const candidates: Placement[] = [];
   plantStreetTrees(candidates, treeSpacing(quality).streetStep * 0.8, rng, 3.35);
   for (const park of DRESSING.parks) {
@@ -425,6 +426,8 @@ function fillGaps(trees: Placement[], quality: Quality, rng: DressingRng): void 
     else cells.set(key, [tree]);
   }
   trees.forEach(insert);
+  streetlights.forEach(insert);
+  for (const lamp of lampPlan()) insert({ x: lamp.x, y: 0, z: lamp.z, yaw: 0, scale: 1, variant: 0, tint: 0 });
   candidate: for (const tree of candidates) {
     if (overlapsRoad(tree.x, tree.z, 0.55)) continue;
     const x = Math.floor(tree.x / gap);
