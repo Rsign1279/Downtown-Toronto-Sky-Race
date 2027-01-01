@@ -1,4 +1,4 @@
-import { bakeTrees, span } from "./atlas";
+import { bakeTrees, span, views } from "./atlas";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -1002,28 +1002,22 @@ export function treeAtlas(): THREE.DataTexture {
 }
 
 export function treeCard(species: number): THREE.PlaneGeometry {
-  const card = new THREE.PlaneGeometry(span, span).translate(0, span / 2 - 1, 0);
+  const card = new THREE.PlaneGeometry(span, span, 2, 2).translate(0, span / 2 - 1, 0);
   const uv = card.getAttribute("uv");
-  // Use a diffuse crown normal independent of the billboard's azimuth.
   const normal = card.getAttribute("normal");
+  const bend = new THREE.Vector3();
   for (let i = 0; i < uv.count; i++) {
-    uv.setX(i, (uv.getX(i) + species) / SPECIES.length);
-    normal.setXYZ(i, 0, 1, 0);
+    // Bend the normals around the crown so that the card shades like a rounded tree.
+    bend.set((uv.getX(i) - 0.5) * 2.4, 0.05 + (uv.getY(i) - 0.5) * 0.5, 0.8).normalize();
+    normal.setXYZ(i, bend.x, bend.y, bend.z);
+    uv.setXY(i, (uv.getX(i) + species) / SPECIES.length, uv.getY(i) / views);
   }
   return card;
 }
 
 export function treeCardMaterial(): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({ map: treeAtlas(), alphaTest: 0.25, roughness: 0.9 });
-  const patch = material.onBeforeCompile.bind(material);
-  const key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + "-tree-atlas";
-  material.onBeforeCompile = (shader, renderer) => {
-    patch(shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>", `
-      #include <map_fragment>
-      diffuseColor.rgb /= max(diffuseColor.a, 0.001);
-    `);
-  };
+  const material = new THREE.MeshStandardMaterial({ map: treeAtlas(), alphaTest: 0.3, roughness: 0.78 });
+  // A card has no shaded far side showing through its gaps. Matched against rendered crowns.
+  material.color.setScalar(0.86);
   return material;
 }

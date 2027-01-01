@@ -3,22 +3,35 @@ import * as THREE from "three";
 // Orthographic albedo bake. Keep light out of the texture so the same sun,
 // hemisphere, fog and weather can shade the cards as the source meshes.
 export const span = 16;
-const size = 192;
+// Each species gets one column and each side view of it one row.
+export const views = 4;
+const size = 128;
 
 export function bakeTrees(trees: THREE.BufferGeometry[], leaves: THREE.DataTexture): THREE.DataTexture {
   const width = size * trees.length;
-  const pixels = new Uint8Array(width * size * 4);
+  const pixels = new Uint8Array(width * size * views * 4);
   const depth = new Float32Array(size * size);
   const color = new THREE.Color();
-  const { data, width: stride } = leaves.image;
+  const data = leaves.image.data as Uint8Array;
+  const stride = leaves.image.width;
   trees.forEach((tree, tile) => {
+    for (let view = 0; view < views; view++) bakeView(tree, tile, view);
+  });
+  function bakeView(tree: THREE.BufferGeometry, tile: number, view: number) {
     depth.fill(-Infinity);
+    const sin = Math.round(Math.sin(view * Math.PI / 2)), cos = Math.round(Math.cos(view * Math.PI / 2));
+    const row = view * size;
+    const mean = [0, 0, 0, 0];
     const index = tree.getIndex()!;
     const pos = tree.getAttribute("position");
     const tint = tree.getAttribute("color");
     const uv = tree.getAttribute("uv");
     const positions = Array.from({ length: pos.count }, (_, i) =>
-      new THREE.Vector3(pos.getX(i) + span / 2, pos.getY(i) + 1, pos.getZ(i)).multiplyScalar(size / span));
+      new THREE.Vector3(
+        pos.getX(i) * cos + pos.getZ(i) * sin + span / 2,
+        pos.getY(i) + 1,
+        pos.getZ(i) * cos - pos.getX(i) * sin,
+      ).multiplyScalar(size / span));
     for (let i = 0; i < index.count; i += 3) {
       const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
       const p = positions[a]!, q = positions[b]!, r = positions[c]!;
@@ -46,7 +59,7 @@ export function bakeTrees(trees: THREE.BufferGeometry[], leaves: THREE.DataTextu
           color.r *= u * tint.getX(a) + v * tint.getX(b) + w * tint.getX(c);
           color.g *= u * tint.getY(a) + v * tint.getY(b) + w * tint.getY(c);
           color.b *= u * tint.getZ(a) + v * tint.getZ(b) + w * tint.getZ(c);
-          const dst = 4 * (y * width + tile * size + x);
+          const dst = 4 * ((row + y) * width + tile * size + x);
           color.convertLinearToSRGB().multiplyScalar(255);
           pixels[dst] = Math.round(color.r);
           pixels[dst + 1] = Math.round(color.g);
@@ -55,8 +68,20 @@ export function bakeTrees(trees: THREE.BufferGeometry[], leaves: THREE.DataTextu
         }
       }
     }
-  });
-  const atlas = new THREE.DataTexture(pixels, width, size);
+    // Spread the average colour under the gaps, so filtering never pulls in black.
+    eachPixel(at => {
+      if (pixels[at + 3]) for (let c = 0; c < 4; c++) mean[c]! += c < 3 ? pixels[at + c]! : 1;
+    });
+    eachPixel(at => {
+      if (!pixels[at + 3]) for (let c = 0; c < 3; c++) pixels[at + c] = Math.round(mean[c]! / Math.max(1, mean[3]!));
+    });
+    function eachPixel(visit: (at: number) => void) {
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) visit(4 * ((row + y) * width + tile * size + x));
+      }
+    }
+  }
+  const atlas = new THREE.DataTexture(pixels, width, size * views);
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.generateMipmaps = true;
   atlas.minFilter = THREE.LinearMipmapLinearFilter;
