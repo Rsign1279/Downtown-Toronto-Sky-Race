@@ -455,9 +455,9 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         // Encode roughness as luminance variation
         // < 0.5 roughness = brighter (more specular)
         // > 0.5 roughness = darker (more matte)
-        // Dry asphalt stays near the base look. Wet roads keep a small lift,
-        // and puddles plus ice get the sharper highlight.
-        float wetLift = (puddle > 0.35 || ice > 0.35) ? 0.08 : (uWetness > 0.2 ? 0.02 : 0.015);
+        // Dry asphalt stays near the base look. Wet film does not lift albedo.
+        // Ice keeps a highlight later; rain puddles stay dark.
+        float wetLift = ice > 0.35 ? 0.08 : 0.0;
         float lumaDelta = clamp((neutralRoughness - roughness) * 0.16, -0.025, wetLift);
         float modulate = 0.5 + lumaDelta * distFade * upFacing;
         gl_FragColor = vec4(vec3(modulate), 1.0);
