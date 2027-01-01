@@ -154,7 +154,7 @@ const harbor: Style = {
     k.seam(pts(k, "side", [[-1.84, 0.68], [-1.82, 0.5]]), 0.006);
     thirdLight(k, 0.045);
     if (k.detail === 2) for (const y of [0.55, 0.585, 0.62]) k.line(pts(k, "side", [[0.86, y], [0.8, y - 0.002]]), "trim", grey(0.05), 0.014, 0.002);
-    k.cockpit(0.83, 0.8, 0.7, false);
+    k.cockpit(0.83, 0.8, 0.7, 1.005, false);
   },
 };
 
@@ -320,7 +320,7 @@ const lakeshore: Style = {
         });
         loft(k.buf("trim"), rings, { caps: true, color: grey(0.12), crease: 0.8 });
       }
-      for (const x of [0.28, 0.6]) tube(k.buf("metal"), [[x, 0.08, 2.24 - x * 0.12], [x, 0.24, 2.17 - x * 0.12]], 0.005, 6, { color: grey(0.7) });
+      for (const x of [0.28, 0.6]) tube(k.buf("metal"), [[x, 0.08, 2.24 - x * 0.12], [x, 0.24, 2.17 - x * 0.12]], 0.005, 6, { color: grey(0.25) });
     }
     k.skirt("trim", grey(0.09), b.uAt(0.84), b.uAt(-0.98), () => 0.06, [[-0.2, 0.1], [-0.03, 0.08], [0.02, 0.022], [0.028, 0.008], [-0.2, 0]], 16);
 
@@ -405,7 +405,7 @@ const lakeshore: Style = {
     const flash = pts(k, "side", [[-0.55, 0.27], [-0.98, 0.3], [-0.98, 0.33], [-0.55, 0.3]]);
     decal(k, flash, ATLAS.second);
     thirdLight(k, 0.05);
-    k.cockpit(0.79, 0.95, 0.68, true);
+    k.cockpit(0.79, 0.95, 0.68, 0.938, true);
   },
 };
 
@@ -628,7 +628,7 @@ const queen: Style = {
     k.seam([...pts(k, "side", [[-1.96, 0.96]]), ...pts(k, "rear", [[0.74, 0.88], [0.7, 0.72], [0.66, 0.52], [0.5, 0.495], [0, 0.495]])], 0.008);
     k.seam(pts(k, "side", [[1.48, 0.85], [1.46, 0.6], [1.47, 0.46]]), 0.006);
     k.seam(pts(k, "side", [[-1.82, 0.76], [-1.8, 0.5]]), 0.006);
-    k.cockpit(0.955, 1.02, 0.72, false);
+    k.cockpit(0.955, 1.02, 0.72, 1.101, false);
   },
 };
 
@@ -767,7 +767,7 @@ const donValley: Style = {
     k.seam(pts(k, "side", [[-1.97, 0.7], [-1.95, 0.5]]), 0.006);
     livery(k, top, 0.055, 0.155, ATLAS.accent);
     thirdLight(k, 0.045);
-    k.cockpit(0.875, 0.74, 0.74, false);
+    k.cockpit(0.875, 0.74, 0.74, 1.023, false);
   },
 };
 

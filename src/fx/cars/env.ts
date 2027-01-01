@@ -20,12 +20,15 @@ interface Look {
   /** Brightness of the open sky over the rooftops. High dynamic range is what makes a thin clear coat read as wet. */
   sky: number;
   soft: number;
+  /** Brightness of the two long streaks the rows of street lamps leave in the paint. */
   lamps: number;
+  /** 1 draws single window panes, 0 melts each facade into one soft vertical glow. */
+  panes: number;
 }
 
-const DAY: Look = { zenith: 0x4f83bd, horizon: 0xdbe8f0, ground: 0x24262a, wall: 0x35322f, glass: 0x466275, sun: 0xfff2d8, sunPower: 24, sunHeight: 0.92, windows: 0.05, sky: 2.1, soft: 3.2, lamps: 0 };
-const DUSK: Look = { zenith: 0x4a5686, horizon: 0xf4a469, ground: 0x1b191b, wall: 0x2a272b, glass: 0x5b4c52, sun: 0xffa860, sunPower: 12, sunHeight: 0.3, windows: 1, sky: 1.9, soft: 0.8, lamps: 4 };
-const NIGHT: Look = { zenith: 0x0a0f1e, horizon: 0x26324a, ground: 0x08090b, wall: 0x0a0d12, glass: 0x101621, sun: 0xffd9a0, sunPower: 0, sunHeight: 0.9, windows: 0.9, sky: 1, soft: 0.06, lamps: 6 };
+const DAY: Look = { zenith: 0x4f83bd, horizon: 0xdbe8f0, ground: 0x24262a, wall: 0x35322f, glass: 0x466275, sun: 0xfff2d8, sunPower: 24, sunHeight: 0.92, windows: 0.05, sky: 2.1, soft: 3.2, lamps: 0, panes: 1 };
+const DUSK: Look = { zenith: 0x4a5686, horizon: 0xf4a469, ground: 0x1b191b, wall: 0x2a272b, glass: 0x5b4c52, sun: 0xffa860, sunPower: 12, sunHeight: 0.3, windows: 0.5, sky: 1.9, soft: 0.8, lamps: 1.1, panes: 0 };
+const NIGHT: Look = { zenith: 0x0a0f1e, horizon: 0x26324a, ground: 0x08090b, wall: 0x0a0d12, glass: 0x101621, sun: 0xffd9a0, sunPower: 0, sunHeight: 0.9, windows: 0.34, sky: 1, soft: 0.06, lamps: 1.5, panes: 0 };
 
 export function lookFor(time: Time, weather: Weather): Look {
   const base = time === "day" ? DAY : time === "dusk" ? DUSK : NIGHT;
@@ -41,10 +44,10 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-const FRAGMENT = /* glsl */ `
+export const REFLECTION_SHADER = /* glsl */ `
 varying vec3 vDir;
 uniform vec3 zenith, horizon, ground, wall, glassTone, sunTone, sunDir;
-uniform float sunPower, windows, soft, sky, lamps;
+uniform float sunPower, windows, soft, sky, lamps, panes;
 float hash(float n) { return fract(sin(n * 91.345) * 47453.5453); }
 void main() {
   vec3 d = normalize(vDir);
@@ -57,34 +60,38 @@ void main() {
   color += vec3(soft) * band * mix(vec3(1.0), sunTone, 0.35) * smoothstep(0.3, 0.5, d.y);
   float toSun = dot(d, sunDir);
   color += sunTone * sunPower * smoothstep(0.985, 0.996, toSun) + sunTone * 0.03 * sunPower * pow(max(toSun, 0.0), 40.0);
+  float across = abs(d.x) / max(0.001, length(d.xz));
   for (int layer = 0; layer < 2; layer++) {
     float cols = layer == 0 ? 34.0 : 22.0;
     float cell = az * cols + float(layer) * 0.37;
     float id = floor(cell) + float(layer) * 57.0;
-    float open = smoothstep(0.35, 0.95, abs(d.x) / max(0.001, length(d.xz)));
+    float open = smoothstep(0.35, 0.95, across);
     float height = (layer == 0 ? 0.3 : 0.22) + hash(id) * (layer == 0 ? 1.25 : 0.7) * (0.3 + 0.7 * open);
-    if (el < height) {
+    // After dark the coat is a near perfect mirror of this map, so rooflines are soft there and single
+    // windows are left out. Anything that small turns into blotches once the hood bends it.
+    float blur = mix(0.16, 0.0005, panes);
+    float cover = 1.0 - smoothstep(height - blur, height + blur, el);
+    if (cover > 0.0) {
       vec3 face = mix(wall, glassTone, hash(id + 7.0)) * (0.65 + 0.7 * hash(id + 3.0));
       float shade = 0.75 + 0.5 * smoothstep(-0.2, 0.9, dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(-sunDir.x, 0.0, -sunDir.z))));
       float wx = fract(cell * 5.0);
       float wy = fract(el * 26.0);
       float pane = step(0.2, wx) * step(0.3, wy);
       float lit = step(0.62, hash(floor(cell * 5.0) * 3.1 + floor(el * 26.0) * 17.7 + id));
-      color = face * shade * (0.8 + 0.35 * pane) + pane * lit * windows * vec3(1.0, 0.78, 0.48);
+      float column = sin(3.14159 * fract(cell));
+      float glow = column * column * (0.35 + 0.65 * hash(id + 11.0)) * exp(-1.6 * max(el, 0.0)) * (1.0 - panes);
+      vec3 front = face * shade * (0.8 + 0.35 * mix(0.6, pane, panes)) + (pane * lit * panes + glow) * windows * vec3(1.0, 0.78, 0.48);
+      color = mix(color, front, cover);
     }
   }
-  // Street lamps down both sides, as a car in the middle of the road would see them.
+  // The lamps down both sides, run together into one long streak each, as they look in wet paint.
   if (lamps > 0.0) {
-    for (int k = -4; k <= 4; k++) {
-      for (int side = 0; side < 2; side++) {
-        vec3 at = normalize(vec3(side == 0 ? -7.0 : 7.0, 6.2, float(k) * 24.0 + (side == 0 ? 0.0 : 12.0)));
-        color += vec3(1.0, 0.82, 0.58) * lamps * smoothstep(0.9984, 0.9994, dot(d, at));
-      }
-    }
+    float rise = (atan(d.y, abs(d.x)) - 0.72) / 0.085;
+    color += vec3(1.0, 0.8, 0.56) * lamps * exp(-rise * rise) * (0.8 + 0.2 * sin(d.z * 9.0)) * smoothstep(0.995, 0.8, abs(d.z));
   }
   if (d.y < 0.0) {
     float near = smoothstep(0.0, -0.5, d.y);
-    float walk = smoothstep(0.55, 0.75, abs(d.x) / max(0.001, length(d.xz))) * smoothstep(-0.32, -0.08, d.y);
+    float walk = smoothstep(0.55, 0.75, across) * smoothstep(-0.32, -0.08, d.y);
     color = mix(ground * 1.35, ground * 0.55, near) + ground * walk * 0.9;
   }
   color = mix(color, horizon * sky * 0.3, smoothstep(0.02, 0.0, abs(d.y)) * 0.35);
@@ -122,8 +129,9 @@ export class ReflectionEnv {
       soft: { value: look.soft },
       sky: { value: look.sky },
       lamps: { value: look.lamps },
+      panes: { value: look.panes },
     };
-    const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.BackSide, depthWrite: false });
+    const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: REFLECTION_SHADER, side: THREE.BackSide, depthWrite: false });
     const geometry = new THREE.SphereGeometry(10, 32, 16);
     const scene = new THREE.Scene();
     scene.add(new THREE.Mesh(geometry, material));

@@ -94,6 +94,9 @@ interface LodSet {
   shells: THREE.BufferGeometry[];
 }
 
+/** Where `placeCamera` in main.ts puts the cockpit camera, metres ahead of the centre of gravity. */
+const SEAT_Z = 0.15;
+
 interface Entry {
   index: number;
   view: CarView;
@@ -486,7 +489,13 @@ export function createModule(ctx: FxContext): CarsModule {
     const onHood = inside && state.cameraMode === "hood";
     if (cockpit) cockpit.visible = inside && !onHood;
     // The hood camera is fixed a few centimetres above the cowl. Sinking the shell gives it a proper view along the hood.
-    entry.active.group.position.y = onHood ? -entry.style.hoodDrop : 0;
+    const seat = entry.active.group.position.set(0, onHood ? -entry.style.hoodDrop : 0, 0);
+    if (!riding) return;
+    // The camera trails its seat by up to a metre at top speed. The shell goes along with it, or the
+    // pillars and the dash would drift up the road and into the view.
+    const anchor = onHood ? entry.view.rig.def.cgToFront * 0.35 : SEAT_Z;
+    seat.x = THREE.MathUtils.clamp(point.x, -0.8, 0.8);
+    seat.z = THREE.MathUtils.clamp(point.z - anchor, -1.6, 0.8);
   }
 
   function lampState(entry: Entry, state: FxState): { lit: number; braking: boolean } {
