@@ -149,8 +149,8 @@ const harbor: Style = {
     k.mirror(0.4, 0.95, 0.785, "paint");
     doors(k, [[0.74, 0.86], [0.76, 0.7], [0.72, 0.4], [0.66, 0.275], [0.5, 0.255], [-0.45, 0.262], [-0.62, 0.32], [-0.72, 0.52], [-0.83, 0.72], [-0.86, 0.885]], [[-0.52, 0.76]]);
     hoodSeams(k, 0.7, 0.8, 2.02, 0.92);
-    k.seam([[0.68, -1.72], [0.7, -1.9], [0.67, -2.06], [0.62, -2.17]], 0.007, b.topSurface());
-    k.seam(pts(k, "side", [[1.66, 0.74], [1.64, 0.6], [1.655, 0.45]]), 0.006);
+    deckSeams(k, 0.68);
+    k.seam(pts(k, "side", [[1.645, 0.64], [1.64, 0.56], [1.655, 0.42]]), 0.006);
     k.seam(pts(k, "side", [[-1.84, 0.68], [-1.82, 0.5]]), 0.006);
     thirdLight(k, 0.045);
     if (k.detail === 2) for (const y of [0.55, 0.585, 0.62]) k.line(pts(k, "side", [[0.86, y], [0.8, y - 0.002]]), "trim", grey(0.05), 0.014, 0.002);
@@ -227,9 +227,24 @@ function smoothPath(path: P2[]): P2[] {
   return out;
 }
 
+/** Where a lengthwise panel gap meets the foot of the windshield or the rear glass. */
+function glassCorner(k: Kit, x: number, front: boolean): P2 {
+  const foot = k.gh.outline(80).filter(([, z], i) => (front ? i < 40 : i > 40) && Number.isFinite(z));
+  return foot.reduce((best, p) => (Math.abs(p[0] - x + 0.02) < Math.abs(best[0] - x + 0.02) ? p : best));
+}
+
+/** Trunk lid: from the rear glass down both sides and across in front of the tail. */
+function deckSeams(k: Kit, x: number): void {
+  const end = Math.min(...k.body.spec.plan.map((p) => p[1])) + 0.1;
+  const [x0, z0] = glassCorner(k, x, false);
+  k.seam(smoothPath([[x0, z0], [x, z0 - 0.1], [x + 0.01, (z0 + end) / 2], [x, end + 0.14], [x * 0.94, end + 0.03], [x * 0.7, end], [0, end - 0.01]]), 0.0075, k.body.topSurface());
+  k.label("trunk");
+}
+
 function hoodSeams(k: Kit, xBack: number, zBack: number, zFront: number, taper: number): void {
   const top = k.body.topSurface();
-  k.seam(smoothPath([[xBack, zBack - 0.12], [xBack + 0.02, zBack + 0.2], [xBack, (zBack + zFront) / 2], [xBack * taper, zFront - 0.12], [xBack * taper * 0.75, zFront + 0.02], [xBack * 0.35, zFront + 0.07], [0, zFront + 0.08]]), 0.0075, top);
+  const [x0, z0] = glassCorner(k, xBack, true);
+  k.seam(smoothPath([[x0, z0], [xBack, Math.max(zBack - 0.06, z0 + 0.06)], [xBack + 0.02, zBack + 0.2], [xBack, (zBack + zFront) / 2], [xBack * taper, zFront - 0.12], [xBack * taper * 0.75, zFront + 0.02], [xBack * 0.35, zFront + 0.07], [0, zFront + 0.08]]), 0.0075, top);
   k.label("hood");
 }
 
@@ -383,7 +398,7 @@ const lakeshore: Style = {
     k.mirror(0.52, 0.91, 0.79, "trim");
     doors(k, [[0.66, 0.8], [0.68, 0.6], [0.64, 0.35], [0.56, 0.235], [0.4, 0.22], [-0.35, 0.225], [-0.48, 0.3], [-0.55, 0.5], [-0.6, 0.7], [-0.62, 0.84]], [[-0.42, 0.72]], true);
     hoodSeams(k, 0.6, 0.95, 1.78, 0.95);
-    k.seam([[0.7, -1.62], [0.72, -1.85], [0.7, -2.06]], 0.007, top);
+    deckSeams(k, 0.7);
 
     // Swan neck wing: pylons rise from the deck and hang the blade from its upper surface.
     const wingZ = -1.8;
@@ -627,8 +642,7 @@ const queen: Style = {
     doors(k, [[-0.47, 0.96], [-0.47, 0.6], [-0.46, 0.34], [-0.55, 0.285], [-0.92, 0.29], [-1.04, 0.42], [-1.1, 0.68], [-1.2, 0.86], [-1.22, 0.98]], [[-1.02, 0.86]]);
     hoodSeams(k, 0.71, 1.0, 1.86, 0.94);
     k.seam([...pts(k, "side", [[-1.96, 0.96]]), ...pts(k, "rear", [[0.74, 0.88], [0.7, 0.72], [0.66, 0.52], [0.5, 0.495], [0, 0.495]])], 0.008);
-    k.seam(pts(k, "side", [[1.48, 0.85], [1.46, 0.6], [1.47, 0.46]]), 0.006);
-    k.seam(pts(k, "side", [[-1.82, 0.76], [-1.8, 0.5]]), 0.006);
+    k.seam(pts(k, "side", [[1.47, 0.765], [1.46, 0.6], [1.47, 0.4]]), 0.006);
     k.cockpit(0.955, 1.02, 0.72, 1.101, false);
   },
 };
@@ -763,9 +777,7 @@ const donValley: Style = {
     k.mirror(0.38, 0.98, 0.81, "paint");
     doors(k, [[0.78, 0.89], [0.8, 0.72], [0.77, 0.42], [0.72, 0.29], [0.58, 0.268], [-0.5, 0.275], [-0.66, 0.33], [-0.72, 0.52], [-0.78, 0.74], [-0.8, 0.91]], [[-0.56, 0.8]]);
     hoodSeams(k, 0.76, 0.75, 2.18, 0.97);
-    k.seam([[0.7, -1.7], [0.74, -1.95], [0.74, -2.18], [0.72, -2.31]], 0.0075, top);
-    k.seam(pts(k, "side", [[1.76, 0.8], [1.73, 0.6], [1.745, 0.47]]), 0.006);
-    k.seam(pts(k, "side", [[-1.97, 0.7], [-1.95, 0.5]]), 0.006);
+    deckSeams(k, 0.72);
     livery(k, top, 0.055, 0.155, ATLAS.accent);
     thirdLight(k, 0.045);
     k.cockpit(0.875, 0.74, 0.74, 1.023, false);

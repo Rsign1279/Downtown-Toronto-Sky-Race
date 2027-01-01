@@ -2,7 +2,7 @@
 import { adapter } from "./materialsAdapter";
 import { hull, type Body, type Greenhouse } from "./body";
 import {
-  add, Buf, ccw, chaikin, clamp, convexParts, cross, densify, grow, lathe, loft, norm, onCentre, patch, range, ribbon, sub, tess, tube, walls,
+  add, Buf, ccw, chaikin, clamp, lerp, convexParts, cross, densify, grow, lathe, loft, norm, onCentre, patch, range, ribbon, sub, tess, tube, walls,
   type P2, type Poly, type Rgb, type Surface, type V3,
 } from "./geom";
 
@@ -219,7 +219,7 @@ export class Kit {
   }
 
   mirror(z: number, y: number, x: number, color: PartName): void {
-    const sides = [6, 8, 14][this.detail]!;
+    const sides = [6, 8, 18][this.detail]!;
     const steps = [2, 4, 8][this.detail]!;
     const rings: V3[][] = [];
     const width = 0.19;
@@ -239,6 +239,19 @@ export class Kit {
     const housing = new Buf();
     loft(housing, rings, { caps: true, crease: 0.5 });
     this.shell(this.buf(color), housing);
+    // Black lower shell, split from the painted cap the way most road cars do it.
+    if (this.detail === 2) {
+      const base = rings.map((ring): V3[] => {
+        const [cy, cz] = [ring.reduce((n, p) => n + p[1], 0) / sides, ring.reduce((n, p) => n + p[2], 0) / sides];
+        return range(8, Math.PI * 1.06, Math.PI * 1.94).map((a): V3 => {
+          const at = (a / (Math.PI * 2)) * sides;
+          const [i, t] = [Math.floor(at), at % 1];
+          const [p, q] = [ring[i % sides]!, ring[(i + 1) % sides]!];
+          return [p[0], cy + (lerp(p[1], q[1], t) - cy) * 1.05, cz + (lerp(p[2], q[2], t) - cz) * 1.05];
+        });
+      });
+      loft(this.buf("trim"), base, { closed: false, color: GLOSS, crease: 0.5, from: () => [x + width / 2, y, z] });
+    }
     const glass = this.buf("metal");
     const face: V3[] = [];
     for (let s = 0; s < 12; s++) {
@@ -317,14 +330,19 @@ export class Kit {
       const arc: P2[] = sweep(arch.r).map((a) => this.body.side(arch.z + Math.cos(a) * arch.r, arch.y + Math.sin(a) * arch.r));
       const rows = [1, 3, 5][this.detail]!;
       const headroom = this.body.top(this.body.plan.x(u) - 0.1, arch.z) - arch.y - arch.r;
-      const lipWidth = Math.min(this.body.spec.flare.width * 2.4, headroom - 0.022);
+      const lipWidth = Math.max(0.018, Math.min(this.body.spec.flare.width * 2.4, headroom - 0.022, headroom - this.body.fillet(arch.z) * 0.85));
       const paint = this.buf("paint");
       let seamLine = arc;
       let prev: number[] | null = null;
       for (let j = 0; j <= rows; j++) {
         const grown = arch.r + lipWidth * (j / rows) ** 1.3;
         const outer = sweep(grown).map((a) => this.body.side(arch.z + Math.cos(a) * grown, arch.y + Math.sin(a) * grown));
-        const row = outer.map((q) => paint.vert(this.body.p(q[0], q[1]), this.body.n(q[0], q[1])));
+        // Past the cut the ring dips under the shell. Left at the same height, the two would show through each other in shards.
+        const under = 0.006 * Math.max(0, j - Math.floor(rows * 0.7));
+        const row = outer.map((q) => {
+          const n = this.body.n(q[0], q[1]);
+          return paint.vert(sub(this.body.p(q[0], q[1]), [n[0] * under, n[1] * under, n[2] * under]), n);
+        });
         if (prev) for (let i = 0; i < n; i++) paint.quad(prev[i]!, prev[i + 1]!, row[i + 1]!, row[i]!);
         prev = row;
         if (j === Math.floor(rows * 0.7)) seamLine = outer;

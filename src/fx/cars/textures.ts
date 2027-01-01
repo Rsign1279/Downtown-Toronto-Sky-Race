@@ -89,7 +89,9 @@ export function decalAtlas(number: string, plate: string, accent: string, second
   g.fillStyle = second;
   g.fillRect(256, 128, 256, 128);
   const gap = g.createLinearGradient(20, 0, 236, 0);
-  for (const [at, alpha] of [[0, 0], [0.3, 0.16], [0.36, 0.9], [0.64, 0.9], [0.7, 0.16], [1, 0]] as const) gap.addColorStop(at, `rgba(4,5,7,${alpha})`);
+  for (const [at, alpha] of [[0, 0], [0.3, 0.2], [0.38, 0.94], [0.6, 0.94], [0.66, 0.2]] as const) gap.addColorStop(at, `rgba(4,5,7,${alpha})`);
+  // The folded edge of the next panel catches a thread of light.
+  for (const [at, alpha] of [[0.67, 0.12], [0.74, 0.17], [0.86, 0]] as const) gap.addColorStop(at, `rgba(235,240,246,${alpha})`);
   g.fillStyle = gap;
   g.fillRect(0, 256, 256, 256);
 

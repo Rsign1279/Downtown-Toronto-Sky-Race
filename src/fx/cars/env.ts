@@ -69,7 +69,7 @@ void main() {
     float height = (layer == 0 ? 0.3 : 0.22) + hash(id) * (layer == 0 ? 1.25 : 0.7) * (0.3 + 0.7 * open);
     // After dark the coat is a near perfect mirror of this map, so rooflines are soft there and single
     // windows are left out. Anything that small turns into blotches once the hood bends it.
-    float blur = mix(0.16, 0.0005, panes);
+    float blur = mix(0.045, 0.0005, panes);
     float cover = 1.0 - smoothstep(height - blur, height + blur, el);
     if (cover > 0.0) {
       vec3 face = mix(wall, glassTone, hash(id + 7.0)) * (0.65 + 0.7 * hash(id + 3.0));

@@ -63,7 +63,7 @@ The old town loop chase view costs 6, 9 and 9 draw calls and 13,500, 39,500 and 
 
 ## Tests
 
-`tests/fx/streetlamps/streetlamps.test.ts` checks placement against the raw map data, geometry per level, the anchor swap and restore, glow by time of day, budgets per preset, refill thresholds, that no lamp inside the frustum is missing, light scaling, the dressing handover, disposal and storage. A second group covers the other streams: one set of lamps for every order of the toggles, scanned props arriving late, the postfx cores and boost, glow with a boosted or reset base material, the materials pass, the shadow scan, stray lights, poles against the dressing barriers, and repeated rebuilds on one city. Pool reach, peak strength per preset and depth testing have their own test.
+`tests/fx/streetlamps/streetlamps.test.ts` checks placement against the raw map data, geometry per level, the anchor swap and restore, glow by time of day, budgets per preset, refill thresholds, that no lamp inside the frustum is missing, light scaling, the dressing handover, disposal and storage. A second group covers the other streams: one set of lamps for every order of the toggles, scanned props arriving late, the postfx cores and boost, glow with a boosted or reset base material, the materials pass, the shadow scan, stray lights, poles against the dressing barriers, and repeated rebuilds on one city. Pool reach, peak strength per preset and depth testing have their own test. `tests/e2e/fx-streetlamps.spec.ts` checks lit heads, both toggles, lamp types by street, budgets, GPU memory and storage in the browser.
 
 ## Known gaps
 

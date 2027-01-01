@@ -106,6 +106,10 @@ export class Body implements Surface {
     return lerp(c, this.edge(z), smooth(0.2, 0.86, t)) + this.spec.relief(ax, z);
   }
 
+  fillet(z: number): number {
+    return this.filletR(z);
+  }
+
   topSurface(): Surface {
     return {
       p: (x, z) => [x, this.top(x, z), z],

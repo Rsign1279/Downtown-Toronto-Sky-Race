@@ -24,7 +24,7 @@ Saved in `localStorage["toronto-fx-cars"]`, exposed at `window.__fx.cars`.
 
 - **Reflections.** A material's own map wins over `scene.environment`, so scene lighting is not touched. The street map is much brighter than the scene's fill, so `tameFill` scales down the diffuse light it adds, and for paint also what the layer under the clear coat mirrors. The materials module replaces the paint with a fresh copy on every refresh, and hands CPU renderers its low preset, so map, finish and patch are checked on whatever each mesh carries. `stats().env` lists the map in use and how many meshes carry it.
 - **Contact shadows.** The lighting stream draws one per car while a race runs with its shadows on. Ours shows only when that one is hidden: in the menu, or with lighting shadows off. The toggle covers both, by hiding theirs through its layer mask. `stats().contact` says `lighting`, `cars` or `off`. With `bodies` off the lighting shadow always stays.
-- **Lamps.** Post-processing multiplies emissive intensities every frame, on the hidden base car too. `carMesh.sync` therefore records plain values in `rig.lights`, and the cars read those. The menu and replays never call `sync`, so there the headlights follow the time of day and brake lights stay off.
+- **Lamps.** Post-processing multiplies emissive intensities every frame, on the hidden base car too. `carMesh.sync` therefore records plain values in `rig.lights`, and the cars read those. The menu and replays never call `sync`, so there the headlights follow the time of day. In a replay the brake lights come from the recorded speed in `rig.replaySpeed`, compared over fifth of a second samples.
 - **Shadow maps.** The lighting scan makes everything of kind `car` cast. Only paint, tires and high detail trim should, so all other parts carry `userData.distant`, the mark that scan skips. Hidden base meshes have layer mask 0 and do not cast.
 
 ## Layered paint
@@ -32,16 +32,18 @@ Saved in `localStorage["toronto-fx-cars"]`, exposed at `window.__fx.cars`.
 `layers.ts` chains onto the material each mesh carries, in this order from the metal outwards:
 
 1. Base coat. `harbor-gt` and `don-valley-v8` are metallic, `queen-compact` is pearl, `lakeshore-rs` is a solid race colour. Metallic paint is brightest face on and sinks towards the edges of each panel. Pearl lightens there.
-2. Flake, 1.2 mm grains that tilt the base coat only, so they glint under a smooth lacquer. Gone beyond 3.4 m.
+2. Flake, 1.2 mm grains that tilt the base coat only, so they glint under a smooth lacquer. Most lie nearly flat and a few stand up and flash. They fade before a grain gets smaller than a pixel, which is within about a metre at 720p and further at higher resolutions.
 3. Clear coat with a faint orange peel, readable from about a metre.
 4. Scratches. Fine wash marks circle the highlights, and a few long ones show primer. Gone beyond 9 m.
-5. Road dirt along the sills, behind the wheels and on the tail, plus a thin film on top. It dulls the lacquer.
-6. Rain. Beads on top, rivulets that run down the sides and clean the dirt as they go. The wipers keep the middle of the windshield clear.
+5. Road dirt along the sills, behind the wheels and on the tail, plus a thin film on top. It lands as specks that merge into a crust, and it dulls the lacquer.
+6. Rain. Beads on top, each with a hot spot and a dark rim, rivulets that run down the sides and clean the dirt as they go. The wipers keep the middle of the windshield clear.
 7. Snow on the roof, hood and trunk, with a ragged edge that creeps down the shoulders. None on the wiped glass.
+
+Panel gaps, plates and race numbers are decals with their own dirt, and they vanish under snow.
 
 The same file gives the wing, endplates and splitter of `lakeshore-rs` a 2x2 carbon twill, and the tires moulded lettering, a slight sheen on the sidewall and matte tread. Brake dust collects in the rims. The tire names are made up.
 
-Dirt follows the distance each car covers, so a parked car stays clean: 12% at the start, about 50% after 3.5 km in the dry, faster in rain and snow. Water builds in about 3 s and dries in about 14 s. Snow settles in about 18 s and lies thinner at speed. `setWear({ dirt, rain, snow }, index)` sets them by hand, `stats().cars[i].wear` reads them.
+Dirt follows the distance each car covers, so a parked car stays clean: 12% at the start, about 50% after 3.5 km in the dry, faster in rain and snow. Water builds in about 3 s and dries in about 14 s. Snow settles in about 18 s and lies thinner at speed. `restart()` washes the cars when a race starts over on the same scene. `setWear({ dirt, rain, snow }, index)` sets them by hand, `stats().cars[i].wear` reads them.
 
 All patterns live in one 512 px array texture with five layers (`layerMaps.ts`), built once per page in about 0.25 s. It costs one texture unit, about 7 MB of GPU memory with mipmaps, and no draw calls. Mipmaps average every pattern to flat, which keeps them from sparkling at a distance. The low preset keeps dirt, snow, carbon and the base coat, and drops the rest.
 
@@ -82,8 +84,8 @@ Triangles per car with four wheels. Draw calls count the contact shadow and excl
 
 | Level | harbor-gt | lakeshore-rs | queen-compact | don-valley-v8 | Draw calls |
 | --- | --- | --- | --- | --- | --- |
-| high | 45.2k | 48.7k | 44.0k | 44.4k | 11 |
-| medium | 16.2k | 19.0k | 15.7k | 16.5k | 10 |
+| high | 45.8k | 49.4k | 44.3k | 44.9k | 11 |
+| medium | 16.3k | 19.1k | 15.7k | 16.5k | 10 |
 | low | 5.1k | 5.9k | 5.0k | 4.9k | 9 |
 
 The cockpit adds 2.0k to 3.0k triangles in the player's car, only while the camera is inside. Its one draw call replaces the glass.
@@ -102,9 +104,11 @@ The race moves a little between the two captures, so treat these as single sampl
 
 ## Tests
 
-`tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. It also runs the module next to the real contact shadows, shadow scan, emitter boost and materials pass from the other streams. `tests/fx/cars/layers.test.ts` covers the paint layers, dirt growth, weather, the toggle and replay wheels. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths.
+`tests/fx/cars/cars.test.ts` covers budgets, valid geometry, size against the physics body, parts, hiding and restoring, detail switching, inside cameras, damage, lamps, wheels, the ghost, tags, storage, reapplied library materials and reference counts. It also runs the module next to the real contact shadows, shadow scan, emitter boost and materials pass from the other streams. `tests/fx/cars/layers.test.ts` covers the paint layers, dirt growth, weather, the toggle, restarts, replay wheels and brake lights, and the opacity of the ghost. `tests/fx/cars/materialsAdapter.test.ts` covers the library path and three fallback paths.
 
 `tests/fx/cars/cockpit.test.ts` draws the driver's view of every car with a small rasterizer (`driverView.ts`) and checks that no road shows between hood and dash, that pillars, header and mirror are in the 16:9 frame, and that the road ahead is clear. It also checks that the shell follows the trailing camera, and that the dusk and night reflection settings stay soft.
+
+Browser tests: `tests/e2e/fx-cars.spec.ts` covers toggles, brake lights, budgets per car and preset, a six car grid, frame health in every hour, weather and seat, GPU memory, storage and unchanged physics. `tests/e2e/fx-cars-layers.spec.ts` covers highlights, flake, dirt, rain, snow, the toggle, memory and the panel. Both use `tests/e2e/fx-probe.ts`.
 
 ## Known gaps
 
@@ -115,7 +119,7 @@ The race moves a little between the two captures, so treat these as single sampl
 - Reflections show a generic street fixed to the compass, not the buildings around the car.
 - Instruments and the picture in the mirror are fixed and do not follow speed, revs or traffic.
 - On low, the hood edge at the base of the windshield looks stepped from the driver's seat.
-- In replays, wheel spin, steering and brake lights are worked out from the path, because replays only store the pose. Locked or spinning wheels do not show.
+- In replays, wheel spin, steering and brake lights are worked out from the recorded pose and speed, because replays store no pedals or wheel angles. Locked or spinning wheels do not show.
 - Snow and dirt are colour, gloss and shading. They add no thickness to the outline.
 - Rain on the inside view is not drawn, because the glass is hidden there.
 - On a CPU renderer the large skyline ground plane can cover the road and the bottom of the wheels when the camera is low. Hiding `skyline-surround-ground` clears it. That plane belongs to the skyline stream.

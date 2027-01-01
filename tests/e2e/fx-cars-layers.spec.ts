@@ -75,7 +75,7 @@ test("close paint carries a sharp highlight, scratches and flake, and the toggle
   expect(lit.peak, "highlights stand at least twice as bright as the paint round them").toBeGreaterThan(lit.median * 2);
 
   const layers = (await carStats(page)).layers;
-  expect(layers).toMatchObject({ active: true, meshes: 5 });
+  expect(layers).toMatchObject({ active: true, meshes: 6 });
   await setCars(page, "layeredPaint", false);
   await grab(page, "far-off");
   expect((await compare(page, "on", "far-off", front)).delta, "the car changes").toBeGreaterThan(1);
@@ -83,7 +83,8 @@ test("close paint carries a sharp highlight, scratches and flake, and the toggle
   await setCars(page, "layeredPaint", true);
   const close = await view(page, ...CLOSE);
   const hood = close.on(LACQUER);
-  await settle(page, hood);
+  // The eye adapts for a while after every change, so exact comparisons wait for it to rest.
+  await settle(page, hood, 0.03);
   await grab(page, "on");
   await setCars(page, "layeredPaint", false);
   await grab(page, "off");
@@ -94,6 +95,7 @@ test("close paint carries a sharp highlight, scratches and flake, and the toggle
   expect(grainOn.rough, "flake and scratches in the paint").toBeGreaterThan(grainOff.rough * 1.1);
   expect(grainOn.rough, "without turning to noise").toBeLessThan(grainOff.rough + 9);
   await setCars(page, "layeredPaint", true);
+  await settle(page, hood, 0.03);
   await grab(page, "back");
   expect((await compare(page, "on", "back", hood)).delta, "comes back the same").toBeLessThan(0.5);
   expect(errors).toEqual([]);
@@ -114,6 +116,7 @@ test("road dirt gathers along the sills and leaves the shoulders mostly clean", 
   expect(low.delta).toBeGreaterThan(20);
   expect(high.delta).toBeLessThan(low.delta * 0.5);
   await setCars(page, "layeredPaint", false);
+  await settle(page, beside.on(SILL), 0.03);
   await grab(page, "off");
   await setWear(page, { dirt: 0 });
   await grab(page, "off-clean");

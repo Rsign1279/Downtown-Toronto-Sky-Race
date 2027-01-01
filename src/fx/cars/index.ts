@@ -83,7 +83,7 @@ const MIRROR: Partial<Record<MeshName, number>> = { paint: 0.78, glass: 1, metal
 const FILL: Record<FxState["timeOfDay"], number> = { day: 0.08, dusk: 0.2, night: 0.4 };
 /** The lighting stream makes everything tagged "car" cast a shadow. Only these parts should. */
 const CASTERS = new Set<MeshName>(["paint", "tire"]);
-const LAYERED: Partial<Record<MeshName, LayerPart>> = { paint: "paint", glass: "glass", trim: "trim", tire: "tire", rim: "rim" };
+const LAYERED: Partial<Record<MeshName, LayerPart>> = { paint: "paint", glass: "glass", trim: "trim", tire: "tire", rim: "rim", decal: "decal" };
 /** A longer step between two frames is a reset or a new grid slot. A race skipped ahead in one go still counts up to here. */
 const MAX_LEG = 400;
 const LIGHTING_CONTACT = "car-contact-shadows";
@@ -440,7 +440,7 @@ export function createModule(ctx: FxContext): CarsModule {
   function layer(mesh: THREE.Mesh, name: MeshName, entry: Entry): void {
     const part = LAYERED[name];
     if (!part || entry.ghost) return;
-    layers.apply(mesh.material as THREE.MeshStandardMaterial, part, name === "paint" ? entry.layers : layers.share(entries[0]!.layers));
+    layers.apply(mesh.material as THREE.MeshStandardMaterial, part, name === "paint" || name === "decal" ? entry.layers : layers.share(entries[0]!.layers));
   }
 
   function syncWear(entry: Entry, dt: number, state: FxState): void {

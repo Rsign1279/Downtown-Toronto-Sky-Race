@@ -13,7 +13,7 @@ import { CARS } from "../../../src/sim/cars";
 const state = (over: Partial<FxState> = {}): FxState => ({
   timeOfDay: "day", weather: "dry", wetness: 0, cameraMode: "chase", speedKmh: 0, inReplay: false, inMenu: false, ...over,
 });
-const PARTS: LayerPart[] = ["paint", "glass", "trim", "tire", "rim"];
+const PARTS: LayerPart[] = ["paint", "glass", "trim", "tire", "rim", "decal"];
 const open: CarsModule[] = [];
 let store: Record<string, string>;
 
@@ -131,6 +131,40 @@ describe("paint layer parameters", () => {
   });
 });
 
+describe("details a close look would catch", () => {
+  it("fades flake out before a grain gets smaller than a pixel, so paint never turns to sand", () => {
+    const out = weaveFragment(THREE.ShaderLib.physical.fragmentShader, "paint", true);
+    const [, full, gone] = /near = 1\.0 - smoothstep\(([\d.]+), ([\d.]+), max\(length\(carDx\), length\(carDy\)\)\)/.exec(out)!.map(Number);
+    const grain = 0.62 / LAYER_SIZE;
+    expect(full).toBeLessThan(grain);
+    expect(gone).toBeLessThan(grain * 2.5);
+  });
+
+  it("leaves no panel gap ending in open paint on the hood or the trunk", () => {
+    for (const def of CARS) {
+      const style = styleFor(def.id);
+      const car = buildCar(style, "high", { radius: def.wheelRadius, width: def.wheelWidth });
+      const decal = car.meshes.get("decal")!;
+      const uv = decal.getAttribute("uv");
+      const position = decal.getAttribute("position");
+      const normal = decal.getAttribute("normal");
+      // Gaps use the lower left quarter of the atlas. On flat panels they should run up to the glass at either end.
+      const flat: number[] = [];
+      for (let i = 0; i < uv.count; i++) if (uv.getX(i) < 0.5 && uv.getY(i) < 0.5 && uv.getX(i) > 0 && normal.getY(i) > 0.9) flat.push(position.getZ(i));
+      const glass = car.meshes.get("glass")!.getAttribute("position");
+      let front = -Infinity;
+      let back = Infinity;
+      for (let i = 0; i < glass.count; i++) {
+        if (Math.abs(glass.getX(i)) < 0.55 || glass.getY(i) > 1) continue;
+        front = Math.max(front, glass.getZ(i));
+        back = Math.min(back, glass.getZ(i));
+      }
+      expect(Math.min(...flat.filter((z) => z > 0)), `${def.id} hood`).toBeLessThan(front + 0.12);
+      if (def.id !== "queen-compact") expect(Math.max(...flat.filter((z) => z < -0.9)), `${def.id} trunk`).toBeGreaterThan(back - 0.12);
+    }
+  });
+});
+
 describe("dirt, rain and snow", () => {
   it("grows dirt with distance only, never past its ceiling", () => {
     const wear = startWear("dry");
@@ -180,7 +214,7 @@ describe("dirt, rain and snow", () => {
 describe("layered paint in the cars module", () => {
   const wearOf = (view: CarView): THREE.Vector4 => (compile(meshes(view, "paint").at(0)!.material as THREE.Material).uniforms as unknown as LayerUniforms).uCarWear.value;
 
-  it("puts the layers on paint, glass, trim, tires and rims, each once, and leaves the ghost alone", () => {
+  it("puts the layers on paint, glass, trim, tires, rims and decals, each once, and leaves the ghost alone", () => {
     const { module, views, ghost } = setup();
     for (let i = 0; i < 3; i++) module.update(1 / 60, state());
     for (const view of views) {
@@ -191,7 +225,7 @@ describe("layered paint in the cars module", () => {
       }
     }
     for (const mesh of meshes(ghost, "paint")) expect((mesh.material as THREE.Material).userData.fxCarLayers).toBeUndefined();
-    expect(module.stats().layers).toEqual({ active: true, meshes: 20, scratches: SCRATCH.full });
+    expect(module.stats().layers).toEqual({ active: true, meshes: 24, scratches: SCRATCH.full });
   });
 
   it("follows the materials stream when it swaps the paint", () => {

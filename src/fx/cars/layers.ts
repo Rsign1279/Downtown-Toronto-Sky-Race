@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { LAYER, layerTexture } from "./layerMaps";
 import type { FxState, Quality } from "./types";
 
-export type LayerPart = "paint" | "glass" | "trim" | "tire" | "rim";
+export type LayerPart = "paint" | "glass" | "trim" | "tire" | "rim" | "decal";
 export type Finish = "metallic" | "pearl" | "solid";
 
 export interface FinishSpec {
@@ -195,7 +195,7 @@ varying vec3 vCarY;
 varying vec3 vCarZ;
 vec2 carUv, carDx, carDy;
 vec3 carU, carV;
-float carDirt = 0.0, carSnow = 0.0, carWater = 0.0, carHair = 0.0, carGloss = 0.0;
+float carDirt = 0.0, carSnow = 0.0, carWater = 0.0, carSpark = 0.0, carHair = 0.0, carGloss = 0.0;
 vec2 carCoat = vec2(0.0), carFlake = vec2(0.0), carDrift = vec2(0.0);
 // Flat projection along the axis the panel faces. Gradients come from the position, so the switch leaves no seam of blurry pixels.
 void carProject() {
@@ -219,15 +219,17 @@ const at = (layer: number): string => layer.toFixed(1);
 const DIRT = /* glsl */ `
   float carHigh = vCarPos.y + uCarFrame.x;
   float carCloud = carMap(${at(LAYER.wear)}, 1.3, vec2(0.13, 0.41)).g;
+  float carGrit = carMap(${at(LAYER.wear)}, 0.19, vec2(0.3, 0.7)).g * 0.6 + carMap(${at(LAYER.runs)}, 0.37, vec2(0.0)).a * 0.4;
   float carLow = 1.0 - smoothstep(0.1, 0.78, carHigh + (carCloud - 0.5) * 0.3);
   vec2 carAft = (vec2(uCarFrame.y, uCarFrame.z) - 0.5 - vCarPos.z) / 0.42;
-  float carSpray = (exp(-carAft.x * carAft.x) + exp(-carAft.y * carAft.y)) * (1.0 - smoothstep(0.25, 0.85, carHigh)) * step(0.3, abs(vCarNor.x));
+  float carSpray = (exp(-carAft.x * carAft.x) + exp(-carAft.y * carAft.y)) * (1.0 - smoothstep(0.25, 0.85, carHigh)) * smoothstep(0.1, 0.75, abs(vCarNor.x));
   float carTail = smoothstep(0.4, 0.9, -vCarNor.z) * (1.0 - 0.5 * smoothstep(0.4, 1.0, carHigh));
   float carFlat = smoothstep(0.5, 0.95, vCarNor.y);
   float carFilm = (0.1 + 0.16 * carFlat) * (1.0 - 0.75 * uCarWear.y);
   carDirt = uCarWear.x * (carFilm + 0.72 * carLow + 0.5 * carSpray + 0.3 * carTail) * (0.5 + carCloud);
-  carDirt = min(0.86, carDirt);
-  vec3 carSoil = mix(vec3(0.27, 0.235, 0.19), vec3(0.085, 0.075, 0.062), max(uCarWear.y, uCarWear.z * 0.6));
+  // Spray lands as specks that merge into a crust as it thickens.
+  carDirt = clamp(carDirt + (carGrit - 0.5) * 1.5 * carDirt * (1.0 - 0.6 * carDirt), 0.0, 0.88);
+  vec3 carSoil = mix(vec3(0.215, 0.168, 0.115), vec3(0.085, 0.068, 0.05), max(uCarWear.y, uCarWear.z * 0.6));
 `;
 
 const WATER = /* glsl */ `
@@ -245,6 +247,10 @@ const WATER = /* glsl */ `
     float runs = run.b * uCarWear.y * (1.0 - carUp);
     carCoat += (bead.rg - 0.5) * step(0.001, beads) * big * 1.3 + (fine.rg - 0.5) * step(0.001, small) * little * 0.9 + (run.rg - 0.5) * step(0.02, runs) * big * 1.1;
     carWater = clamp(max(beads, max(small * 0.8, runs)), 0.0, 1.0);
+    // Each bead is a small lens: a hot spot on the side of the sky and a dark rim opposite.
+    vec2 lens = (bead.rg - 0.5) * step(0.001, beads) * big + (fine.rg - 0.5) * step(0.001, small) * little + (run.rg - 0.5) * step(0.02, runs) * big * 0.6;
+    float face = dot(lens, vec2(0.5, 0.86));
+    carSpark = smoothstep(0.05, 0.16, face) - 0.8 * smoothstep(0.04, 0.2, -face);
     carDirt *= 1.0 - 0.75 * runs;
   }
 `;
@@ -287,9 +293,12 @@ const PAINT = /* glsl */ `
   carCoat += (carMap(${at(LAYER.wear)}, 0.3, vec2(0.5)).ba - 0.5) * 0.05 * (1.0 - smoothstep(0.8, 3.2, carFar));
   if (uCarFinish.x > 0.0 && carFar < 3.4) {
     vec4 flake = carMap(${at(LAYER.flake)}, 0.62, vec2(0.0));
-    float near = 1.0 - smoothstep(0.5, 3.4, carFar);
-    carFlake = (flake.rg - 0.5) * 2.0 * uCarFinish.x * near;
-    diffuseColor.rgb *= 1.0 + (flake.b - 0.5) * 0.36 * near * uCarFinish.x / 0.34;
+    // A flake smaller than a pixel belongs to the smooth colour. Drawn any sooner, the whole panel turns to sand.
+    float near = 1.0 - smoothstep(0.0009, 0.0026, max(length(carDx), length(carDy)));
+    // Most flakes lie almost flat. The few that stand up are the ones that flash round a highlight.
+    float stand = flake.b * flake.b * flake.b;
+    carFlake = (flake.rg - 0.5) * (0.25 + 2.2 * stand) * uCarFinish.x * near;
+    diffuseColor.rgb *= 1.0 + (stand - 0.25) * 0.3 * near * uCarFinish.x / 0.34;
   }
   #define CAR_KEEP 1.0
   ${WATER}
@@ -298,7 +307,8 @@ const PAINT = /* glsl */ `
   // Long scratches go through to the pale primer, fine ones only catch the light.
   diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.5 + vec3(0.2), smoothstep(0.5, 0.95, carHair) * 0.55);
   diffuseColor.rgb = mix(diffuseColor.rgb, carSoil, carDirt);
-  diffuseColor.rgb *= 1.0 - 0.18 * carWater;
+  diffuseColor.rgb *= 1.0 - 0.16 * uCarWear.y - 0.14 * carWater;
+  diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.55 * min(0.0, carSpark)), vec3(0.62, 0.68, 0.74), 0.55 * max(0.0, carSpark));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), carSnow);
 `;
 
@@ -376,7 +386,16 @@ const RIM = /* glsl */ `
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.085, 0.07), carDirt);
 `;
 
-const COLOUR: Record<LayerPart, string> = { paint: PAINT, glass: GLASS, trim: TRIM, tire: TIRE, rim: RIM };
+/** Panel gaps, plates and race numbers get dirty with the paint round them and vanish under the snow. */
+const DECAL = /* glsl */ `
+  carProject();
+  ${DIRT}
+  ${SNOW}
+  diffuseColor.rgb = mix(diffuseColor.rgb, carSoil, carDirt * 0.75);
+  diffuseColor.a *= 1.0 - smoothstep(0.15, 0.7, carSnow);
+`;
+
+const COLOUR: Record<LayerPart, string> = { paint: PAINT, glass: GLASS, trim: TRIM, tire: TIRE, rim: RIM, decal: DECAL };
 
 const FINISH_SURFACE = /* glsl */ `
   if (uCarOn > 0.5) {
@@ -393,6 +412,8 @@ const COAT = /* glsl */ `
   if (uCarOn > 0.5) {
     float carBare = 1.0 - min(1.0, carDirt * 0.92 + carSnow);
     material.clearcoat *= carBare;
+    // Modern lacquer over flake throws back more than bare resin would, and water on top adds its own sheet.
+    material.clearcoatF0 = vec3(0.075 + 0.02 * uCarWear.y);
     material.clearcoatRoughness = clamp(material.clearcoatRoughness + carHair * 0.16 + carDirt * 0.45, 0.02, 1.0);
   }
 #endif
@@ -424,7 +445,7 @@ export function weaveFragment(source: string, part: LayerPart, fine: boolean): s
   let out = source
     .replace("#include <common>", `#include <common>\n${fine ? "#define CAR_FINE" : ""}\n${PARS}`)
     .replace("#include <map_fragment>", `vec3 carPlain = diffuseColor.rgb;\n#include <map_fragment>`)
-    .replace("#include <color_fragment>", `#include <color_fragment>\n  if (uCarOn > 0.5) {\n${PLAIN}${COLOUR[part]}\n  }`)
+    .replace("#include <color_fragment>", `#include <color_fragment>\n  if (uCarOn > 0.5) {\n${part === "decal" ? "" : PLAIN}${COLOUR[part]}\n  }`)
     .replace("#include <normal_fragment_begin>", `${FINISH_SURFACE.replace("CAR_ROUGH", rough)}\n#include <normal_fragment_begin>`);
   if (bends) {
     // Flake and weave bend the base coat only. Peel and water sit on the lacquer, or on the surface itself where there is none.
