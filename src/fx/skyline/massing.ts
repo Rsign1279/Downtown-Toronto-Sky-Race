@@ -42,13 +42,13 @@ const rgb = (hexes: number[]) => hexes.map((hex) => new THREE.Color(hex));
 
 /** What Toronto towers are clad in, read from the lake: grey blues, grey greens, silver, a few bronzes, lots of white slab. */
 const GLASS: Record<GlassTint, THREE.Color[]> = {
-  blue: rgb([0x8fa9b8, 0x7598b0, 0x5f86a4, 0xb6c5cc, 0x527796, 0x93adb8]),
-  teal: rgb([0x8aa8a2, 0x749995, 0x9db1ad, 0x62898a, 0xb0bfba, 0x7f9a9c]),
+  blue: rgb([0x6d8798, 0x4f6c82, 0x3f5d76, 0x94a6b0, 0x35516a, 0x5c7686, 0x2f4558]),
+  teal: rgb([0x66797c, 0x4f666b, 0x7d8d8f, 0x42595f, 0x8d9a9b, 0x586c73]),
   dark: rgb([0x4f5d68, 0x5f6b73, 0x57534d, 0x465661, 0x6b655b, 0x4a5055]),
 };
-const CONDO = rgb([0x93aab6, 0x7c99a8, 0x92aba6, 0x67869a, 0xb4c0c4, 0x789092, 0x566a75, 0x9a9f9c]);
-const PRECAST = rgb([0xb4b0a6, 0xa5a29a, 0xc2beb4, 0x97938b, 0xada18f, 0x8d8f90]);
-const STONE = rgb([0xc2b59d, 0xb3a58c, 0xcbbfa9, 0xa79a86]);
+const CONDO = rgb([0x748a97, 0x5a7585, 0x74858a, 0x48647a, 0x98a5aa, 0x56696f, 0x3b4d59, 0x7f8484, 0x2f4252]);
+const PRECAST = rgb([0x9c988f, 0x8b8983, 0xaeaaa1, 0x7d7a74, 0x958b7b, 0x737678]);
+const STONE = rgb([0xaa9e89, 0x9b8f7a, 0xb5aa97, 0x8d8272]);
 const BRICK = rgb([0x8a4f3d, 0x7a4435, 0x9a634b, 0x6f4a3e, 0xa88a6c, 0x85604d]);
 
 /** Cladding and surface number for one building. The number picks slab, rail, fin and roof variants in the shader. */
@@ -56,7 +56,7 @@ export function towerLook(kind: FacadeKind, tint: GlassTint | "", id: number): {
   const random = rngFrom(id ^ 0x51a7);
   const list = kind === "glass" ? GLASS[tint === "" ? "blue" : tint] : kind === "condo" ? CONDO : kind === "masonry" ? STONE : kind === "brick" ? BRICK : PRECAST;
   const wall = list[Math.floor(random() * list.length) % list.length]!.clone();
-  wall.multiplyScalar(0.74 + random() * 0.56);
+  wall.multiplyScalar(0.66 + random() * 0.5);
   return { wall, style: 1 + Math.floor(random() * 254) };
 }
 
@@ -301,7 +301,7 @@ export function buildMassing(quality: SkylineQuality, includeCore: boolean, comp
     group.add(mesh);
   }
   const balconyMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.7, metalness: 0 });
-  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.74, metalness: 0.1 });
+  const roofMaterial = new THREE.MeshStandardMaterial({ color: 0xbdbcb8, vertexColors: true, roughness: 0.74, metalness: 0.1 });
   for (const [key, detail] of details) {
     const balconyMesh = meshFrom(detail.balcony, balconyMaterial, `skyline-balconies${key}`);
     const roofMesh = meshFrom(detail.roofs, roofMaterial, `skyline-rooftops${key}`);

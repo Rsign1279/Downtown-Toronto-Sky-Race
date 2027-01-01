@@ -14,6 +14,7 @@ export class MeshAccum {
   /** Packed rgba per vertex for facades: square root colour plus a style number from 0 to 255. */
   tints: number[] | null = null;
   style = 0;
+  private lastTint = [-1, -1, -1, 0, 0, 0];
 
   get empty(): boolean {
     return this.indices.length === 0;
@@ -24,7 +25,12 @@ export class MeshAccum {
     this.normals.push(nx, ny, nz);
     this.uvs.push(u, v);
     if (this.tints) {
-      this.tints.push(packTint(color.r), packTint(color.g), packTint(color.b), this.style);
+      // Whole buildings share one colour, so the square roots are worth remembering.
+      const last = this.lastTint;
+      if (last[0] !== color.r || last[1] !== color.g || last[2] !== color.b) {
+        this.lastTint = [color.r, color.g, color.b, packTint(color.r), packTint(color.g), packTint(color.b)];
+      }
+      this.tints.push(this.lastTint[3]!, this.lastTint[4]!, this.lastTint[5]!, this.style);
     } else this.colors.push(color.r, color.g, color.b);
   }
 
