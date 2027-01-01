@@ -26,6 +26,7 @@ import {
   type RoughnessSystem,
 } from "./roughness";
 import { createOcclusionSystem, type OcclusionSystem } from "./occlusion";
+import { createLayerSystem, type LayerSystem } from "./layers";
 import {
   mountSurfacesPanel,
   syncSurfacesPanel,
@@ -113,6 +114,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   let normalDetail: NormalDetailSystem | null = createNormalDetailSystem(ctx);
   let roughnessSystem: RoughnessSystem | null = createRoughnessSystem(ctx);
   let occlusion: OcclusionSystem | null = createOcclusionSystem(ctx);
+  let layers: LayerSystem | null = createLayerSystem(ctx);
   const cameraPos = new THREE.Vector3();
   let lastState: SurfacesFrameState = {
     timeOfDay: "day",
@@ -130,6 +132,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
     normalDetail?.setEnabled(toggles.normals);
     roughnessSystem?.setEnabled(toggles.roughness);
     occlusion?.setEnabled(toggles.ao);
+    layers?.setEnabled(toggles.layers);
     saveToggles(storage(), toggles);
     syncSurfacesPanel(toggles);
   };
@@ -151,6 +154,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       normalDetail?.setQuality(q);
       roughnessSystem?.setQuality(q);
       occlusion?.setQuality(q);
+      layers?.setQuality(q);
     },
 
     update(dt: number, state: SurfacesFrameState) {
@@ -160,6 +164,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       if (normalDetail && toggles.normals) normalDetail.update(dt, lastState, cameraPos);
       if (roughnessSystem && toggles.roughness) roughnessSystem.update(dt, lastState);
       if (occlusion && toggles.ao) occlusion.update(dt, lastState, cameraPos);
+      if (layers && toggles.layers) layers.update(dt, lastState);
       updateSurfacesWeatherReadout(lastState.wetness, lastState.snowCover);
     },
 
@@ -182,6 +187,8 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       roughnessSystem = null;
       occlusion?.dispose();
       occlusion = null;
+      layers?.dispose();
+      layers = null;
       unmountSurfacesPanel();
       const fx = host();
       if (fx.surfaces) delete fx.surfaces;
@@ -197,6 +204,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         normalsEnabled: toggles.normals,
         roughnessEnabled: toggles.roughness,
         aoEnabled: toggles.ao,
+        layersEnabled: toggles.layers,
         quality,
         octaves: budget.octaves,
         textureSize: budget.textureSize,
@@ -207,6 +215,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         ...normalStats,
         ...roughnessStats,
         ao: aoStats,
+        layers: layers?.stats() ?? {},
       };
     },
   };
@@ -270,3 +279,13 @@ export {
   type OcclusionSystem,
   type AoPlacement,
 } from "./occlusion";
+export {
+  LAYER_BUDGETS,
+  snowSettle,
+  wetDarken,
+  glassWetChange,
+  scratchDensity,
+  layerBlend,
+  createLayerSystem,
+  type LayerSystem,
+} from "./layers";

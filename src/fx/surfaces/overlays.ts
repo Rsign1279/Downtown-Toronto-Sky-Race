@@ -77,21 +77,24 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         int octaves = int(uOctaves);
         float snow = surfSnowMask(vWorldPos, uSnowCover, octaves, uSeed);
         
-        snow = smoothstep(0.16, 0.78, snow);
-        if (snow < 0.04) discard;
+        snow = smoothstep(0.10, 0.70, snow);
+        if (snow < 0.03) discard;
         
-        // Snow color with visible breakup so the road does not read as a flat sheet
-        float variation = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
+        // Mix lighter and darker patches so breakup raises local contrast
+        // without lifting the mean into a flat white sheet.
+        float coarse = surfFbmSeeded(vWorldPos.xz * 0.09, 3, uSeed + 200.0);
+        float fine = surfFbmSeeded(vWorldPos.xz * 0.72, 2, uSeed + 211.0);
+        float variation = clamp(coarse * 0.68 + fine * 0.32, 0.0, 1.0);
         vec3 snowColor = mix(
-          vec3(0.62, 0.66, 0.72),
-          vec3(0.86, 0.89, 0.93),
+          vec3(0.52, 0.56, 0.62),
+          vec3(0.90, 0.92, 0.95),
           variation
         );
         
         float sparkle = step(0.97, surfHash3(vec3(vWorldPos.xz * 2.0, uTime * 0.5)));
         snowColor += sparkle * 0.03;
         
-        float alpha = snow * upFacing * 0.28;
+        float alpha = snow * upFacing * (0.20 + variation * 0.30);
         gl_FragColor = vec4(snowColor, alpha);
       }
     `,

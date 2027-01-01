@@ -9,9 +9,9 @@ import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./typ
 import { CITY } from "../../world/cityData";
 
 export const AO_BUDGETS = {
-  low: { instances: 320, distance: 70, chunks: 4 },
-  medium: { instances: 720, distance: 110, chunks: 8 },
-  high: { instances: 1400, distance: 170, chunks: 12 },
+  low: { instances: 320, distance: 70, chunks: 2 },
+  medium: { instances: 720, distance: 110, chunks: 3 },
+  high: { instances: 1400, distance: 170, chunks: 3 },
 } as const;
 
 export const AO_MAX_DARKENING = 0.35;

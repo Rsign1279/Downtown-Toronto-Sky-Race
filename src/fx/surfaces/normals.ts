@@ -535,8 +535,8 @@ function createNormalDetailUniforms(): NormalDetailUniforms {
     uTrackCenter: { value: new THREE.Vector2(0, 0) },
     uTrackCoverage: { value: TRACK_BUFFER_COVERAGE },
     uTrackHeightScale: { value: 0.05 },
-    uAsphaltDetailStrength: { value: 0.12 },
-    uMudDetailStrength: { value: 0.08 },
+    uAsphaltDetailStrength: { value: 0.34 },
+    uMudDetailStrength: { value: 0.16 },
     uDetailFadeNear: { value: DETAIL_FADE_NEAR },
     uDetailFadeFar: { value: DETAIL_FADE_FAR },
     uWetness: { value: 0 },
@@ -630,10 +630,10 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         float baseLit = max(dot(vec3(0.0, 1.0, 0.0), lightDir), 0.0);
         float detailLit = max(dot(combined, lightDir), 0.0);
         
-        float lumaDelta = clamp((detailLit - baseLit) * 0.55, -0.16, 0.16);
+        float lumaDelta = clamp((detailLit - baseLit) * 1.25, -0.34, 0.34);
         vec3 color = vec3(0.5 + lumaDelta);
         
-        gl_FragColor = vec4(color, strength * 0.28);
+        gl_FragColor = vec4(color, clamp(strength * 0.64, 0.0, 0.74));
       }
     `,
   });
@@ -708,8 +708,8 @@ export function createNormalDetailSystem(ctx: SurfacesContext): NormalDetailSyst
 
       // Update detail strengths
       const strength = DETAIL_STRENGTHS[q];
-      uniforms.uAsphaltDetailStrength.value = 0.12 * strength;
-      uniforms.uMudDetailStrength.value = 0.08 * strength;
+      uniforms.uAsphaltDetailStrength.value = 0.34 * strength;
+      uniforms.uMudDetailStrength.value = 0.16 * strength;
 
       // Rebuild material
       overlayMesh.material = createNormalOverlayMaterial(q);

@@ -271,7 +271,7 @@ window.__fx.surfaces.toggles(); // { noise: boolean }
 window.__fx.surfaces.stats();
 ```
 
-Feature IDs: `noise`, `normals`, `roughness`, `ao`
+Feature IDs: `noise`, `normals`, `roughness`, `ao`, `layers`, `weatherPolish`
 Storage key: `toronto-fx-surfaces`
 
 ## Ambient occlusion
@@ -286,6 +286,10 @@ Screen space AO is not used. Only the postfx lane owns the final render, so this
 - Instances are chunked, frustum culled, and faded with distance.
 
 Presets: low 320 instances / 70 m, medium 720 / 110 m, high 1400 / 170 m. High uses at most 4 extra draws through chunked instancing plus the car batch when cars are near.
+
+## Layered materials
+
+`layers.ts` stacks snow settling, wet porous darkening, rust strips, and paint scratch maps. Snow sits on upward faces and sheltered spots. Porous concrete and brick darken in rain. Glass stays nearly unchanged. Car paint clones stay inside this folder.
 
 ## Quality Presets
 

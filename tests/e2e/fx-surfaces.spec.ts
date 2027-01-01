@@ -347,4 +347,39 @@ test.describe("FX Surfaces Module", () => {
 
     expect(finalRender.calls).toBeLessThan(initialRender.calls + 5);
   });
+
+  test("layers and weather polish toggles stay composed", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.goto("/");
+    await page.waitForFunction(() => window.__RACE_TEST__?.ready === true);
+    await page.getByRole("button", { name: "Free roam" }).click();
+    await page.getByRole("button", { name: "Start" }).click();
+    await expect(page.locator(".street")).toBeVisible();
+
+    await page.evaluate(() => {
+      const fx = (window as unknown as { __fx: { surfaces: { setEnabled: (id: string, on: boolean) => void } } }).__fx.surfaces;
+      fx.setEnabled("layers", false);
+      fx.setEnabled("ao", false);
+    });
+    await page.waitForTimeout(80);
+    await page.evaluate(() => {
+      const fx = (window as unknown as { __fx: { surfaces: { setEnabled: (id: string, on: boolean) => void } } }).__fx.surfaces;
+      fx.setEnabled("layers", true);
+      fx.setEnabled("ao", true);
+    });
+    await page.evaluate(() => window.__RACE_TEST__!.setWeather("rain"));
+    await page.waitForTimeout(400);
+    const rain = await page.evaluate(() => {
+      const fx = (window as unknown as { __fx: { surfaces: { stats: () => Record<string, unknown>; toggles: () => Record<string, boolean> } } }).__fx.surfaces;
+      return { stats: fx.stats(), toggles: fx.toggles() };
+    });
+    expect(rain.toggles.layers).toBe(true);
+    expect((rain.stats.wetness as number)).toBeGreaterThan(0);
+    expect(errors).toEqual([]);
+  });
 });
