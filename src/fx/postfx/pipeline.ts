@@ -7,6 +7,8 @@ import { estimateFocus } from "./focus";
 import { drawingSize, FullscreenPass, makeColorTarget, makeHdrTarget, makeShader, resizeTarget } from "./gpu";
 import { GradePass } from "./grading";
 import { finiteOr } from "./math";
+import { MotionBlurPass, motionBudget } from "./motionblur";
+import { SsrPass, ssrStrength } from "./ssr";
 import { VolumePass } from "./volumetrics";
 import {
   qualityBudget,
@@ -28,9 +30,12 @@ void main() {
 `;
 
 export class PostfxPipeline {
+  private readonly ssr = new SsrPass();
+  private ssrActive = false;
   readonly bloom: BloomPass;
   readonly grade: GradePass;
   readonly dof: DofPass;
+  private readonly motion = new MotionBlurPass();
   readonly volume: VolumePass;
   private readonly emitters = new EmitterBoost();
   private ctx: FxContext;
@@ -89,6 +94,7 @@ export class PostfxPipeline {
   }
 
   rebind(ctx: FxContext): void {
+    this.motion.reset();
     this.ctx = ctx;
     this.quality = ctx.quality;
     ctx.renderer.toneMapping = THREE.NoToneMapping;
@@ -121,6 +127,9 @@ export class PostfxPipeline {
   }
 
   update(dt: number, state: FxState): void {
+    if (state.timeOfDay !== "day" && state.timeOfDay !== "dusk" && state.timeOfDay !== "night") {
+      state = { ...state, timeOfDay: "day" };
+    }
     this.lastState = state;
     this.frameDt = finiteOr(dt, 0);
     this.emitters.update(state.timeOfDay, state.weather, this.ctx.camera.position);
@@ -151,6 +160,7 @@ export class PostfxPipeline {
 
   resize(width: number, height: number): void {
     const pixelRatio = this.ctx.renderer.getPixelRatio() * renderScale(this.ctx.renderer);
+    this.motion.reset();
     this.width = Math.max(1, Math.floor(width * pixelRatio));
     this.height = Math.max(1, Math.floor(height * pixelRatio));
     this.hdr.setSize(this.width, this.height);
@@ -178,6 +188,7 @@ export class PostfxPipeline {
 
     let input: THREE.Texture = this.hdr.texture;
     const depth = this.hdr.depthTexture;
+    this.ssrActive = false;
     if (!depth) {
       this.present(input);
       renderer.setRenderTarget(previousTarget);
@@ -185,12 +196,20 @@ export class PostfxPipeline {
       return;
     }
 
+    const strength = ssrStrength(this.lastState.wetness, camera.position.y, this.lastState.weather);
+    if (this.toggles.ssr && strength > 0) {
+      this.ssr.apply(renderer, input, depth, camera, this.pong, this.quality, strength);
+      input = this.pong.texture;
+      this.ssrActive = true;
+    }
     this.volume.apply(renderer, input, depth, camera, scene, sun, this.ping);
     input = this.ping.texture;
     this.dof.apply(renderer, input, depth, camera, this.pong);
-    input = this.pong.texture;
-    this.bloom.apply(renderer, input, this.ping);
-    input = this.ping.texture;
+    const blurred = this.motion.apply(renderer, this.pong, depth, camera, this.ping,
+      this.quality, this.toggles, this.lastState, this.frameDt);
+    const bloomTarget = blurred ? this.pong : this.ping;
+    this.bloom.apply(renderer, blurred ? this.ping.texture : this.pong.texture, bloomTarget);
+    input = bloomTarget.texture;
     this.present(input);
     renderer.setRenderTarget(previousTarget);
     this.lastFrameMs = performance.now() - t0;
@@ -217,6 +236,10 @@ export class PostfxPipeline {
     return {
       enabled: true,
       quality: this.quality,
+      ssr: this.toggles.ssr,
+      ssrActive: this.ssrActive,
+      ssrSteps: qualityBudget(this.quality).ssrSteps,
+      ssrScale: qualityBudget(this.quality).ssrScale,
       bloom: this.toggles.bloom,
       grading: this.toggles.grading,
       filmPreset: this.toggles.filmPreset,
@@ -224,6 +247,11 @@ export class PostfxPipeline {
       vignette: film && this.toggles.vignette,
       dof: this.toggles.dof,
       volumetrics: this.toggles.volumetrics,
+      motionBlur: this.toggles.motionBlur,
+      shutterAngle: this.toggles.shutterAngle,
+      motionBlurStrength: this.motion.strength,
+      motionBlurScale: motionBudget(this.quality).scale,
+      motionBlurTaps: motionBudget(this.quality).taps,
       look: this.toggles.look,
       dofMode: this.toggles.dofMode,
       exposure: this.grade.exposure,
@@ -242,12 +270,14 @@ export class PostfxPipeline {
     if (this.disposed) return;
     this.disposed = true;
     this.emitters.dispose();
+    this.ssr.dispose();
     this.bloom.dispose();
     this.grade.dispose();
     this.graded?.dispose();
     this.stretch?.pass.dispose();
     this.stretch?.material.dispose();
     this.dof.dispose();
+    this.motion.dispose();
     this.volume.dispose();
     delete this.ctx.scene.userData.haze;
     this.hdr.dispose();
@@ -286,6 +316,7 @@ export class PostfxPipeline {
   private resizeFromRenderer(): void {
     const size = drawingSize(this.ctx.renderer);
     if (size.width !== this.width || size.height !== this.height) {
+      this.motion.reset();
       this.width = size.width;
       this.height = size.height;
       this.hdr.setSize(this.width, this.height);

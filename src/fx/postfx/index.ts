@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clamp, finiteOr } from "./math";
 import { mountPanel } from "./panel";
 import { PostfxPipeline } from "./pipeline";
 import {
@@ -25,7 +26,12 @@ export interface PostfxModule extends FxModule {
   stats(): PostfxStats;
   setLook(look: GradeLook): void;
   setDofMode(mode: DofMode): void;
+  setShutterAngle(degrees: number): void;
   getToggles(): PostfxToggles;
+}
+
+function validAngle(degrees: number): number {
+  return clamp(finiteOr(degrees, DEFAULT_TOGGLES.shutterAngle), 0, 360);
 }
 
 function loadToggles(): PostfxToggles {
@@ -34,6 +40,9 @@ function loadToggles(): PostfxToggles {
     if (!raw) return { ...DEFAULT_TOGGLES };
     const parsed = JSON.parse(raw) as Partial<PostfxToggles>;
     return {
+      motionBlur: typeof parsed.motionBlur === "boolean" ? parsed.motionBlur : DEFAULT_TOGGLES.motionBlur,
+      shutterAngle: validAngle(parsed.shutterAngle ?? DEFAULT_TOGGLES.shutterAngle),
+      ssr: typeof parsed.ssr === "boolean" ? parsed.ssr : DEFAULT_TOGGLES.ssr,
       bloom: parsed.bloom ?? DEFAULT_TOGGLES.bloom,
       grading: parsed.grading ?? DEFAULT_TOGGLES.grading,
       grain: typeof parsed.grain === "boolean" ? parsed.grain : DEFAULT_TOGGLES.grain,
@@ -118,6 +127,12 @@ export function createModule(ctx: FxContext): PostfxModule {
       saveToggles(toggles);
       publish();
     },
+    setShutterAngle(degrees) {
+      toggles = { ...toggles, shutterAngle: validAngle(degrees) };
+      pipeline.setToggles(toggles);
+      panel.sync(toggles);
+      saveToggles(toggles);
+    },
     getToggles() {
       return { ...toggles };
     },
@@ -132,6 +147,7 @@ export function createModule(ctx: FxContext): PostfxModule {
       setEnabled: (id: string, on: boolean) => module.setEnabled(id, on),
       setLook: (look: GradeLook) => module.setLook(look),
       setDofMode: (mode: DofMode) => module.setDofMode(mode),
+      setShutterAngle: (degrees: number) => module.setShutterAngle(degrees),
       toggles: () => module.getToggles(),
     };
   }
