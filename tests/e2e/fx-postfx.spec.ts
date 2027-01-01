@@ -352,3 +352,65 @@ test("motion blur softens roadside detail at speed and preserves the chase car",
   expect(result.deleted, evidence).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test("film preserves a clear vertical sky gradient and bypass restores the original frame", async ({ page }) => {
+  // Bundle this isolated shader fixture in memory, leaving the preview build intact.
+  const { build } = await import("vite");
+  const result = await build({
+    configFile: false,
+    logLevel: "error",
+    build: {
+      write: false,
+      lib: { entry: "tests/fx/postfx/sky.ts", formats: ["iife"], name: "SkyProbe" },
+    },
+  });
+  const output = Array.isArray(result) ? result[0] : result;
+  const bundle = output && "output" in output ? output.output[0] : undefined;
+  if (!bundle || bundle.type !== "chunk") throw new Error("Missing sky probe bundle");
+  await page.addScriptTag({ content: bundle.code });
+  const stats = await page.evaluate(() =>
+    (window as unknown as { SkyProbe: typeof import("../fx/postfx/sky") }).SkyProbe.measureSky());
+  console.log("Graded sky", stats);
+  expect(stats.finite).toBe(true);
+  expect(stats.levels).toBeGreaterThanOrEqual(64);
+  expect(stats.shadow).toBeGreaterThanOrEqual(4);
+  expect(stats.clipped).toBeLessThanOrEqual(0.01);
+  expect(stats.difference).toBeGreaterThan(1);
+  expect(stats.changed).toBeGreaterThan(1);
+  expect(stats.error).toBeLessThan(0.001);
+});
+
+test("film presets switch live and grain and vignette preferences survive low quality and reload", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 640 });
+  await page.goto("/");
+  await page.waitForFunction(() => window.__RACE_TEST__?.ready);
+  const panel = page.getByTestId("postfx-panel");
+  const control = (id: string) => panel.locator(`[data-fx="${id}"]`);
+  const stats = () => page.evaluate(() =>
+    (window as unknown as { __fx: { postfx: { module: import("../../src/fx/postfx").PostfxModule } } })
+      .__fx.postfx.module.stats());
+  await page.evaluate(() => window.__RACE_TEST__!.setGraphics("medium"));
+  await control("toggle").click();
+  await control("look").selectOption("film");
+  for (const preset of ["day", "dusk", "night", "rain", "snow", "auto", "blueHour"]) {
+    await control("filmPreset").selectOption(preset);
+    expect(await stats()).toMatchObject({ filmPreset: preset, look: "film", grain: true, vignette: true });
+  }
+  await page.evaluate(() => window.__RACE_TEST__!.setGraphics("low"));
+  expect(await stats()).toMatchObject({ quality: "low", grain: false, vignette: false });
+  await page.evaluate(() => window.__RACE_TEST__!.setGraphics("medium"));
+  expect(await stats()).toMatchObject({ grain: true, vignette: true });
+  await control("grain").uncheck();
+  expect(await stats()).toMatchObject({ grain: false, vignette: true });
+  await control("vignette").uncheck();
+  await page.reload();
+  await page.waitForFunction(() => window.__RACE_TEST__?.ready);
+  await control("toggle").click();
+  await expect(control("filmPreset")).toHaveValue("blueHour");
+  await expect(control("grain")).not.toBeChecked();
+  await expect(control("vignette")).not.toBeChecked();
+  expect(await stats()).toMatchObject({ look: "film", grain: false, vignette: false });
+  const frame = await canvasStats(page);
+  expect(frame.mean).toBeGreaterThan(4);
+  expect(frame.variance).toBeGreaterThan(4);
+});
