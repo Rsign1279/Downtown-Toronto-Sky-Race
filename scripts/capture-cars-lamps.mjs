@@ -115,6 +115,8 @@ for (const shot of SHOTS) {
   await page.evaluate((shot) => {
     const hook = window.__RACE_TEST__;
     if (shot.camera) return hook.setCamera(shot.camera);
+    // A cockpit or hood mode left over from the last shot would keep the roof and glass open up close.
+    hook.setCamera("chase");
     const { position: p, orientation: q } = hook.getState();
     if (shot.lamp) {
       const { type, street, x = p.x, z = p.z } = shot.lamp;
