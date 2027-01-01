@@ -70,8 +70,8 @@ export function targetExposure(avgLuma: number, key = 0.18): number {
 /** Limits for eye adaptation. Night may not be lifted until it reads like day. */
 export function exposureTune(time: TimeOfDay): { key: number; min: number; max: number } {
   if (time === "night") return { key: 0.16, min: 0.6, max: 1 };
-  if (time === "dusk") return { key: 0.17, min: 0.7, max: 1.35 };
-  return { key: 0.18, min: 0.7, max: 1.72 };
+  if (time === "dusk") return { key: 0.15, min: 0.45, max: 1.5 };
+  return { key: 0.21, min: 0.6, max: 1.9 };
 }
 
 export const DOF_FILM_SIZE = 0.036;
@@ -141,6 +141,8 @@ export interface GradeParams {
   tint: number;
   shadow: [number, number, number];
   highlight: [number, number, number];
+  /** How far strong greens are pulled toward olive, 0 to 1. */
+  foliage: number;
 }
 
 export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): GradeParams {
@@ -152,15 +154,16 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
   let params: GradeParams;
   if (night) {
     params = {
-      lift: [0.018, 0.028, 0.048],
-      gamma: [1.02, 1.0, 0.96],
-      gain: [0.9, 0.96, 1.1],
-      saturation: 0.98,
-      contrast: 0.96,
-      temperature: -0.1,
-      tint: 0.01,
-      shadow: [-0.02, 0.0, 0.05],
-      highlight: [0.04, 0.02, -0.01],
+      lift: [0.012, 0.013, 0.016],
+      gamma: [1.04, 1.04, 1.03],
+      gain: [1.0, 1.0, 1.01],
+      saturation: 0.9,
+      contrast: 0.98,
+      temperature: -0.02,
+      tint: 0.0,
+      shadow: [-0.002, 0.0, 0.004],
+      highlight: [0.03, 0.015, -0.01],
+      foliage: 0.8,
     };
   } else if (dusk) {
     params = {
@@ -173,6 +176,7 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
       tint: 0.0,
       shadow: [-0.015, 0.0, 0.028],
       highlight: [0.03, 0.012, -0.012],
+      foliage: 0.8,
     };
   } else if (rain) {
     params = {
@@ -185,6 +189,7 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
       tint: 0.0,
       shadow: [-0.01, 0.0, 0.02],
       highlight: [0.0, 0.005, 0.01],
+      foliage: 0.8,
     };
   } else if (snow) {
     params = {
@@ -197,18 +202,20 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
       tint: 0.01,
       shadow: [-0.005, 0.0, 0.015],
       highlight: [0.01, 0.01, 0.015],
+      foliage: 0.8,
     };
   } else {
     params = {
       lift: [0.004, 0.006, 0.01],
       gamma: [0.98, 1.0, 1.02],
-      gain: [1.06, 1.03, 0.98],
+      gain: [1.02, 1.01, 1.01],
       saturation: 1.08,
       contrast: 1.08,
-      temperature: 0.02,
+      temperature: 0.01,
       tint: 0.0,
-      shadow: [-0.008, 0.0, 0.016],
-      highlight: [0.018, 0.008, -0.006],
+      shadow: [-0.002, 0.0, 0.004],
+      highlight: [0.01, 0.005, -0.002],
+      foliage: 0.8,
     };
   }
 
@@ -247,6 +254,10 @@ export function applyGradeRgb(
   rr += params.temperature * 0.08;
   bb -= params.temperature * 0.08;
   gg += params.tint * 0.05;
+  // Sunlit leaves are olive on camera. Pure screen green is the one hue a city street never shows.
+  const leaf = Math.max(0, gg - Math.max(rr, bb)) * params.foliage;
+  gg -= leaf * 0.5;
+  rr += leaf * 0.3;
   let luma = luminance(rr, gg, bb);
   const shadowW = 1 - clamp((luma - 0.12) / 0.4, 0, 1);
   const highW = clamp((luma - 0.48) / 0.42, 0, 1);
@@ -358,15 +369,17 @@ export function volumeTune(time: TimeOfDay, weather: Weather, wetness: number): 
   const rainBoost = weather === "rain" ? 1.45 + wetness * 0.4 : 1;
   const snowBoost = weather === "snow" ? 1.25 : 1;
   if (time === "night") {
-    return { fog: 0.006 * rainBoost * snowBoost, shafts: 0.04, cones: 0.28 * rainBoost, aerial: 0.34 };
+    return { fog: 0.005 * rainBoost * snowBoost, shafts: 0.04, cones: 0.28 * rainBoost, aerial: 0.2 };
   }
   if (time === "dusk") {
-    return { fog: 0.005 * rainBoost, shafts: 0.42, cones: 0.14 * rainBoost, aerial: 0.38 };
+    return { fog: 0.0022 * rainBoost, shafts: 0.16, cones: 0.14 * rainBoost, aerial: 0.1 };
   }
   if (weather !== "dry") {
-    return { fog: 0.009 * rainBoost * snowBoost, shafts: 0.16, cones: 0.08, aerial: 0.5 };
+    return { fog: 0.0024 * rainBoost * snowBoost, shafts: 0.06, cones: 0.08, aerial: 0.2 };
   }
-  return { fog: 0.0016, shafts: 0.28, cones: 0.02, aerial: 0.16 };
+  // Clear air. The far city keeps its colour and only the sun side shows a veil.
+  if (time === "morning") return { fog: 0.0014, shafts: 0.16, cones: 0.02, aerial: 0.13 };
+  return { fog: 0.0009, shafts: 0.12, cones: 0.02, aerial: 0.125 };
 }
 
 export function dofTune(

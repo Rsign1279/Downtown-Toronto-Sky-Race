@@ -295,12 +295,11 @@ export function createShadows(ctx: LightingContext): FeatureRuntime {
   };
 
   const tuneSunIntensity = (state: LightingFrameState): number => {
+    // The sky feature sets the ambient light. This only keeps the sun inside the range the grade expects.
     if (state.timeOfDay === "day" && state.weather === "dry") {
       ctx.sun.intensity = 1.75;
       ctx.hemi.intensity = 0.32;
       ctx.scene.environmentIntensity = 0.18;
-    } else if (state.timeOfDay === "day") {
-      ctx.sun.intensity = Math.min(ctx.sun.intensity, 1.75);
     } else if (state.timeOfDay === "night") {
       ctx.sun.intensity = Math.min(ctx.sun.intensity, 0.16);
       ctx.hemi.intensity = Math.min(ctx.hemi.intensity, 0.14);

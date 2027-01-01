@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { lightingFor } from "../../sim/conditions";
 import { lightingBudget } from "./budgets";
+import { skyLookFor } from "./look";
 import type { FeatureRuntime, LightingContext, LightingQuality } from "./types";
 
 export function createFog(ctx: LightingContext): FeatureRuntime {
@@ -26,21 +26,14 @@ export function createFog(ctx: LightingContext): FeatureRuntime {
       const budget = lightingBudget(quality);
       ctx.camera.far = budget.cameraFar;
       ctx.camera.updateProjectionMatrix();
-      const look = lightingFor(state.timeOfDay, state.weather);
       const near = quality === "low" ? 680 : quality === "medium" ? 1100 : 1500;
-      let fogHex = look.fog;
-      if (state.timeOfDay === "dusk" && state.weather === "rain") fogHex = 0x7a8ea0;
-      else if (state.timeOfDay === "dusk") fogHex = 0xe0b48a;
-      else if (state.timeOfDay === "night") fogHex = 0x0c1420;
-      else if (state.timeOfDay === "day" && state.weather === "dry") fogHex = 0xb7cfe0;
-      else if (state.timeOfDay === "day") fogHex = 0xc2ccd2;
-      if (ctx.scene.fog && "far" in ctx.scene.fog) {
-        ctx.scene.fog.near = near;
-        ctx.scene.fog.far = budget.fogFar;
-        ctx.scene.fog.color.setHex(fogHex);
-      } else {
-        ctx.scene.fog = new THREE.Fog(fogHex, near, budget.fogFar);
-      }
+      // The haze is the colour of the horizon, so the far lake melts into the sky at every hour.
+      const horizon = skyLookFor(state.timeOfDay, state.weather).horizon;
+      if (!(ctx.scene.fog && "far" in ctx.scene.fog)) ctx.scene.fog = new THREE.Fog(0xffffff, near, budget.fogFar);
+      const fog = ctx.scene.fog as THREE.Fog;
+      fog.near = near;
+      fog.far = budget.fogFar;
+      fog.color.setRGB(horizon[0], horizon[1], horizon[2]);
     },
     resize() {},
     dispose() {

@@ -1,9 +1,25 @@
 import * as THREE from "three";
-import type { FeatureRuntime, LightingContext } from "./types";
+import { skyGradient, skyLookFor } from "./look";
+import type { FeatureRuntime, LightingContext, LightingTimeOfDay, LightingWeather } from "./types";
 
-function stateTimeSky(ctx: LightingContext): THREE.Color | null {
-  if (ctx.scene.fog && "color" in ctx.scene.fog) return ctx.scene.fog.color;
-  return null;
+interface WaterLook {
+  /** Light coming back up out of the lake, open water and toward the crests. */
+  deep: readonly [number, number, number];
+  shallow: readonly [number, number, number];
+  glint: readonly [number, number, number];
+}
+
+/** Lake Ontario is a clear blue on a sunny day, slate under cloud, and nearly black at night. */
+export function waterLookFor(time: LightingTimeOfDay, weather: LightingWeather): WaterLook {
+  if (time === "night") return { deep: [0.002, 0.0035, 0.006], shallow: [0.004, 0.007, 0.011], glint: [0.05, 0.05, 0.06] };
+  if (time === "dusk") {
+    return weather === "dry"
+      ? { deep: [0.03, 0.055, 0.1], shallow: [0.07, 0.1, 0.15], glint: [1.5, 0.75, 0.3] }
+      : { deep: [0.03, 0.042, 0.06], shallow: [0.05, 0.066, 0.085], glint: [0, 0, 0] };
+  }
+  if (weather !== "dry") return { deep: [0.07, 0.105, 0.13], shallow: [0.11, 0.155, 0.18], glint: [0, 0, 0] };
+  if (time === "morning") return { deep: [0.025, 0.115, 0.22], shallow: [0.06, 0.21, 0.33], glint: [1.5, 1.15, 0.75] };
+  return { deep: [0.018, 0.115, 0.24], shallow: [0.045, 0.225, 0.37], glint: [1.3, 1.25, 1.1] };
 }
 
 export function createWater(ctx: LightingContext): FeatureRuntime {
@@ -15,9 +31,14 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
     uniforms: {
       time: { value: 0 },
       sunDir: { value: new THREE.Vector3(0.3, 0.8, 0.2) },
-      deepColor: { value: new THREE.Color(0x03182c) },
-      shallowColor: { value: new THREE.Color(0x0a4568) },
-      skyTint: { value: new THREE.Color(0x9ec4de) },
+      deepColor: { value: new THREE.Color() },
+      shallowColor: { value: new THREE.Color() },
+      skyTint: { value: new THREE.Color() },
+      skyLow: { value: new THREE.Color() },
+      glint: { value: new THREE.Color() },
+      fogColor: { value: new THREE.Color() },
+      fogNear: { value: 1500 },
+      fogFar: { value: 9800 },
     },
     vertexShader: `
       varying vec3 vWorld;
@@ -41,6 +62,11 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
       uniform vec3 deepColor;
       uniform vec3 shallowColor;
       uniform vec3 skyTint;
+      uniform vec3 skyLow;
+      uniform vec3 glint;
+      uniform vec3 fogColor;
+      uniform float fogNear;
+      uniform float fogFar;
       varying vec3 vWorld;
       varying vec3 vNormal;
       float waveHeight(vec2 p) {
@@ -48,19 +74,31 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
           + cos(p.y * 0.24 - time * 1.05) * 0.38
           + sin((p.x + p.y) * 0.66 + time * 1.6) * 0.18;
       }
+      // Broad patches of ruffled and calm water, so a wide view of the lake is never one flat colour.
+      float patches(vec2 p) {
+        return sin(p.x * 0.0061 + sin(p.y * 0.0043) * 1.7) * 0.5 + sin(p.y * 0.0093 + sin(p.x * 0.0037 + 2.0) * 2.1) * 0.5;
+      }
       void main() {
-        vec3 viewDir = normalize(cameraPosition - vWorld);
+        vec3 toEye = cameraPosition - vWorld;
+        float away = length(toEye);
+        vec3 viewDir = toEye / away;
         vec2 p = vWorld.xz;
         float h = waveHeight(p);
         float hx = waveHeight(p + vec2(0.4, 0.0));
         float hz = waveHeight(p + vec2(0.0, 0.4));
+        // Ripples smaller than a pixel would only shimmer.
+        float near = exp(-away / 420.0);
+        float ruffle = patches(p + time * vec2(1.4, 0.6));
         vec3 ripple = normalize(vec3((h - hx) * 1.4, 1.0, (h - hz) * 1.4));
-        vec3 n = normalize(mix(normalize(vNormal), ripple, 0.7));
-        float fres = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
-        vec3 water = mix(deepColor, shallowColor, 0.25 + 0.22 * n.y);
-        vec3 env = mix(deepColor, skyTint, clamp(reflect(-viewDir, n).y * 0.5 + 0.5, 0.0, 1.0));
-        float glitter = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), 80.0);
-        vec3 color = mix(water, env, 0.12 + fres * 0.35) + vec3(1.0, 0.95, 0.8) * glitter * 0.65;
+        vec3 n = normalize(mix(vec3(0.0, 1.0, 0.0), normalize(mix(normalize(vNormal), ripple, 0.7)), 0.12 + 0.88 * near));
+        float fres = 0.02 + 0.98 * pow(1.0 - max(dot(viewDir, n), 0.0), 5.0);
+        vec3 water = mix(deepColor, shallowColor, clamp(0.34 + 0.16 * ruffle + 0.22 * h * near, 0.0, 1.0));
+        vec3 bounce = reflect(-viewDir, n);
+        vec3 env = mix(skyLow, skyTint, smoothstep(0.02, 0.5, abs(bounce.y)));
+        float facing = max(dot(reflect(-sunDir, n), viewDir), 0.0);
+        float glitter = pow(facing, 90.0) * 0.5 * near + pow(facing, 24.0) * 0.1;
+        vec3 color = mix(water, env, fres * 0.86) + glint * glitter;
+        color = mix(color, fogColor, smoothstep(fogNear, fogFar, away));
         gl_FragColor = vec4(color, 1.0);
       }
     `,
@@ -91,25 +129,18 @@ export function createWater(ctx: LightingContext): FeatureRuntime {
       lake.material = material;
       material.uniforms.time!.value = time;
       material.uniforms.sunDir!.value.copy(sunDirection);
-      const tint = material.uniforms.skyTint!.value as THREE.Color;
-      if (state.timeOfDay === "night") tint.setHex(0x24384c);
-      else if (state.timeOfDay === "dusk") tint.setHex(0x7eabc4);
-      else if (state.weather !== "dry") tint.setHex(0x8aa0ac);
-      else tint.setHex(0x6ea4c4);
-      const deep = material.uniforms.deepColor!.value as THREE.Color;
-      const shallow = material.uniforms.shallowColor!.value as THREE.Color;
-      if (state.timeOfDay === "dusk") {
-        deep.setHex(0x0a3a58);
-        shallow.setHex(0x1a6a8c);
-      } else if (state.timeOfDay === "night") {
-        deep.setHex(0x041018);
-        shallow.setHex(0x0a3048);
-      } else {
-        deep.setHex(0x03182c);
-        shallow.setHex(0x0a4568);
-      }
-      if (stateTimeSky(ctx) && state.timeOfDay === "day" && state.weather === "dry") {
-        tint.lerp(stateTimeSky(ctx)!, 0.12);
+      const sky = skyLookFor(state.timeOfDay, state.weather);
+      const look = waterLookFor(state.timeOfDay, state.weather);
+      (material.uniforms.deepColor!.value as THREE.Color).fromArray(look.deep);
+      (material.uniforms.shallowColor!.value as THREE.Color).fromArray(look.shallow);
+      (material.uniforms.glint!.value as THREE.Color).fromArray(look.glint);
+      (material.uniforms.skyTint!.value as THREE.Color).fromArray(skyGradient(sky, 0.5));
+      (material.uniforms.skyLow!.value as THREE.Color).fromArray(skyGradient(sky, 0.06));
+      const fog = ctx.scene.fog;
+      if (fog && "far" in fog) {
+        (material.uniforms.fogColor!.value as THREE.Color).copy(fog.color);
+        material.uniforms.fogNear!.value = fog.near;
+        material.uniforms.fogFar!.value = fog.far;
       }
     },
     resize() {},

@@ -241,6 +241,8 @@ function kindOf(material: THREE.MeshStandardMaterial): "window" | "lamp" | "sign
 
 function classify(mesh: THREE.Mesh, material: THREE.MeshStandardMaterial): string | null {
   const name = mesh.name;
+  // Pale hulls and sails are painted, not lit.
+  if (/^harbour-(sail)?boats/.test(name)) return null;
   if (name === "street-lamps") return "lamp";
   if (name === "traffic-lamps") return "signal";
   if (name === "street-signs") return "sign";
