@@ -162,7 +162,7 @@ export function collectAoPlacements(
             y: 0.10,
             z: pos.z,
             radius: 7.2 * s,
-            strength: 0.22,
+            strength: 0.28,
             kind: "canopy",
           });
           sceneCandidates.push({
@@ -291,7 +291,7 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
             y: 0.10,
             z: z0 + dz * t + nz * half * side,
           radius: 1.25,
-          strength: 0.26,
+          strength: 0.32,
             kind: "curb",
           });
         }

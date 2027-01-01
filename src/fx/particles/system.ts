@@ -153,7 +153,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
   let liveWeather = 0;
   let liveSpray = 0;
   let weatherPool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.6), 0xdde7f2, 0.55);
-  let sprayPool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.3), 0xc5d7e4, 0.48);
+  let sprayPool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.3), 0xc5d7e4, 0.32);
   let smokePool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.1), 0xcfd3d6, 0.28);
   ctx.scene.add(weatherPool.mesh, sprayPool.mesh, smokePool.mesh);
   weatherPool.mesh.name = "fx-weather-particles";
@@ -169,7 +169,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
     (sprayPool.mesh.material as THREE.Material).dispose();
     (smokePool.mesh.material as THREE.Material).dispose();
     weatherPool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.6), 0xdde7f2, 0.55);
-    sprayPool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.3), 0xc5d7e4, 0.48);
+    sprayPool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.3), 0xc5d7e4, 0.32);
     smokePool = makePool(Math.floor(PARTICLE_CAPS[quality] * 0.1), 0xcfd3d6, 0.28);
     weatherPool.mesh.name = "fx-weather-particles";
     sprayPool.mesh.name = "fx-wheel-spray";
@@ -214,7 +214,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
           const z = cam.z + (Math.random() - 0.5) * 36;
           if (Math.hypot(x - cam.x, z - cam.z) < 5.5) continue;
           if (state.weather === "rain") {
-            emit(weatherPool, x, y, z, 1.8, -18, 0.5, particleLife("rain"), 0.045 + Math.random() * 0.03, 0, time);
+            emit(weatherPool, x, y, z, 1.8, -18, 0.5, particleLife("rain"), 0.018 + Math.random() * 0.012, 0, time);
           } else {
             emit(weatherPool, x, y, z, 0.6, -2.4, 0.3, particleLife("snow"), 0.055 + Math.random() * 0.05, 1, time);
           }
@@ -243,10 +243,10 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
               const x = wheel.worldPos.x + backX * back + side;
               const z = wheel.worldPos.z + backZ * back + side;
               if (state.weather === "snow") {
-                emit(sprayPool, x, wheel.worldPos.y + 0.16, z, backX * 3.2 + (Math.random() - 0.5), 1.15, backZ * 3.2, particleLife("powder"), 0.14 + Math.random() * 0.10, 2, time);
+                emit(sprayPool, x, wheel.worldPos.y + 0.16, z, backX * 3.2 + (Math.random() - 0.5), 1.15, backZ * 3.2, particleLife("powder"), 0.24 + Math.random() * 0.16, 2, time);
                 liveSpray += 1;
               } else if (state.weather === "rain" || state.wetness > 0.2) {
-                emit(sprayPool, x, wheel.worldPos.y + 0.18, z, backX * 4.6 + (Math.random() - 0.5) * 0.8, 1.15, backZ * 4.6, particleLife("spray"), 0.16 + Math.random() * 0.12, 2, time);
+                emit(sprayPool, x, wheel.worldPos.y + 0.18, z, backX * 4.6 + (Math.random() - 0.5) * 0.8, 1.15, backZ * 4.6, particleLife("spray"), 0.26 + Math.random() * 0.18, 2, time);
                 liveSpray += 1;
               } else if (slip > 0.22) {
                 emit(smokePool, wheel.worldPos.x, wheel.worldPos.y + 0.2, wheel.worldPos.z, (Math.random() - 0.5) * 0.6, 0.7, -0.4, particleLife("smoke"), 0.28, 2, time);

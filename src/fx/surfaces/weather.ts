@@ -98,8 +98,8 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         float puddle = surfPuddleMask(vWorldPos.xz, uWetness, 3, 0.0);
         if (uSnowCover > 0.08) {
           float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, 9.0);
-          float wheel = smoothstep(0.34, 0.72, path);
-          float factor = mix(0.54, 0.32, wheel) * mix(1.0, 0.94, uSnowCover);
+          float wheel = smoothstep(0.26, 0.58, path);
+          float factor = mix(0.62, 0.42, wheel) * mix(1.0, 0.96, uSnowCover);
           gl_FragColor = vec4(vec3(factor), 1.0);
           return;
         }

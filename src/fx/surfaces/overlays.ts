@@ -94,17 +94,17 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         if (snow < 0.03) discard;
         
         // Centre the multiply on 0.5 so snow keeps the base mean luma.
-        // Fine signed grain raises local contrast without dark blotches.
+        // Metre-scale drifts and fine sparkle raise contrast without mid blotches.
         float sidewalk = 1.0 - step(0.058, vWorldPos.y);
         float curbTop = step(0.12, vWorldPos.y);
         float snowFace = max(sidewalk, curbTop);
-        float coarse = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
-        float fine = surfFbmSeeded(vWorldPos.xz * 0.85, 3, uSeed + 211.0);
-        float grain = surfFbmSeeded(vWorldPos.xz * 3.4, 2, uSeed + 223.0);
-        float signedNoise = (coarse - 0.50) * 0.55 + (fine - 0.50) * 0.62 + (grain - 0.50) * 0.40;
-        float sparkle = step(0.955, surfHash3(vec3(vWorldPos.xz * 4.8, uSeed)));
-        float modulate = 0.512 + signedNoise * snow * upFacing * mix(0.70, 1.05, snowFace) + sparkle * 0.008;
-        gl_FragColor = vec4(vec3(clamp(modulate, 0.28, 0.72)), 1.0);
+        float drift = surfFbmSeeded(vWorldPos.xz * 0.20, 3, uSeed + 200.0);
+        float swell = surfFbmSeeded(vWorldPos.xz * 0.72, 2, uSeed + 211.0);
+        float grain = surfFbmSeeded(vWorldPos.xz * 3.6, 2, uSeed + 223.0);
+        float signedNoise = (drift - 0.50) * 0.50 + (swell - 0.50) * 0.34 + (grain - 0.50) * 0.26;
+        float sparkle = step(0.958, surfHash3(vec3(vWorldPos.xz * 5.8, uSeed)));
+        float modulate = 0.522 + signedNoise * snow * upFacing * mix(0.92, 1.08, snowFace) + sparkle * 0.008;
+        gl_FragColor = vec4(vec3(clamp(modulate, 0.38, 0.64)), 1.0);
       }
     `,
   });

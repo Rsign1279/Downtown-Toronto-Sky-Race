@@ -109,12 +109,14 @@ export function createMaskBake(ctx: SurfacesContext): MaskBake {
       uniform float uSize;
       varying vec2 vUv;
       float asphaltHeight(vec2 worldXZ) {
-        float cracks = surfRidgedNoise(worldXZ * 3.4, 2, 2.0, 0.5, 2.4);
-        float patchCenter = surfFbmSeeded(worldXZ * 0.28, 2, 3.1);
+        // Frequencies stay inside the 768 px / 120 m bake so the road reads as
+        // aggregate and cracks instead of aliased blotches.
+        float cracks = surfRidgedNoise(worldXZ * 3.1, 2, 2.0, 0.5, 2.4);
+        float patchCenter = surfFbmSeeded(worldXZ * 0.22, 2, 3.1);
         float patchEdge = smoothstep(0.66, 0.72, patchCenter) - smoothstep(0.82, 0.88, patchCenter);
-        float aggregate = surfFbmSeeded(worldXZ * 9.5, 2, 17.2);
-        float grain = surfFbmSeeded(worldXZ * 22.0, 2, 21.4);
-        return cracks * 0.10 + patchEdge * 0.05 + aggregate * 0.22 + grain * 0.20;
+        float aggregate = surfFbmSeeded(worldXZ * 3.8, 2, 17.2);
+        float wear = surfFbmSeeded(worldXZ * vec2(0.08, 0.62), 2, 21.4);
+        return cracks * 0.14 + patchEdge * 0.05 + aggregate * 0.24 + wear * 0.08;
       }
       void main() {
         vec2 world = uOrigin + vUv * uSize;

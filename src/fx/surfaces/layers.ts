@@ -126,8 +126,8 @@ function snowLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shade
         mask *= mix(1.0, mix(0.22, 0.85, path), uRoad);
         if (mask < 0.04) discard;
         float grain = surfFbmSeeded(vWorldPos.xz * 1.4, 2, uSeed + 17.0);
-        vec3 color = mix(vec3(0.74, 0.78, 0.84), vec3(0.93, 0.95, 0.98), grain);
-        float alpha = mask * mix(0.82, 0.10, uRoad);
+        vec3 color = mix(vec3(0.80, 0.84, 0.90), vec3(0.96, 0.97, 0.99), grain);
+        float alpha = mask * mix(0.92, 0.06, uRoad);
         gl_FragColor = vec4(color, alpha);
       }
     `,
