@@ -4,7 +4,7 @@ export function sprayRate(weather: "dry" | "rain" | "snow", speedKmh: number, we
   if (speedKmh < 8) return 0;
   const speed = Math.min(1, (speedKmh - 8) / 70);
   if (weather === "rain") return speed * (0.35 + wetness * 0.65) * 48;
-  if (weather === "snow") return speed * (0.3 + wetness * 0.4) * 42;
+  if (weather === "snow") return speedKmh < 40 ? speed * 8 : speed * (0.55 + wetness * 0.45) * 64;
   if (slip > 0.22) return speed * slip * 18;
   return speed * 0.08 * 10;
 }

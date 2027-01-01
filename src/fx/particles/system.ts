@@ -37,7 +37,11 @@ void main() {
   vec3 rainRight = normalize(cross(rainUp, vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2])));
   vec3 axisRight = iKind < 0.5 ? rainRight : right;
   vec3 axisUp = iKind < 0.5 ? rainUp : up;
-  vec3 world = pos + axisRight * position.x * iSize + axisUp * position.y * iSize * stretch;
+  float dist = length(cameraPosition - pos);
+  float flakeScale = iKind > 0.5 && iKind < 1.5 ? clamp(dist / 10.0, 1.2, 4.2) : 1.0;
+  float sprayScale = iKind > 1.5 ? clamp(dist / 10.0, 1.15, 2.6) : 1.0;
+  float size = iSize * flakeScale * sprayScale;
+  vec3 world = pos + axisRight * position.x * size + axisUp * position.y * size * stretch;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 }
 `;
@@ -197,6 +201,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
       (weatherPool.mesh.material as THREE.ShaderMaterial).uniforms.uTime!.value = time;
       (sprayPool.mesh.material as THREE.ShaderMaterial).uniforms.uTime!.value = time;
       (smokePool.mesh.material as THREE.ShaderMaterial).uniforms.uTime!.value = time;
+      (sprayPool.mesh.material as THREE.ShaderMaterial).uniforms.uOpacity!.value = state.weather === "snow" ? 0.72 : 0.32;
 
       weatherPool.mesh.visible = weatherOn && state.weather !== "dry";
       sprayPool.mesh.visible = sprayOn;
@@ -216,7 +221,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
           if (state.weather === "rain") {
             emit(weatherPool, x, y, z, 1.8, -18, 0.5, particleLife("rain"), 0.018 + Math.random() * 0.012, 0, time);
           } else {
-            emit(weatherPool, x, y, z, 0.6, -2.4, 0.3, particleLife("snow"), 0.055 + Math.random() * 0.05, 1, time);
+            emit(weatherPool, x, y, z, 0.6, -2.4, 0.3, particleLife("snow"), 0.62 + Math.random() * 0.34, 1, time);
           }
         }
         liveWeather = Math.min(weatherPool.capacity, target);
@@ -224,7 +229,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
         const mat = weatherPool.mesh.material as THREE.ShaderMaterial;
         (mat.uniforms.uColor!.value as THREE.Color).setHex(state.weather === "snow" ? 0xf4f7fb : 0xd5e6f2);
         const nightBoost = state.timeOfDay === "night" ? 0.18 : 0;
-        mat.uniforms.uOpacity!.value = 0.48 + nightBoost;
+        mat.uniforms.uOpacity!.value = (state.weather === "snow" ? 0.95 : 0.48) + nightBoost;
       }
 
       if (sprayOn) {
@@ -243,7 +248,7 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
               const x = wheel.worldPos.x + backX * back + side;
               const z = wheel.worldPos.z + backZ * back + side;
               if (state.weather === "snow") {
-                emit(sprayPool, x, wheel.worldPos.y + 0.16, z, backX * 3.2 + (Math.random() - 0.5), 1.15, backZ * 3.2, particleLife("powder"), 0.24 + Math.random() * 0.16, 2, time);
+                emit(sprayPool, x, wheel.worldPos.y + 0.28, z, backX * 4.4 + (Math.random() - 0.5), 1.85, backZ * 4.4, particleLife("powder"), 0.42 + Math.random() * 0.28, 2, time);
                 liveSpray += 1;
               } else if (state.weather === "rain" || state.wetness > 0.2) {
                 emit(sprayPool, x, wheel.worldPos.y + 0.18, z, backX * 4.6 + (Math.random() - 0.5) * 0.8, 1.15, backZ * 4.6, particleLife("spray"), 0.26 + Math.random() * 0.18, 2, time);
