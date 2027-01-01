@@ -8,6 +8,7 @@ import { drawingSize, FullscreenPass, makeColorTarget, makeHdrTarget, makeShader
 import { GradePass } from "./grading";
 import { finiteOr } from "./math";
 import { MotionBlurPass, motionBudget } from "./motionblur";
+import { SsrPass, ssrStrength } from "./ssr";
 import { VolumePass } from "./volumetrics";
 import {
   qualityBudget,
@@ -29,6 +30,8 @@ void main() {
 `;
 
 export class PostfxPipeline {
+  private readonly ssr = new SsrPass();
+  private ssrActive = false;
   readonly bloom: BloomPass;
   readonly grade: GradePass;
   readonly dof: DofPass;
@@ -182,6 +185,7 @@ export class PostfxPipeline {
 
     let input: THREE.Texture = this.hdr.texture;
     const depth = this.hdr.depthTexture;
+    this.ssrActive = false;
     if (!depth) {
       this.present(input);
       renderer.setRenderTarget(previousTarget);
@@ -189,6 +193,12 @@ export class PostfxPipeline {
       return;
     }
 
+    const strength = ssrStrength(this.lastState.wetness, camera.position.y, this.lastState.weather);
+    if (this.toggles.ssr && strength > 0) {
+      this.ssr.apply(renderer, input, depth, camera, this.pong, this.quality, strength);
+      input = this.pong.texture;
+      this.ssrActive = true;
+    }
     this.volume.apply(renderer, input, depth, camera, scene, sun, this.ping);
     input = this.ping.texture;
     this.dof.apply(renderer, input, depth, camera, this.pong);
@@ -222,6 +232,10 @@ export class PostfxPipeline {
     return {
       enabled: true,
       quality: this.quality,
+      ssr: this.toggles.ssr,
+      ssrActive: this.ssrActive,
+      ssrSteps: qualityBudget(this.quality).ssrSteps,
+      ssrScale: qualityBudget(this.quality).ssrScale,
       bloom: this.toggles.bloom,
       grading: this.toggles.grading,
       dof: this.toggles.dof,
@@ -249,6 +263,7 @@ export class PostfxPipeline {
     if (this.disposed) return;
     this.disposed = true;
     this.emitters.dispose();
+    this.ssr.dispose();
     this.bloom.dispose();
     this.grade.dispose();
     this.graded?.dispose();

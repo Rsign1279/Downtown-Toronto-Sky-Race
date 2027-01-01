@@ -41,6 +41,7 @@ function loadToggles(): PostfxToggles {
     return {
       motionBlur: typeof parsed.motionBlur === "boolean" ? parsed.motionBlur : DEFAULT_TOGGLES.motionBlur,
       shutterAngle: validAngle(parsed.shutterAngle ?? DEFAULT_TOGGLES.shutterAngle),
+      ssr: typeof parsed.ssr === "boolean" ? parsed.ssr : DEFAULT_TOGGLES.ssr,
       bloom: parsed.bloom ?? DEFAULT_TOGGLES.bloom,
       grading: parsed.grading ?? DEFAULT_TOGGLES.grading,
       dof: parsed.dof ?? DEFAULT_TOGGLES.dof,
@@ -75,7 +76,7 @@ export function createModule(ctx: FxContext): PostfxModule {
     id: "postfx",
     features: FEATURES.map((feature) => ({ id: feature.id, label: feature.label })),
     setEnabled(featureId, on) {
-      if (featureId === "motionBlur" || featureId === "bloom" || featureId === "grading" || featureId === "dof" || featureId === "volumetrics") {
+      if (FEATURES.some(feature => feature.id === featureId)) {
         toggles = { ...toggles, [featureId]: on };
         pipeline.setToggles(toggles);
         panel.sync(toggles);

@@ -39,6 +39,7 @@ export function mountPanel(
   root.innerHTML = `
     <h2>Post FX</h2>
     <div class="postfx-body">
+      <label><span>Screen space reflections</span><input type="checkbox" data-fx="ssr"/></label>
       <label><span>Bloom</span><input type="checkbox" data-fx="bloom"/></label>
       <label><span>Grading</span><input type="checkbox" data-fx="grading"/></label>
       <label><span>Depth of field</span><input type="checkbox" data-fx="dof"/></label>
@@ -68,6 +69,7 @@ export function mountPanel(
   if (hide) hide.textContent = "Post FX";
 
   const sync = (next: PostfxToggles) => {
+    (root.querySelector('[data-fx="ssr"]') as HTMLInputElement).checked = next.ssr;
     (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked = next.bloom;
     (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked = next.grading;
     (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked = next.dof;
@@ -80,6 +82,7 @@ export function mountPanel(
   sync(toggles);
 
   const read = (): PostfxToggles => ({
+    ssr: (root.querySelector('[data-fx="ssr"]') as HTMLInputElement).checked,
     bloom: (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked,
     grading: (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked,
     dof: (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked,
