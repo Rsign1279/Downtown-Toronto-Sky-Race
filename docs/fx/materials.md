@@ -20,7 +20,7 @@ Wetness and snow are shader layers on the upgraded materials. They darken and sm
 
 1. PBR materials. Procedural canvas maps, sRGB albedo, linear normal and roughness maps, anisotropic filtering, world-scale detail sampling, distance fade, and calibrated ranges for asphalt, concrete, brick, stone, metal, rubber, road paint, grass, snow, clear-coat car paint, carbon fiber, glass, and interior trim. The apply pass rescans the scene so meshes added later are upgraded.
 2. Surface imperfections. Road wear (see below), facade streaks, and edge wear. No extra coplanar decals, so there is no z-fighting. Car dirt builds during a race and resets in the menu.
-3. Subsurface scattering. Backlit transmission for foliage, snow, skin, fabric, and plastic cones. Transmission falls with thickness and is multiplied by the sun shadow term.
+3. Subsurface scattering. Snow, skin, fabric, and plastic pass a little light. Leaves have their own model, described below.
 4. Beveled geometry. `bevelBox` keeps the original outer size and clamps radius on thin parts. Nearby cars, small props, and traffic signal heads get weighted-normal bevels. Nearby curb and barrier ribbons are rebuilt as beveled solids with real thickness, while far quads stay as the original faces. The camera rechecks nearby bevels after moving about 6 m. Collision stays in the simulation.
 
 ## Road wear
@@ -36,6 +36,16 @@ Wetness and snow are shader layers on the upgraded materials. They darken and sm
 | High | 7 | 3 | Crack and tar relief |
 
 Paint adds one read. The previous road used seven samplers and layered noise on all presets. `window.__fx.materials.stats().road` reports the active row. The functions in `imperfections.ts` mirror the same maths on the CPU for tests.
+
+Rain adds two reads for the puddle mask in `puddles.ts`. `PUDDLE_GLSL` and `puddleUniforms()` give any other shader the same mask, so a mirror over the road can stay inside the low spots. It needs the `aRoad` attribute of the `roads` geometry.
+
+## Leaves
+
+Street tree cards are shaded with a round crown normal instead of their own flat one, and a card seen along its edge is dropped, because it squeezes its leaves into a dark vertical streak. Sun behind a crown passes through as yellow green light, strongest at the rim, and only when the camera looks toward the sun. The shadow lookup reaches 30 m up the ray, so a tree does not hide itself or its neighbour but a building still does. By day, leaves in shade also pass sky light. At night the whole step is off. `leafGlow` in `sss.ts` mirrors the sum.
+
+## How surfaces answer light
+
+`response.ts` holds the differences. The sky map has no buildings in it, so polished paint, glass, and metal mirror a dark wall for low reflections and the sky for steep ones. That keeps car paint its own colour and lights its rounded edges. Surfaces tagged metal with a strong or very dark colour count as painted steel and lose their metalness. Car glass is a dark pane. Car panels round off over 16 percent of their thinnest side, up to 7.5 cm, and kerbs over 5 cm with a pale, smooth nose above a grimy face.
 
 ## Toggles
 

@@ -3,7 +3,7 @@
  * What a broad leaf lets through by colour. Chlorophyll takes blue and most red, so the light comes out yellow green,
  * and more of it than the same leaf throws back from its waxy top.
  */
-export const LEAF_THROUGH = [0.2, 0.3, 0.035] as const;
+export const LEAF_THROUGH = [0.17, 0.3, 0.03] as const;
 /** The same colour as a tint for sky light, which fills the shade without changing it much. */
 export const LEAF_TINT = [1.2, 1.15, 0.35] as const;
 /** Leaves scatter most of what they pass straight on, so the glow peaks looking into the sun. */
