@@ -20,7 +20,7 @@ import { createUniforms, patchMaterialShader, uniformsOf } from "./shader";
 import { wearMaps } from "./wearMaps";
 import type { RoadTier } from "./roadShader";
 import { enableSss } from "./sss";
-import type { Quality } from "./types";
+import type { Quality, ShaderUniforms } from "./types";
 
 export interface ApplyStats {
   upgraded: number;
@@ -45,6 +45,13 @@ function roadKind(mesh: THREE.Mesh): number {
 
 function roadTier(quality: Quality): RoadTier {
   return quality === "high" ? 2 : quality === "medium" ? 1 : 0;
+}
+
+/** Street trees stand on their own origin, so the middle of the crown follows from their height. */
+export function crownCentre(mesh: THREE.Mesh): number {
+  if (!(mesh as THREE.InstancedMesh).isInstancedMesh || !mesh.name.startsWith("dressing-tree")) return 0;
+  const size = mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox);
+  return size ? size.max.y * 0.66 : 0;
 }
 
 /** Kerb noses are rubbed smooth and pale by tyres and shoes, which is what makes the line catch the sun. */
@@ -72,6 +79,21 @@ function looksLikeCar(mesh: THREE.Mesh): boolean {
   if (mesh.geometry?.type === "BoxGeometry" && material.metalness > 0.5) return true;
   if (mesh.geometry?.type === "BoxGeometry" && material.transparent && material.opacity < 0.9) return true;
   return false;
+}
+
+/** From outside, car glass is a dark opening with the sky on it, not a pale blue panel. */
+export const CAR_GLASS = { color: 0x10161a, opacity: 0.9, roughness: 0.05 };
+
+function tintedGlass(mesh: THREE.Mesh, std: THREE.MeshStandardMaterial, uniforms: ShaderUniforms): THREE.Material {
+  const glass = std.clone();
+  glass.color.setHex(CAR_GLASS.color);
+  glass.opacity = Math.max(std.opacity, CAR_GLASS.opacity);
+  glass.roughness = CAR_GLASS.roughness;
+  glass.metalness = 0;
+  glass.onBeforeCompile = THREE.Material.prototype.onBeforeCompile;
+  patchMaterialShader(glass, uniforms, "glass");
+  mesh.userData.fxOriginalMaterial = undefined;
+  return glass;
 }
 
 function upgradeMaterial(
@@ -122,6 +144,7 @@ function upgradeMaterial(
     const uniforms = uniformsOf(std) ?? createUniforms();
     uniforms.uImperfection.value = 1;
     if (!uniformsOf(std)) patchMaterialShader(std, uniforms, surface);
+    if (surface === "glass") return tintedGlass(mesh, std, uniforms);
     return std;
   }
 
@@ -264,6 +287,8 @@ export function applyMaterials(
       uniforms.uRoadWear.value = wear.wear;
       uniforms.uRoadIron.value = wear.iron;
       if (surface === "asphalt") uniforms.uRoadKind.value = roadKind(mesh);
+      const crown = crownCentre(mesh);
+      uniforms.uCrown.value.set(crown, crown > 0 ? 1 : 0);
       enableSss(material, surface, features.sss);
       if (features.sss && uniforms.uSss.value > 0) {
         stats.sss += 1;

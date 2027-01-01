@@ -1,11 +1,14 @@
 import type * as THREE from "three";
 import { uniformsOf } from "./shader";
-import { LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_TINT, sssApplies } from "./translucency";
+import { LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_TINT, sssApplies } from "./translucency";
 
-export { LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_TINT, SSS_SURFACES, sssApplies } from "./translucency";
+export { LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_TINT, SSS_SURFACES, sssApplies } from "./translucency";
 
-/** Metres of a tree's own crown that light is allowed to cross. Buildings further up the ray still block it. */
-export const CROWN_REACH = 4.5;
+/**
+ * Metres of leaves the light may cross: the tree's own crown and the next one or two in the row, which let sun through
+ * between them. A building still blocks it, since the shadow map holds its sunny face, and that is further up the ray.
+ */
+export const CROWN_REACH = 30;
 
 export function thicknessFor(surface: string): number {
   if (surface === "foliage") return 0.08;
@@ -25,12 +28,19 @@ export function transmission(thickness: number, backlight: number, occluded: boo
 
 /**
  * What FRAGMENT_SSS adds for one light, as a share of the leaf colour lit head on.
- * normalDotLight is for the side facing the camera, viewDotLight is the direction to the camera against the one to the sun.
+ * Every dot product uses the rounded crown normal: with the light, with the camera, and camera with light.
  */
-export function leafGlow(normalDotLight: number, viewDotLight: number, thickness: number, lit = 1): [number, number, number] {
-  const behind = Math.min(1, Math.max(0, 0.2 - normalDotLight * 0.8));
-  const forward = 0.35 + LEAF_FORWARD * Math.max(0, -viewDotLight) ** LEAF_FORWARD_POWER;
-  const amount = Math.exp(-Math.max(0.04, thickness) * 2.4) * behind * forward * lit;
+export function leafGlow(
+  normalDotLight: number,
+  normalDotView: number,
+  viewDotLight: number,
+  thickness: number,
+  lit = 1,
+): [number, number, number] {
+  const behind = Math.min(1, Math.max(0, 0.45 - normalDotLight * 0.6));
+  const forward = LEAF_FORWARD * Math.max(0, -viewDotLight) ** LEAF_FORWARD_POWER;
+  const thin = LEAF_CORE + LEAF_RIM * (1 - Math.min(1, Math.abs(normalDotView))) ** 2;
+  const amount = Math.exp(-Math.max(0.04, thickness) * 2.4) * behind * forward * thin * lit;
   return [LEAF_TINT[0] * amount, LEAF_TINT[1] * amount, LEAF_TINT[2] * amount];
 }
 

@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import { clamp01 } from "./noise";
-import { CRACK_MASK, GRID_ANGLE, MACRO_METERS, PAINT_LOSS, PATCH_CELL, PATCH_SHARE, roadWearPixels, WEAR_METERS } from "./roadWear";
+import { CRACK_MASK, GRID_ANGLE, MACRO_METERS, PAINT_LOSS, PATCH_CELL, PATCH_SHARE, ROAD_ROUGH, roadWearPixels, WEAR_METERS, WHEEL_POLISH, WHEEL_WIDTH } from "./roadWear";
 import { laneCount, LANE_METERS } from "../../render/roadSpace";
 import { uniformsOf } from "./shader";
 import type { Quality } from "./types";
@@ -95,7 +95,16 @@ const macroTone = (worldX: number, worldZ: number) => wearAt(worldX / MACRO_METE
 /** Open crack strength on ground without a street direction, as the low preset draws it. */
 export function crackAmount(worldX: number, worldZ: number): number {
   const [along, across] = gridSpace(worldX, worldZ);
-  return wearAt(along / WEAR_METERS, across / WEAR_METERS, 0) * smooth(CRACK_MASK[0], CRACK_MASK[1], macroTone(worldX, worldZ));
+  const macro = macroTone(worldX, worldZ);
+  const pair = Math.floor((across + 6.3) / LANE_METERS * 0.5);
+  return wearAt(along / WEAR_METERS, across / WEAR_METERS, 0) * smooth(CRACK_MASK[0], CRACK_MASK[1], macro)
+    * pavingAge(along, pair, 9, macro);
+}
+
+/** How overdue a run of paving is for resurfacing. Cracks follow it, so some blocks are clean and others are not. */
+export function pavingAge(along: number, lanePair: number, row: number, macro = 0.5): number {
+  const hash = cellHash(Math.floor(along / 87 + 0.31 * lanePair), row);
+  return Math.min(1, Math.max(0.08, smooth(0.15, 0.75, hash[1]) + (0.5 - macro) * 1.2));
 }
 
 export interface UtilityCut {
@@ -149,13 +158,19 @@ export function wornPaintAmount(worldX: number, worldZ: number): number {
   return clamp01(1 - film * (1 - crackAmount(worldX, worldZ) * 0.9));
 }
 
+/** Roughness of plain dry asphalt across a street, without the noise on top. */
+export function streetRoughness(across: number, halfWidth = LANE_METERS * 1.5): number {
+  const { wheel, oil } = lanePosition(across, halfWidth);
+  return ROAD_ROUGH - wheel * WHEEL_POLISH - oil * 0.14;
+}
+
 /** Distance from the middle of the lane, and where that puts the tyres and the oil drips. */
 export function lanePosition(across: number, halfWidth: number): { inLane: number; wheel: number; oil: number } {
   if (Math.abs(across) > halfWidth) return { inLane: 0, wheel: 0, oil: 0 };
   const lanes = laneCount(halfWidth * 2);
   const width = (halfWidth * 2) / lanes;
   const inLane = (fract((across + halfWidth) / width) - 0.5) * width;
-  const track = (Math.abs(inLane) - 0.83) / 0.3;
+  const track = (Math.abs(inLane) - 0.83) / WHEEL_WIDTH;
   const drip = inLane / 0.36;
   return { inLane, wheel: Math.exp(-track * track), oil: Math.exp(-drip * drip) };
 }
