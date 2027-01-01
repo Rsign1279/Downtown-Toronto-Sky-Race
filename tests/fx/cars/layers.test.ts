@@ -288,6 +288,24 @@ describe("layered paint in the cars module", () => {
     expect(module.stats().cars[0]!.wear.dirt, "a replay does not add dirt").toBeCloseTo(CLEAN, 5);
   });
 
+  it("lights the brake lamps in a replay when the path slows down hard", () => {
+    const { module, views } = setup();
+    module.update(1 / 60, state());
+    let speed = 50;
+    const run = (drop: number, seconds: number): boolean => {
+      for (let i = 0; i < seconds * 30; i++) {
+        speed = Math.max(0, speed - drop / 30);
+        views[0]!.group.position.z += speed / 30;
+        module.update(1 / 30, state({ inReplay: true }));
+      }
+      return module.stats().cars[0]!.braking;
+    };
+    expect(run(0, 3), "steady").toBe(false);
+    expect(run(1, 2), "lifting off").toBe(false);
+    expect(run(9, 1.5), "braking").toBe(true);
+    expect(run(0, 2), "steady again").toBe(false);
+  });
+
   it("frees its texture with the module and on every preset change", () => {
     const freed = vi.spyOn(THREE.DataArrayTexture.prototype, "dispose");
     const { module } = setup();

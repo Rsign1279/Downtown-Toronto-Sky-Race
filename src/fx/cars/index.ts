@@ -137,6 +137,9 @@ interface Entry {
   /** Wheel angle and steer rebuilt from the path, because replays only store the pose. */
   roll: number;
   turn: number;
+  /** Smoothed speed along the path in metres per second, and how hard it is dropping. */
+  pace: number;
+  slowing: number;
 }
 
 function readToggles(): Toggles {
@@ -317,7 +320,7 @@ export function createModule(ctx: FxContext): CarsModule {
 
     const frame = { ground: style.ground, front: def.cgToFront, rear: def.cgToFront - def.wheelbase };
     const partial: Omit<Entry, "active"> = {
-      wear: null, last: null, roll: 0, turn: 0, layers: layers.uniforms(FINISHES[finishFor(def.id)], frame),
+      wear: null, last: null, roll: 0, turn: 0, pace: 0, slowing: 0, layers: layers.uniforms(FINISHES[finishFor(def.id)], frame),
       index, view, style, ghost, root, sets: [], materials, extra: [shadow.material as THREE.Material], shadow, glow: null, base,
       basePaint: new THREE.Color(def.paint).getHSL({ h: 0, s: 0, l: 0 }), colour, interior: false, distance: 0, braking: false, glowing: false, headLevel: -1, tailLevel: -1,
     };
@@ -453,6 +456,11 @@ export function createModule(ctx: FxContext): CarsModule {
         const swing = Math.atan2(Math.sin(now.yaw - before.yaw), Math.cos(now.yaw - before.yaw));
         const wanted = Math.abs(ahead) > 0.02 ? THREE.MathUtils.clamp(Math.atan((swing / ahead) * entry.view.rig.def.wheelbase), -0.5, 0.5) : entry.turn;
         entry.turn += (wanted - entry.turn) * Math.min(1, dt * 9);
+        if (dt > 0) {
+          const pace = entry.pace + (ahead / dt - entry.pace) * Math.min(1, dt * 6);
+          entry.slowing += ((entry.pace - pace) / dt - entry.slowing) * Math.min(1, dt * 6);
+          entry.pace = pace;
+        }
       }
     } else {
       entry.wear ??= startWear(state.weather);
@@ -566,7 +574,10 @@ export function createModule(ctx: FxContext): CarsModule {
   function lampState(entry: Entry, state: FxState): { lit: number; braking: boolean } {
     const { rig } = entry.view;
     // Nothing syncs the base cars in the menu or a replay, so the last values there would be stale.
-    if (state.inMenu || state.inReplay) return { lit: lightingFor(state.timeOfDay, state.weather).headlight, braking: false };
+    if (state.inMenu || state.inReplay) {
+      // Lifting off slows a car by about 1 m/s2. Anything well past that is the brakes.
+      return { lit: lightingFor(state.timeOfDay, state.weather).headlight, braking: state.inReplay && entry.slowing > 3 };
+    }
     if (rig.lights) return { lit: THREE.MathUtils.clamp(rig.lights.headlight, 0, 1), braking: rig.lights.braking };
     return { lit: THREE.MathUtils.clamp((rig.lamp.emissiveIntensity - 0.25) / 1.4, 0, 1), braking: rig.tail.emissiveIntensity > 1 };
   }

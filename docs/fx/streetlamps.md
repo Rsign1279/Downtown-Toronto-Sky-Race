@@ -12,7 +12,7 @@ Minor streets use the same cobra fixture at 0.86 scale. Poles beside or under th
 
 ## Features
 
-Toggles are saved under `toronto-fx-streetlamps` and available at `window.__fx.streetlamps`.
+Toggles are saved under `toronto-fx-streetlamps` and available at `window.__fx.streetlamps` and in a small panel at the right edge of the screen.
 
 - `fixtures`: the lamps. Turning it off brings back the base globe lamps.
 - `glow`: light pools on the ground and halos around the heads. Needs `fixtures`.
