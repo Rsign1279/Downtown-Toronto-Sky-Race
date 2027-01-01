@@ -20,6 +20,10 @@ test("hero car is present in the chase view with the HUD hidden", async ({ page 
   await page.evaluate(() => {
     const hud = document.querySelector<HTMLElement>("#hud");
     if (hud) hud.style.visibility = "hidden";
+    for (const node of Array.from(document.body.children)) {
+      if (node.id === "view" || node.querySelector("#view")) continue;
+      (node as HTMLElement).style.visibility = "hidden";
+    }
   });
 
   const stats = await page.evaluate(() => {

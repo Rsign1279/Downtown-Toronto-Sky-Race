@@ -328,25 +328,39 @@ def under_wheel(obj: bpy.types.Object) -> bool:
 
 
 def merge_static_meshes(root: bpy.types.Object) -> None:
+    meshes = [obj for obj in list(bpy.data.objects) if obj.type == "MESH" and not under_wheel(obj)]
+    # Bake world transforms before join. Join otherwise keeps the active object's
+    # origin and leaves the merged body offset from the wheels.
+    for obj in meshes:
+        mw = obj.matrix_world.copy()
+        obj.parent = None
+        obj.matrix_world = mw
+    bpy.context.view_layer.update()
+    if meshes:
+        bpy.ops.object.select_all(action="DESELECT")
+        for obj in meshes:
+            obj.select_set(True)
+        bpy.context.view_layer.objects.active = meshes[0]
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
     groups: dict[tuple[str, ...], list[bpy.types.Object]] = {}
-    for obj in list(bpy.data.objects):
-        if obj.type != "MESH" or under_wheel(obj):
+    for obj in meshes:
+        if obj.name not in bpy.data.objects:
             continue
         key = tuple(slot.material.name if slot.material else "" for slot in obj.material_slots) or ("",)
         groups.setdefault(key, []).append(obj)
 
     for key, objs in groups.items():
-        if len(objs) < 2:
-            if objs:
-                attach_keep_world(objs[0], root)
+        live = [obj for obj in objs if obj.name in bpy.data.objects]
+        if not live:
+            continue
+        if len(live) == 1:
+            attach_keep_world(live[0], root)
             continue
         bpy.ops.object.select_all(action="DESELECT")
-        for obj in objs:
-            mw = obj.matrix_world.copy()
-            obj.parent = None
-            obj.matrix_world = mw
+        for obj in live:
             obj.select_set(True)
-        bpy.context.view_layer.objects.active = objs[0]
+        bpy.context.view_layer.objects.active = live[0]
         bpy.ops.object.join()
         joined = bpy.context.view_layer.objects.active
         if joined is not None:
