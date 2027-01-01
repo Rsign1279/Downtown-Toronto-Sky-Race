@@ -33,8 +33,8 @@ interface Density {
 
 /** Spacing in metres and icosphere detail. Sparser presets use wider crowns, so the treeline stays closed. */
 const DENSITY: Record<SkylineQuality, Density> = {
-  high: { edge: 11, interior: 21, nearDetail: 5, farDetail: 1 },
-  medium: { edge: 16, interior: 30, nearDetail: 3, farDetail: 1 },
+  high: { edge: 12, interior: 25, nearDetail: 5, farDetail: 1 },
+  medium: { edge: 17, interior: 34, nearDetail: 3, farDetail: 1 },
   low: { edge: 27, interior: 48, nearDetail: 2, farDetail: 0 },
 };
 

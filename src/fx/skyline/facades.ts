@@ -345,14 +345,14 @@ export function createFacadeMaterial(
       // Streets, neighbours and haze fill the shade, so it is never as blue as the open sky overhead.
       .replace("#include <lights_fragment_maps>", `#include <lights_fragment_maps>
         #ifdef RE_IndirectDiffuse
-          irradiance = mix(irradiance, dot(irradiance, vec3(0.3, 0.5, 0.2)) * vec3(1.06, 1.0, 0.94), 0.72);
+          irradiance = mix(irradiance, dot(irradiance, vec3(0.3, 0.5, 0.2)) * vec3(1.06, 1.0, 0.94), 0.72) * 1.55;
         #endif
         #ifdef RE_IndirectSpecular
           radiance = mix(radiance, dot(radiance, vec3(0.3, 0.5, 0.2)) * vec3(1.02, 1.0, 0.98), 0.3);
         #endif`);
     material.userData.shader = shader;
   };
-  material.customProgramCacheKey = () => "skyline-facade-v22";
+  material.customProgramCacheKey = () => "skyline-facade-v23";
   return material;
 }
 

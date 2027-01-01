@@ -52,6 +52,8 @@ function extendView(ctx: SkylineContext, quality: SkylineQuality): void {
   }
 }
 
+const SHADE_WARMTH = new THREE.Color().setRGB(1.1, 0.95, 0.68);
+
 export function createModule(ctx: SkylineContext): FxModule {
   const stored = loadStored();
   let quality = ctx.quality;
@@ -86,17 +88,35 @@ export function createModule(ctx: SkylineContext): FxModule {
 
   // Towers this size live off the light of the whole sky. The scene level is tuned for the street,
   // so the skyline reads the same live sky map at its own strength. It follows the time of day.
+  let lakeMesh: THREE.Mesh | undefined;
   const syncSky = () => {
+    // The surface pass swaps the water material and drops the bias that keeps the ground below from showing through.
+    const lake = (lakeMesh ??= ctx.city?.getObjectByName("lake-ontario") as THREE.Mesh | undefined)?.material as THREE.Material | undefined;
+    if (lake && !lake.polygonOffset) {
+      lake.polygonOffset = true;
+      lake.polygonOffsetFactor = -1;
+      lake.polygonOffsetUnits = -12;
+    }
     const sky = ctx.scene.environment;
     if (!sky) return;
     const level = ctx.scene.environmentIntensity > 0 ? 1 : 0.3;
-    for (const [group, strength] of [[massingBuild.group, 0.8], [landmarkBuild.group, 0.72]] as Array<[THREE.Group, number]>) {
+    for (const [group, strength] of [[massingBuild.group, 0.8], [landmarkBuild.group, 0.95]] as Array<[THREE.Group, number]>) {
       if (!group.visible) continue;
       group.traverse((object) => {
         const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if ((material as unknown as THREE.MeshLambertMaterial | undefined)?.isMeshLambertMaterial) {
+          // Lambert leaves and lawns take the sky at full strength unless told otherwise, which glows at night.
+          const ambient = ctx.scene.environmentIntensity;
+          material!.envMapIntensity = ambient > 0.1 ? 0.62 : ambient;
+          return;
+        }
         if (!material?.isMeshStandardMaterial) return;
         if (material.envMap !== sky) material.envMap = sky;
         material.envMapIntensity = strength * level;
+        if (material.userData.skylineFacade || material.userData.shadeWarmed) return;
+        // Plain materials get the same warm fill from streets and neighbours that the facade shader mixes in.
+        material.userData.shadeWarmed = true;
+        material.color.multiply(SHADE_WARMTH);
       });
     }
   };

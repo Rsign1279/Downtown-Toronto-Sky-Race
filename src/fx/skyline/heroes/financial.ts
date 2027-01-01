@@ -332,7 +332,7 @@ function prismFromRing(ring: Array<[number, number]>, height: number): THREE.Buf
     positions.push(a[0], y0, a[1], b[0], y0, b[1], b[0], y1, b[1], a[0], y1, a[1]);
     for (let k = 0; k < 4; k++) normals.push(nx, 0, nz);
     uvs.push(0, 0, 1, 0, 1, 1, 0, 1);
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
 
   const capBase = positions.length / 3;
@@ -341,7 +341,7 @@ function prismFromRing(ring: Array<[number, number]>, height: number): THREE.Buf
     normals.push(0, 1, 0);
     uvs.push(point[0] * 0.02 + 0.5, point[1] * 0.02 + 0.5);
   }
-  for (let i = 1; i < ring.length - 1; i++) indices.push(capBase, capBase + i, capBase + i + 1);
+  for (let i = 1; i < ring.length - 1; i++) indices.push(capBase, capBase + i + 1, capBase + i);
 
   const botBase = positions.length / 3;
   for (const point of ring) {
@@ -349,7 +349,7 @@ function prismFromRing(ring: Array<[number, number]>, height: number): THREE.Buf
     normals.push(0, -1, 0);
     uvs.push(point[0] * 0.02 + 0.5, point[1] * 0.02 + 0.5);
   }
-  for (let i = 1; i < ring.length - 1; i++) indices.push(botBase, botBase + i + 1, botBase + i);
+  for (let i = 1; i < ring.length - 1; i++) indices.push(botBase, botBase + i, botBase + i + 1);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

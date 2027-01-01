@@ -602,10 +602,10 @@ function ellipseRingGeometry(
     const b1 = push(ox0, -half, oz0);
     const b2 = push(ox1, -half, oz1);
     const b3 = push(ix1, -half, iz1);
-    indices.push(t0, t1, t2, t0, t2, t3);
-    indices.push(b0, b2, b1, b0, b3, b2);
-    indices.push(t1, b1, b2, t1, b2, t2);
-    indices.push(t0, t3, b3, t0, b3, b0);
+    indices.push(t0, t2, t1, t0, t3, t2);
+    indices.push(b0, b1, b2, b0, b2, b3);
+    indices.push(t1, b2, b1, t1, t2, b2);
+    indices.push(t0, b3, t3, t0, b0, b3);
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

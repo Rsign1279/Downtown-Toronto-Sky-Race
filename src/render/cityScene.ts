@@ -354,7 +354,8 @@ export function addWater(group: THREE.Group): void {
   geometry.rotateX(-Math.PI / 2);
   const water = new THREE.Mesh(
     geometry,
-    new THREE.MeshStandardMaterial({ color: 0x0d5eaa, roughness: 0.28, metalness: 0.18 }),
+    // Plain ground runs on a few centimetres below the harbour. From the air only a bias keeps it from showing through.
+    new THREE.MeshStandardMaterial({ color: 0x0d5eaa, roughness: 0.28, metalness: 0.18, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -12 }),
   );
   water.position.y = 0.01;
   water.name = "lake-ontario";

@@ -462,7 +462,7 @@ function solidParallelHoop(
     pushQuad(indices, innerL[i]!, innerH[i]!, innerH[i + 1]!, innerL[i + 1]!);
     pushQuad(indices, outerL[i]!, outerL[i + 1]!, outerH[i + 1]!, outerH[i]!);
   }
-  return geometryFrom(positions, indices);
+  return outward(geometryFrom(positions, indices));
 }
 
 export function addCnTower(group: THREE.Group, spec: HeroSpec): number {
@@ -635,10 +635,10 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
   const bowlMat = mat(0xd0d6da, 0.58, 0.04);
   const bowlInner = mat(0xc5ced4, 0.66, 0.04);
   const rimMat = mat(0xd0d6da, 0.54, 0.04);
-  const roofMat = mat(0xf0f0ec, 0.5, 0.02);
-  const roofAlt = mat(0xe9eae7, 0.52, 0.02);
+  const roofMat = mat(0xf1f0eb, 0.78, 0);
+  const roofAlt = mat(0xe8e8e3, 0.8, 0);
   const seamMat = mat(0xd0d6da, 0.5, 0.06);
-  const hoopMat = mat(0xdadbd8, 0.52, 0.02);
+  const hoopMat = mat(0xd2d3cf, 0.8, 0);
 
   const rxOuter = spec.width * 0.5;
   const rzOuter = spec.depth * 0.5;
