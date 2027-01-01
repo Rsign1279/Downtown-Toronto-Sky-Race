@@ -1,6 +1,6 @@
 # Visual regression
 
-The visual workflow runs on manual dispatch and on pull requests changing the capture tools, workflow or goldens. The existing CI workflow is independent. No game settings or rendering code change.
+The visual workflow runs each Monday at 06:17 UTC, on manual dispatch and on pull requests changing the capture tools, workflow or goldens. The existing CI workflow is independent. No game settings or rendering code change.
 
 ## Run locally
 

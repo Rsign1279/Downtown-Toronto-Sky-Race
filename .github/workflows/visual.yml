@@ -2,10 +2,13 @@ name: Visual regression
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
   pull_request:
     paths:
       - .github/workflows/visual.yml
       - scripts/visual-*.mjs
+      - tests/fx/visual/**
       - tests/visual/goldens/**
 
 permissions:
