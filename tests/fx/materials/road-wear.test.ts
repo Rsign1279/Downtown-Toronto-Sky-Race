@@ -227,7 +227,12 @@ describe("road texture lifetime", () => {
     vi.stubGlobal("document", {});
     const first = ensureWearMaps(8);
     expect(first.ready).toBe(true);
-    expect(ensureWearMaps(4)).toBe(first);
+    const uploads = first.wear.version;
+    expect(ensureWearMaps(8)).toBe(first);
+    expect(first.wear.version).toBe(uploads);
+    expect(ensureWearMaps(2)).toBe(first);
+    expect(first.wear.anisotropy).toBe(2);
+    expect(first.wear.version).toBe(uploads + 1);
     expect(wearMapBytes()).toBeGreaterThan(1e6);
     expect(wearMapBytes()).toBeLessThan(10e6);
     let freed = 0;

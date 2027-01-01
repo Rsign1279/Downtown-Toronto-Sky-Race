@@ -62,7 +62,10 @@ export function createModule(ctx: FxContext): MaterialsModule {
   let disposed = false;
   const apply = () => {
     if (disposed) return;
-    if (!softwareRenderer(ctx.renderer)) ensureMaps(anisotropy, quality);
+    const software = softwareRenderer(ctx.renderer);
+    if (!software) ensureMaps(anisotropy, quality);
+    const roadFiltering = software || quality === "low" ? 2 : quality === "medium" ? 4 : 8;
+    ensureWearMaps(Math.min(roadFiltering, anisotropy));
     if (ctx.city) {
       const existing = ctx.scene.getObjectByName("fx-foliage") as { instanceMatrix?: { array: ArrayLike<number> } } | undefined;
       const matrix = existing?.instanceMatrix?.array;
@@ -75,7 +78,6 @@ export function createModule(ctx: FxContext): MaterialsModule {
     ctx.camera.getWorldPosition(lastBevelCamera);
   };
 
-  ensureWearMaps(softwareRenderer(ctx.renderer) ? 2 : anisotropy);
   apply();
   if (typeof document !== "undefined") {
     panel = mountPanel(toggles, () => apply());

@@ -32,7 +32,14 @@ export function wearMaps(): WearMaps {
 export function ensureWearMaps(anisotropy: number): WearMaps {
   const current = wearMaps();
   if (typeof document === "undefined") return current;
-  if (current.ready) return current;
+  if (current.ready) {
+    for (const texture of [current.grain, current.wear, current.iron]) {
+      if (texture.anisotropy === anisotropy) continue;
+      texture.anisotropy = anisotropy;
+      texture.needsUpdate = true;
+    }
+    return current;
+  }
   maps = {
     grain: roadTexture(bakeRoadGrain(), anisotropy),
     wear: roadTexture(roadWearPixels(), anisotropy),
