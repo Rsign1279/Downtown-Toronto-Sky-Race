@@ -103,19 +103,36 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
           gl_FragColor = vec4(vec3(factor), 1.0);
           return;
         }
-        if (puddle < 0.08) discard;
-        float rings = sin(length(vWorldPos.xz) * 7.5 + uTime * 2.4);
+        // Cover the blocky reflection patches with irregular dark water.
+        // A dim rim keeps a reflection, without painting a white decal.
+        vec2 warp = vec2(
+          surfFbmSeeded(vWorldPos.xz * 0.045, 3, 4.0),
+          surfFbmSeeded(vWorldPos.xz * 0.045 + 17.0, 3, 8.0)
+        );
+        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 5.2;
+        float pool = surfFbmSeeded(puddlePos * 0.16, 4, 3.0);
+        float bite = surfFbmSeeded(puddlePos * 0.39, 3, 21.0);
+        float standing = surfPuddleMask(puddlePos, uWetness, 3, 0.0);
+        puddle = max(smoothstep(0.52, 0.68, pool) * smoothstep(0.24, 0.50, bite), standing * 0.85);
+        puddle *= smoothstep(0.18, 0.55, uWetness);
+        if (puddle < 0.12) discard;
+        float rings = sin((vWorldPos.x * 1.7 + vWorldPos.z * 1.1) * 3.4 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
-        float alpha = clamp(ripple * 0.28, 0.0, 0.42);
-        if (alpha < 0.02) discard;
-        gl_FragColor = vec4(vec3(0.05, 0.06, 0.07), alpha);
+        float edge = smoothstep(0.14, 0.32, puddle) * (1.0 - smoothstep(0.62, 0.90, puddle));
+        vec3 water = vec3(0.022, 0.028, 0.034);
+        vec3 rim = vec3(0.055, 0.068, 0.080);
+        vec3 color = mix(water, rim, edge * 0.35 + ripple * 0.06);
+        float alpha = clamp(smoothstep(0.12, 0.36, puddle) * 0.90, 0.0, 0.92);
+        if (alpha < 0.04) discard;
+        gl_FragColor = vec4(color, alpha);
       }
     `,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "surfaces-weather-polish";
-  mesh.position.y = 0.062;
-  mesh.renderOrder = 105;
+  mesh.position.y = 0.068;
+  // Draw rain puddles after the wet multiply so dark water covers leftover reflection blobs.
+  mesh.renderOrder = 113;
   markContactOverlay(mesh);
   ctx.scene.add(mesh);
 
