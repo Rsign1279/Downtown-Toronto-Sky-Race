@@ -184,6 +184,46 @@ describe("street lamp module", () => {
     expect(r.scene.children.length).toBe(children);
   });
 
+  it("lights the track from behind the barriers in separate pools that never white out the road", () => {
+    for (const quality of ["low", "medium", "high"] as const) {
+      const r = rig(quality);
+      const fx = createModule(r.ctx);
+      const pools = r.scene.getObjectByName("fx-streetlamps-pools") as THREE.InstancedMesh;
+      const material = pools.material as THREE.ShaderMaterial;
+      const reach = { led: { along: 0, across: 0 }, cobra: { along: 0, across: 0 }, heritage: { along: 0, across: 0 } };
+      let peak = 0;
+      const views = [[600, 395, 700, 445], ...plan.filter((s) => s.street === "Bay Street").slice(0, 1).map((s) => [s.x, s.z, s.x + 10, s.z])];
+      for (const [x, z, tx, tz] of views as [number, number, number, number][]) {
+        r.camera.position.set(x, 1.7, z);
+        r.camera.lookAt(tx, 1.7, tz);
+        r.lens.emissiveIntensity = 1;
+        fx.update(0.016, NIGHT);
+        expect(pools.count, quality).toBeGreaterThan(10);
+        const m = new THREE.Matrix4();
+        const colour = new THREE.Color();
+        const [along, up, across] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+        for (let i = 0; i < pools.count; i++) {
+          pools.getMatrixAt(i, m);
+          pools.getColorAt(i, colour);
+          m.extractBasis(along, up, across);
+          const spot = plan.find((s) => Math.abs(s.headX - m.elements[12]!) < 0.01 && Math.abs(s.headZ - m.elements[14]!) < 0.01)!;
+          reach[spot.type].along = Math.max(reach[spot.type].along, along.length());
+          reach[spot.type].across = Math.max(reach[spot.type].across, across.length());
+          peak = Math.max(peak, Math.max(colour.r, colour.g, colour.b) * (material.uniforms.uStrength!.value as number));
+        }
+      }
+      // The glow falls to nothing at the rim, so it has to end well past the centre line to show on the track.
+      expect(reach.heritage.across, quality).toBeGreaterThan(CIRCUIT_CLEARANCE + 3);
+      expect(reach.led.along, quality).toBeGreaterThan(10);
+      expect(reach.led.along * 2, quality).toBeLessThan(33);
+      expect(peak, quality).toBeGreaterThan(0.2);
+      expect(peak, quality).toBeLessThan(0.58);
+      // Barriers, cars and walls have to hide the pools behind them.
+      expect([material.depthTest, material.depthWrite], quality).toEqual([true, false]);
+      fx.dispose();
+    }
+  });
+
   it("follows the base glow: off by day, lit at dusk, brighter at night", () => {
     const r = rig();
     const fx = createModule(r.ctx);

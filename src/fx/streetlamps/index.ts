@@ -25,7 +25,7 @@ export interface Preset {
 }
 
 export const PRESETS: Record<Quality, Preset> = {
-  low: { high: 0, medium: 40, far: 260, pools: 130, halos: 420, poolGain: 1.9, shadows: false },
+  low: { high: 0, medium: 40, far: 260, pools: 130, halos: 420, poolGain: 1.5, shadows: false },
   medium: { high: 24, medium: 110, far: 460, pools: 260, halos: 800, poolGain: 1.25, shadows: false },
   high: { high: 42, medium: 170, far: 720, pools: 420, halos: 1300, poolGain: 1, shadows: true },
 };
@@ -94,11 +94,15 @@ const VIEW_MARGIN = (17 * Math.PI) / 180;
 const LIGHT_COLOR: Record<LampType, number> = { led: 0xffeedb, cobra: 0xffbd72, heritage: 0xffd096 };
 const LENS_COLOR: Record<LampType, number> = { led: 0xe3e7e8, cobra: 0xcfd0c9, heritage: 0xe9e1cd };
 const LENS_GAIN: Record<LampType, number> = { led: 0.85, cobra: 1.1, heritage: 0.95 };
-/** Pool half length along the street, half width across it, and strength. */
+/**
+ * Pool half length along the street, half width across it, and strength. LED pools stop short of the next lamp on the
+ * same side, so the row reads as separate pools. Heritage posts stand behind the race barriers and need the extra width
+ * to light the track.
+ */
 const POOL: Record<LampType, { along: number; across: number; strength: number }> = {
-  led: { along: 17, across: 10.5, strength: 0.2 },
+  led: { along: 15, across: 10.5, strength: 0.25 },
   cobra: { along: 15.5, across: 10, strength: 0.26 },
-  heritage: { along: 9.5, across: 9.5, strength: 0.27 },
+  heritage: { along: 9.5, across: 11, strength: 0.34 },
 };
 const HALO: Record<LampType, { radius: number; strength: number; cutoff: number }> = {
   led: { radius: 1.3, strength: 0.6, cutoff: 1 },
