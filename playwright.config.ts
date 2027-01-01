@@ -14,7 +14,9 @@ export default defineConfig({
     video: "off",
     screenshot: "off",
     launchOptions: {
-      args: ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist"],
+      args: ["--use-gl=angle", "--enable-webgl", "--ignore-gpu-blocklist",
+        ...(process.env.CI ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : []),
+      ],
     },
   },
   webServer: {
@@ -28,7 +30,7 @@ export default defineConfig({
       name: "chromium",
       use: {
         ...devices["Desktop Chrome"],
-        channel: "chrome",
+        channel: process.env.CI ? "chromium" : "chrome",
         viewport: { width: 1440, height: 900 },
       },
     },
