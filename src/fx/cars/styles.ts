@@ -1,6 +1,6 @@
 // The four body styles. Everything is original and fictional: generic proportions, no real marque cues.
 import { Body, Greenhouse, type BodySpec, type GreenhouseSpec } from "./body";
-import { add, chaikin, gauss, lathe, loft, norm, range, ribbon, smooth, tube, type P2, type Poly, type Rgb, type V3 } from "./geom";
+import { add, chaikin, gauss, lathe, lerp, loft, norm, range, ribbon, smooth, tube, type P2, type Poly, type Rgb, type V3 } from "./geom";
 import { ATLAS, BLACK, DARK, GLOSS, grey, Kit, LENS, MID, RED_LENS, type Detail } from "./kit";
 import type { WheelSpec } from "./wheels";
 
@@ -56,7 +56,7 @@ const harbor: Style = {
     centre: [[2.26, 0.6], [2.0, 0.675], [1.6, 0.735], [1.2, 0.775], [0.75, 0.815], [0.4, 0.86], [0, 0.89], [-0.6, 0.905], [-1.3, 0.905], [-1.8, 0.88], [-2.26, 0.835]],
     edge: [[2.26, 0.6], [2.0, 0.685], [1.65, 0.775], [1.28, 0.822], [0.9, 0.832], [0.5, 0.852], [0, 0.872], [-0.6, 0.885], [-1.1, 0.908], [-1.5, 0.915], [-1.9, 0.875], [-2.26, 0.82]],
     relief: (x, z) => {
-      const hood = smooth(0.7, 1.0, z) * smooth(2.2, 1.9, z);
+      const hood = smooth(0.78, 1.5, z) * smooth(2.2, 1.9, z);
       const line = 0.42 - (z - 0.8) * 0.07;
       const lip = 0.03 * smooth(-2.02, -2.19, z);
       return hood * (0.012 * smooth(line + 0.05, line - 0.02, x) - 0.008 * ripple(x, line + 0.1, 0.06)) + lip;
@@ -205,8 +205,21 @@ function doors(k: Kit, line: P2[], handles: P2[], hatch = false): void {
     const a = k.body.side(z + 0.085, y);
     const c = k.body.side(z - 0.085, y + 0.004);
     if (k.detail > 0) {
-      k.line([a, c], "trim", grey(0.05), 0.034, 0.0012);
-      ribbon(k.buf(hatch ? "trim" : "paint"), k.body, [a, c], { width: 0.02, offset: 0.012, color: hatch ? GLOSS : white(), step: 0.03, scale: k.scale });
+      // A dark cup in the skin with a pull bar standing off it. The bar bows out and returns to the panel at both ends.
+      const cup = range(6).map((t): P2 => [lerp(a[0], c[0], 0.2 + t * 0.6), lerp(a[1], c[1], 0.2 + t * 0.6)]);
+      k.line(cup, "trim", grey(0.025), (t) => 0.012 + 0.046 * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)), 0.0012);
+      const rings = range(k.detail === 2 ? 8 : 4).map((t): V3[] => {
+        const q: P2 = [lerp(a[0], c[0], t), lerp(a[1], c[1], t)];
+        const p = k.body.p(q[0], q[1]);
+        const n = k.body.n(q[0], q[1]);
+        const bow = 0.004 + 0.016 * smooth(0, 0.22, t) * smooth(1, 0.78, t);
+        return range(k.detail === 2 ? 8 : 5).slice(1).map((s): V3 => {
+          const turn = s * Math.PI * 2;
+          const out = bow + 0.0055 * Math.cos(turn);
+          return [p[0] + n[0] * out, p[1] + n[1] * out + 0.0115 * Math.sin(turn), p[2] + n[2] * out];
+        });
+      });
+      loft(k.buf(hatch ? "trim" : "paint"), rings, { caps: true, color: hatch ? GLOSS : white(), crease: 0.2 });
     }
   }
   k.label("doors", "handles");
@@ -641,7 +654,9 @@ const queen: Style = {
     doors(k, [[0.66, 0.93], [0.7, 0.75], [0.66, 0.45], [0.58, 0.3], [0.45, 0.275], [-0.35, 0.28], [-0.45, 0.33], [-0.47, 0.6], [-0.47, 0.96]], [[-0.3, 0.845]]);
     doors(k, [[-0.47, 0.96], [-0.47, 0.6], [-0.46, 0.34], [-0.55, 0.285], [-0.92, 0.29], [-1.04, 0.42], [-1.1, 0.68], [-1.2, 0.86], [-1.22, 0.98]], [[-1.02, 0.86]]);
     hoodSeams(k, 0.71, 1.0, 1.86, 0.94);
-    k.seam([...pts(k, "side", [[-1.96, 0.96]]), ...pts(k, "rear", [[0.74, 0.88], [0.7, 0.72], [0.66, 0.52], [0.5, 0.495], [0, 0.495]])], 0.008);
+    // The tailgate gap runs into the lamp from above and carries on below it.
+    k.seam([...pts(k, "side", [[-1.93, 0.965]]), ...pts(k, "rear", [[0.72, 0.925]])], 0.008);
+    k.seam([...pts(k, "rear", [[0.705, 0.755], [0.7, 0.7], [0.66, 0.52], [0.5, 0.495], [0, 0.495]])], 0.008);
     k.seam(pts(k, "side", [[1.47, 0.765], [1.46, 0.6], [1.47, 0.4]]), 0.006);
     k.cockpit(0.955, 1.02, 0.72, 1.101, false);
   },

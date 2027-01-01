@@ -2,7 +2,7 @@
 import { adapter } from "./materialsAdapter";
 import { hull, type Body, type Greenhouse } from "./body";
 import {
-  add, Buf, ccw, chaikin, clamp, lerp, convexParts, cross, densify, grow, lathe, loft, norm, onCentre, patch, range, ribbon, sub, tess, tube, walls,
+  add, Buf, ccw, chaikin, clamp, lerp, convexParts, cross, densify, grow, lathe, loft, norm, onCentre, patch, range, ribbon, smooth, sub, tess, tube, walls,
   type P2, type Poly, type Rgb, type Surface, type V3,
 } from "./geom";
 
@@ -330,13 +330,17 @@ export class Kit {
       const arc: P2[] = sweep(arch.r).map((a) => this.body.side(arch.z + Math.cos(a) * arch.r, arch.y + Math.sin(a) * arch.r));
       const rows = [1, 3, 5][this.detail]!;
       const headroom = this.body.top(this.body.plan.x(u) - 0.1, arch.z) - arch.y - arch.r;
-      const lipWidth = Math.max(0.018, Math.min(this.body.spec.flare.width * 2.4, headroom - 0.022, headroom - this.body.fillet(arch.z) * 0.85));
+      const crown = Math.max(0.018, Math.min(this.body.spec.flare.width * 2.4, headroom - 0.022, headroom - this.body.fillet(arch.z) * 0.85));
+      // Only the crown has to stay clear of the shoulder. Down the flanks the ring takes in the whole swell.
+      const lipWidth = (a: number): number => lerp(Math.max(crown, this.body.spec.flare.width * 2.8), crown, smooth(0.45, 0.9, Math.sin(a)));
       const paint = this.buf("paint");
       let seamLine = arc;
       let prev: number[] | null = null;
       for (let j = 0; j <= rows; j++) {
-        const grown = arch.r + lipWidth * (j / rows) ** 1.3;
-        const outer = sweep(grown).map((a) => this.body.side(arch.z + Math.cos(a) * grown, arch.y + Math.sin(a) * grown));
+        const outer = sweep(arch.r + crown * (j / rows) ** 1.3).map((a) => {
+          const grown = arch.r + lipWidth(a) * (j / rows) ** 1.3;
+          return this.body.side(arch.z + Math.cos(a) * grown, arch.y + Math.sin(a) * grown);
+        });
         // Past the cut the ring dips under the shell. Left at the same height, the two would show through each other in shards.
         const under = 0.006 * Math.max(0, j - Math.floor(rows * 0.7));
         const row = outer.map((q) => {

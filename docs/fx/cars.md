@@ -16,7 +16,7 @@ All shapes, plates, numbers and stripes are fictional. No external assets are us
 Saved in `localStorage["toronto-fx-cars"]`, exposed at `window.__fx.cars`.
 
 - `bodies`: the detailed cars. Off restores the base meshes exactly.
-- `reflections`: a small procedural street canyon (sky, rooftops, horizon, lamps) matched to time and weather, mirrored by paint, glass, rims, lamps and decals. At dusk and night it holds soft vertical glows and one long lamp streak per side instead of windows and lamp dots, which the curved hood turned into blotches. Off, those parts fall back to `scene.environment`, which is the plain dim sky of the lighting stream.
+- `reflections`: a small procedural street canyon (sky, rooftops, horizon, lamps) matched to time and weather, mirrored by paint, glass, rims, lamps and decals. At dusk and night it holds soft vertical glows and one long, thin and bright lamp streak per side, which is what makes the coat read as gloss in the dark, instead of windows and lamp dots, which the curved hood turned into blotches. Off, those parts fall back to `scene.environment`, which is the plain dim sky of the lighting stream.
 - `layeredPaint`: everything in the section below. Off, paint, glass, trim and tires look as they did before it.
 - `contactShadow`: the soft shadow under each car. See below for who draws it.
 
@@ -84,8 +84,8 @@ Triangles per car with four wheels. Draw calls count the contact shadow and excl
 
 | Level | harbor-gt | lakeshore-rs | queen-compact | don-valley-v8 | Draw calls |
 | --- | --- | --- | --- | --- | --- |
-| high | 45.8k | 49.4k | 44.3k | 44.9k | 11 |
-| medium | 16.3k | 19.1k | 15.7k | 16.5k | 10 |
+| high | 46.0k | 49.4k | 44.8k | 45.1k | 11 |
+| medium | 16.4k | 19.2k | 15.8k | 16.6k | 10 |
 | low | 5.1k | 5.9k | 5.0k | 4.9k | 9 |
 
 The cockpit adds 2.0k to 3.0k triangles in the player's car, only while the camera is inside. Its one draw call replaces the glass.

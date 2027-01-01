@@ -20,15 +20,15 @@ interface Look {
   /** Brightness of the open sky over the rooftops. High dynamic range is what makes a thin clear coat read as wet. */
   sky: number;
   soft: number;
-  /** Brightness of the two long streaks the rows of street lamps leave in the paint. */
+  /** Light in the two long streaks the rows of street lamps leave in the paint. A thinner streak is brighter at its core. */
   lamps: number;
   /** 1 draws single window panes, 0 melts each facade into one soft vertical glow. */
   panes: number;
 }
 
 const DAY: Look = { zenith: 0x4f83bd, horizon: 0xdbe8f0, ground: 0x24262a, wall: 0x35322f, glass: 0x466275, sun: 0xfff2d8, sunPower: 24, sunHeight: 0.92, windows: 0.05, sky: 2.1, soft: 3.2, lamps: 0, panes: 1 };
-const DUSK: Look = { zenith: 0x4a5686, horizon: 0xf4a469, ground: 0x1b191b, wall: 0x2a272b, glass: 0x5b4c52, sun: 0xffa860, sunPower: 12, sunHeight: 0.3, windows: 0.5, sky: 1.9, soft: 0.8, lamps: 1.1, panes: 0 };
-const NIGHT: Look = { zenith: 0x0a0f1e, horizon: 0x26324a, ground: 0x08090b, wall: 0x0a0d12, glass: 0x101621, sun: 0xffd9a0, sunPower: 0, sunHeight: 0.9, windows: 0.34, sky: 1, soft: 0.06, lamps: 1.5, panes: 0 };
+const DUSK: Look = { zenith: 0x4a5686, horizon: 0xf4a469, ground: 0x1b191b, wall: 0x2a272b, glass: 0x5b4c52, sun: 0xffa860, sunPower: 12, sunHeight: 0.3, windows: 0.5, sky: 1.9, soft: 0.8, lamps: 2, panes: 0 };
+const NIGHT: Look = { zenith: 0x0a0f1e, horizon: 0x26324a, ground: 0x08090b, wall: 0x0a0d12, glass: 0x101621, sun: 0xffd9a0, sunPower: 0, sunHeight: 0.9, windows: 0.7, sky: 1, soft: 0.06, lamps: 2.9, panes: 0 };
 
 export function lookFor(time: Time, weather: Weather): Look {
   const base = time === "day" ? DAY : time === "dusk" ? DUSK : NIGHT;
@@ -69,7 +69,7 @@ void main() {
     float height = (layer == 0 ? 0.3 : 0.22) + hash(id) * (layer == 0 ? 1.25 : 0.7) * (0.3 + 0.7 * open);
     // After dark the coat is a near perfect mirror of this map, so rooflines are soft there and single
     // windows are left out. Anything that small turns into blotches once the hood bends it.
-    float blur = mix(0.045, 0.0005, panes);
+    float blur = mix(0.016, 0.0005, panes);
     float cover = 1.0 - smoothstep(height - blur, height + blur, el);
     if (cover > 0.0) {
       vec3 face = mix(wall, glassTone, hash(id + 7.0)) * (0.65 + 0.7 * hash(id + 3.0));
@@ -86,8 +86,8 @@ void main() {
   }
   // The lamps down both sides, run together into one long streak each, as they look in wet paint.
   if (lamps > 0.0) {
-    float rise = (atan(d.y, abs(d.x)) - 0.72) / 0.085;
-    color += vec3(1.0, 0.8, 0.56) * lamps * exp(-rise * rise) * (0.8 + 0.2 * sin(d.z * 9.0)) * smoothstep(0.995, 0.8, abs(d.z));
+    float rise = (atan(d.y, abs(d.x)) - 0.72) / 0.021;
+    color += vec3(1.0, 0.8, 0.56) * lamps * (0.085 / 0.021) * exp(-rise * rise) * (0.8 + 0.2 * sin(d.z * 9.0)) * smoothstep(0.995, 0.8, abs(d.z));
   }
   if (d.y < 0.0) {
     float near = smoothstep(0.0, -0.5, d.y);
