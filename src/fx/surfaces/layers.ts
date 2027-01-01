@@ -120,11 +120,13 @@ function snowLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         float road = 1.0 - smoothstep(0.02, 0.05, abs(vWorldPos.y - 0.035));
         float settle = smoothstep(0.22, 0.88, upFacing) * mix(0.42, 1.0, curbTop);
         float mask = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed) * settle;
-        mask *= mix(1.0, 0.55, road);
+        mask *= mix(1.0, 0.38, road);
+        float breakup = surfFbmSeeded(vWorldPos.xz * 0.16, 3, uSeed + 41.0);
+        mask *= mix(smoothstep(0.30, 0.68, breakup), 1.0, curbTop);
         if (mask < 0.05) discard;
         float grain = surfFbmSeeded(vWorldPos.xz * 0.4, 2, uSeed + 17.0);
         vec3 color = mix(vec3(0.74, 0.78, 0.84), vec3(0.90, 0.92, 0.95), grain);
-        float alpha = mask * mix(0.22, 0.48, curbTop);
+        float alpha = mask * mix(0.12, 0.58, curbTop);
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -135,6 +137,12 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    // Multiply so rain darkens the lit road after reflections, while puddle
+    // centres stay lighter and keep their highlights.
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.DstColorFactor,
+    blendDst: THREE.ZeroFactor,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -3,
@@ -165,9 +173,10 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         // below the dry road, while puddle centres stay open for highlights.
         float damp = clamp(0.86 + wet * 0.14, 0.0, 1.0);
         if (uWetness < 0.08) discard;
-        // Puddle centres stay more open so sky highlights remain visible.
-        float alpha = mix(0.94, 0.55, smoothstep(0.28, 0.7, puddle)) * damp * smoothstep(0.08, 0.28, uWetness);
-        gl_FragColor = vec4(vec3(0.01, 0.012, 0.016), alpha);
+        float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
+        float factor = mix(0.42, 0.74, smoothstep(0.28, 0.7, puddle));
+        factor = mix(1.0, factor, wetAmount);
+        gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,
   });

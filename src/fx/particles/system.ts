@@ -206,13 +206,14 @@ export function createParticleSystem(ctx: ParticlesContext): ParticleSystem {
         const count = Math.min(48, Math.max(state.inMenu ? 8 : 4, Math.ceil(target * dt * 0.35)));
         const cam = ctx.camera.position;
         for (let i = 0; i < count; i++) {
-          const x = cam.x + (Math.random() - 0.5) * 42;
-          const y = cam.y + 8 + Math.random() * 10;
-          const z = cam.z + (Math.random() - 0.5) * 42;
+          const x = cam.x + (Math.random() - 0.5) * 36;
+          const y = cam.y + 6 + Math.random() * 12;
+          const z = cam.z + (Math.random() - 0.5) * 36;
+          if (Math.hypot(x - cam.x, z - cam.z) < 5.5) continue;
           if (state.weather === "rain") {
-            emit(weatherPool, x, y, z, 1.8, -18, 0.5, particleLife("rain"), 0.16 + Math.random() * 0.08, 0, time);
+            emit(weatherPool, x, y, z, 1.8, -18, 0.5, particleLife("rain"), 0.045 + Math.random() * 0.03, 0, time);
           } else {
-            emit(weatherPool, x, y, z, 0.6, -2.4, 0.3, particleLife("snow"), 0.18 + Math.random() * 0.16, 1, time);
+            emit(weatherPool, x, y, z, 0.6, -2.4, 0.3, particleLife("snow"), 0.055 + Math.random() * 0.05, 1, time);
           }
         }
         liveWeather = Math.min(weatherPool.capacity, target);

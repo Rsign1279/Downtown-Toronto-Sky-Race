@@ -431,16 +431,16 @@ float asphaltHeight(vec2 worldXZ) {
   float cracks = surfRidgedNoise(worldXZ * 1.15, 2, 2.0, 0.5, 2.4);
   float patchCenter = surfFbmSeeded(worldXZ * 0.09, 2, 3.1);
   float patchEdge = smoothstep(0.58, 0.66, patchCenter) - smoothstep(0.78, 0.84, patchCenter);
-  float aggregate = surfFbmSeeded(worldXZ * 5.4, 2, 17.2);
-  float grain = surfFbmSeeded(worldXZ * 9.5, 2, 21.4);
-  return cracks * 0.42 + patchEdge * 0.18 + aggregate * 0.46 + grain * 0.28;
+  float aggregate = surfFbmSeeded(worldXZ * 3.2, 2, 17.2);
+  float grain = surfFbmSeeded(worldXZ * 6.4, 2, 21.4);
+  return cracks * 0.36 + patchEdge * 0.16 + aggregate * 0.34 + grain * 0.12;
 }
 
 vec3 asphaltDetailNormal(vec2 worldXZ, float distanceToCamera) {
   float distFade = 1.0 - smoothstep(uDetailFadeNear, uDetailFadeFar, distanceToCamera);
   if (distFade < 0.01) return vec3(0.0, 1.0, 0.0);
 
-  float e = 0.06;
+  float e = 0.11;
   float h = asphaltHeight(worldXZ);
   float dx = (asphaltHeight(worldXZ + vec2(e, 0.0)) - h) / e;
   float dz = (asphaltHeight(worldXZ + vec2(0.0, e)) - h) / e;
@@ -575,10 +575,10 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
-        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.55
-          + (mudNormal.x + mudNormal.z) * 0.28
+        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.50
+          + (mudNormal.x + mudNormal.z) * 0.24
           + (trackNormal.x + trackNormal.z) * 0.85;
-        float modulate = 0.5 + clamp(slope, -0.18, 0.18) * upFacing;
+        float modulate = 0.5 + clamp(slope, -0.14, 0.14) * upFacing;
         if (abs(modulate - 0.5) < 0.004) discard;
         gl_FragColor = vec4(vec3(modulate), 1.0);
       }

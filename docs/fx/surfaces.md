@@ -282,7 +282,7 @@ Screen space AO is not used. Only the postfx lane owns the final render, so this
 - Props, curbs, and building bases get smaller contact strips.
 - Water is skipped.
 - Car AO is scaled by `AO_CAR_CONTACT_SCALE` when `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
-- Darkening is capped at 18 percent and tinted toward the sky colour.
+- Darkening is capped at 28 percent and tinted toward the sky colour.
 - Instances are chunked and faded with distance. Ground decals stay unculled because instance bounds otherwise sit at the origin, far from the race start.
 - Contact shade is drawn after the surface overlays so later ground layers do not cover it.
 

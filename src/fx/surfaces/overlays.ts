@@ -86,15 +86,15 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         snow = smoothstep(0.10, 0.70, snow);
         if (snow < 0.03) discard;
         
-        // Mix lighter and darker patches so breakup raises local contrast
-        // without lifting the mean into a flat white sheet.
+        // Centre the multiply on 0.5 so snow keeps the base mean luma.
+        // Signed patches then raise local contrast without turning the road grey.
         float coarse = surfFbmSeeded(vWorldPos.xz * 0.07, 3, uSeed + 200.0);
         float fine = surfFbmSeeded(vWorldPos.xz * 0.42, 3, uSeed + 211.0);
         float grain = surfFbmSeeded(vWorldPos.xz * 1.6, 2, uSeed + 223.0);
-        float signedNoise = (coarse - 0.585) * 1.95 + (fine - 0.525) * 1.34 + (grain - 0.494) * 0.84;
+        float signedNoise = (coarse - 0.54) * 1.35 + (fine - 0.53) * 0.82 + (grain - 0.50) * 0.46;
         float sparkle = step(0.97, surfHash3(vec3(vWorldPos.xz * 2.4, uSeed)));
-        float modulate = 0.5 + signedNoise * snow * upFacing - 0.392 * snow + sparkle * 0.004;
-        gl_FragColor = vec4(vec3(clamp(modulate, 0.30, 0.78)), 1.0);
+        float modulate = 0.492 + signedNoise * snow * upFacing + sparkle * 0.01;
+        gl_FragColor = vec4(vec3(clamp(modulate, 0.30, 0.70)), 1.0);
       }
     `,
   });

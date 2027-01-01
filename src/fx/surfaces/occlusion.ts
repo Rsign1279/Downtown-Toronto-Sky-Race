@@ -14,7 +14,7 @@ export const AO_BUDGETS = {
   high: { instances: 1400, distance: 170, chunks: 3 },
 } as const;
 
-export const AO_MAX_DARKENING = 0.18;
+export const AO_MAX_DARKENING = 0.28;
 export const AO_CAR_STRENGTH = 0.16;
 export const AO_CAR_CONTACT_SCALE = 0.4;
 
@@ -158,15 +158,15 @@ export function collectAoPlacements(
         if (kind === "canopy") {
           sceneCandidates.push({
             x: pos.x,
-            y: 0.046,
+            y: 0.09,
             z: pos.z,
-            radius: 5.6 * s,
-            strength: 0.16,
+            radius: 6.4 * s,
+            strength: 0.28,
             kind: "canopy",
           });
           sceneCandidates.push({
             x: pos.x,
-            y: 0.048,
+            y: 0.092,
             z: pos.z,
             radius: 0.95 * s,
             strength: 0.14,
@@ -175,7 +175,7 @@ export function collectAoPlacements(
         } else if (kind === "prop") {
           sceneCandidates.push({
             x: pos.x,
-            y: 0.046,
+            y: 0.09,
             z: pos.z,
             radius: 0.7 * s,
             strength: 0.26,
@@ -235,10 +235,10 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
         const t = (s + 0.5) / samples;
         walls.push({
           x: x0 + dx * t,
-          y: 0.046,
+          y: 0.09,
           z: z0 + dz * t,
-          radius: 1.55,
-          strength: 0.15,
+          radius: 1.7,
+          strength: 0.24,
           kind: "wall",
         });
       }
@@ -265,10 +265,10 @@ function addCityContactAo(placements: AoPlacement[], budget: number, focus?: { x
         for (const side of [-1, 1]) {
           curbs.push({
             x: x0 + dx * t + nx * half * side,
-            y: 0.046,
+            y: 0.09,
             z: z0 + dz * t + nz * half * side,
-            radius: 1.35,
-            strength: 0.18,
+            radius: 1.45,
+            strength: 0.24,
             kind: "curb",
           });
         }
@@ -442,7 +442,7 @@ export function createOcclusionSystem(ctx: SurfacesContext): OcclusionSystem {
       if (enabled && !state.inMenu) {
         for (const child of ctx.scene.children) {
           if (child.userData.kind !== "car" || !child.visible || carCount >= 12) continue;
-          dummy.position.set(child.position.x, 0.046, child.position.z);
+          dummy.position.set(child.position.x, 0.09, child.position.z);
           dummy.rotation.set(0, child.rotation.y, 0);
           dummy.scale.set(4.6, 1, 2.4);
           dummy.updateMatrix();
