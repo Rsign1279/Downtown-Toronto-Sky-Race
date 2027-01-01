@@ -22,6 +22,10 @@ import {
   type NormalDetailSystem,
   type VehicleTrackData,
 } from "./normals";
+import {
+  createRoughnessSystem,
+  type RoughnessSystem,
+} from "./roughness";
 
 export type { FxModule, SurfacesContext, SurfacesFrameState, SurfacesQuality };
 export type { VehicleTrackData } from "./normals";
@@ -54,7 +58,7 @@ function host(): FxHost {
 }
 
 function loadToggles(store: Storage | null): SurfacesToggle {
-  const defaults: SurfacesToggle = { noise: true, normals: true };
+  const defaults: SurfacesToggle = { noise: true, normals: true, roughness: true };
   if (!store) return defaults;
   try {
     const saved = store.getItem(STORAGE_KEY);
@@ -85,6 +89,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   let quality: SurfacesQuality = ctx.quality;
   let overlays: SurfaceOverlays | null = null;
   let normalDetail: NormalDetailSystem | null = null;
+  let roughnessSystem: RoughnessSystem | null = null;
   const cameraPos = new THREE.Vector3();
   let lastState: SurfacesFrameState = {
     timeOfDay: "day",
@@ -103,12 +108,18 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
   // Create normal detail system
   normalDetail = createNormalDetailSystem(ctx);
 
+  // Create roughness system
+  roughnessSystem = createRoughnessSystem(ctx);
+
   const applyToggles = (): void => {
     if (overlays) {
       overlays.setEnabled(toggles.noise);
     }
     if (normalDetail) {
       normalDetail.setEnabled(toggles.normals);
+    }
+    if (roughnessSystem) {
+      roughnessSystem.setEnabled(toggles.roughness);
     }
     saveToggles(storage(), toggles);
   };
@@ -132,6 +143,9 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       if (normalDetail) {
         normalDetail.setQuality(q);
       }
+      if (roughnessSystem) {
+        roughnessSystem.setQuality(q);
+      }
     },
 
     update(dt: number, state: SurfacesFrameState) {
@@ -142,6 +156,9 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
       }
       if (normalDetail && toggles.normals) {
         normalDetail.update(dt, state, cameraPos);
+      }
+      if (roughnessSystem && toggles.roughness) {
+        roughnessSystem.update(dt, state);
       }
     },
 
@@ -164,6 +181,10 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         normalDetail.dispose();
         normalDetail = null;
       }
+      if (roughnessSystem) {
+        roughnessSystem.dispose();
+        roughnessSystem = null;
+      }
       const fx = host();
       if (fx.surfaces) delete fx.surfaces;
     },
@@ -171,9 +192,11 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
     stats() {
       const budget = NOISE_BUDGETS[quality];
       const normalStats = normalDetail?.stats() ?? {};
+      const roughnessStats = roughnessSystem?.stats() ?? {};
       return {
         enabled: toggles.noise,
         normalsEnabled: toggles.normals,
+        roughnessEnabled: toggles.roughness,
         quality,
         octaves: budget.octaves,
         textureSize: budget.textureSize,
@@ -182,6 +205,7 @@ export function createModule(ctx: SurfacesContext): SurfacesModule {
         snowOverlayVisible: overlays?.snow.visible ?? false,
         dirtOverlayVisible: overlays?.dirt.visible ?? false,
         ...normalStats,
+        ...roughnessStats,
       };
     },
   };
@@ -220,3 +244,17 @@ export {
   vehicleToTrackData,
   type WheelContact,
 } from "./normals";
+export {
+  ROUGHNESS_VALUES,
+  ROUGHNESS_GLSL,
+  iceRoughness,
+  wetRoughness,
+  snowRoughness,
+  dryAsphaltRoughness,
+  roadMarkingMask,
+  rubberDepositMask,
+  getRoughnessAt,
+  createRoughnessSystem,
+  type RoughnessSystem,
+  type RoughnessOptions,
+} from "./roughness";
