@@ -180,8 +180,13 @@ export function createSky(ctx: LightingContext): FeatureRuntime {
     clone.scale.copy(sky.scale);
     clone.frustumCulled = false;
     skyScene.add(clone);
+    // A mirrored reference view turns the dome inside out for the main camera. The sky map is not mirrored,
+    // and drawn that way every face would come out black and leave the city with no sky light.
+    const side = sky.material.side;
+    sky.material.side = THREE.BackSide;
     const old = envTarget;
     envTarget = pmrem.fromScene(skyScene, 0, 0.1, 20000, { size: software ? 32 : Math.max(256, lightingBudget(quality).envSize) });
+    sky.material.side = side;
     old?.dispose();
     ctx.scene.environment = envTarget.texture;
     uniforms.envPass!.value = 0;
