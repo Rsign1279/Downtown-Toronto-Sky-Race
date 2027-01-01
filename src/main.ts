@@ -238,6 +238,8 @@ function updateView(dt: number, inMenu: boolean): void {
   skyline?.alignCamera();
 }
 
+// The benchmark advances the race once per presentation, independent of GPU speed.
+const perfWindow = window as Window & { __PERF_GPU__?: boolean; __PERF_FIXED__?: boolean };
 const emptyFrame = { calls: 0, triangles: 0, textures: 0, programs: 0, gpuMs: null as number | null, gpuPending: false };
 let frameStats = emptyFrame;
 let gpuTimer: ReturnType<typeof createGpuTimer> | null = null;
@@ -248,7 +250,7 @@ function presentScene(): void {
   info.autoReset = false;
   info.reset();
   const stats = { ...emptyFrame };
-  if (gpuTimer === null && (window as Window & { __PERF_GPU__?: boolean }).__PERF_GPU__) {
+  if (gpuTimer === null && perfWindow.__PERF_GPU__) {
     gpuTimer = createGpuTimer(view.renderer.getContext() as WebGL2RenderingContext);
   }
   const endTimer = gpuTimer?.(stats);
@@ -793,7 +795,8 @@ function frame(now: number): void {
 }
 
 function drawFrame(now: number): void {
-  const dt = Math.min(1, Math.max(0, (now - last) / 1000));
+  const dt = perfWindow.__PERF_FIXED__ ? 1 / 30 : Math.min(1, Math.max(0, (now - last) / 1000));
+  if (perfWindow.__PERF_FIXED__) simulate(dt);
   last = now;
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
@@ -828,6 +831,7 @@ function drawFrame(now: number): void {
 
 // Moves the race up to the present, and the camera with it.
 function catchUp(now: number): void {
+  if (perfWindow.__PERF_FIXED__) return;
   const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
   lastSim = now;
   simulate(elapsed);

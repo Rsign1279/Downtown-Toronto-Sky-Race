@@ -31,24 +31,25 @@ node scripts/perf-features.mjs --native --quality high --scenario drive
 ```
 
 - The default sweep uses stationary high quality and all discovered boolean switches. Each row includes off, on, and on minus off. JSON lines precede a summary table. Errors and budget overruns produce a nonzero exit after reporting. Use `--feature none` for baseline measurements only.
-- Select one or more comma-separated values or `all`. Quality accepts `low,medium,high`. Scenarios are `stationary` (grid), `drive` (dry day), `rain`, `snow` (both daytime), `night` and `dusk` (both dry). Moving runs use the AI driver and check race settings, speed and displacement. The simulation follows wall time, so moving pairs can traverse different geometry. Repeat noisy comparisons and isolate geometry costs on the grid.
-- Each trial normally starts a fresh browser context to isolate storage and renderer caches. Use `--reuse` for a faster diagnostic sweep with shared caches. Counts for textures and shader programs reflect resident Three.js resources, including cached assets. A zero change can mean the asset stays allocated when hidden. Use fresh contexts for acceptance. Six warmup presentations precede `--samples 20` measured intervals. Shorter runs are useful for smoke checks.
-- The default browser uses SwiftShader. `--native` leaves graphics backend selection to Chrome. Verify hardware acceleration on the target laptop before interpreting results. The runner requests WebGL developer extensions and opts into timer queries before navigation. Queries span lighting prepasses through the final scene or post-processing draw. They exclude DOM, simulation and the software readback. GPU milliseconds are the median of valid samples attributed to their submitting frames. Disjoint or unavailable results are discarded. If either side has no valid samples, the GPU delta is null and the interval budget still applies. SwiftShader query times describe software execution only.
+- Select one or more comma-separated values or `all`. Quality accepts `low,medium,high`. Scenarios are `stationary` (grid), `drive` (dry day), `rain`, `snow` (both daytime), `night` and `dusk` (both dry). Moving runs use the AI driver and check race settings, speed and displacement. In this runner only, the simulation advances four physics ticks per presentation (1/30 s). Frame intervals still use real elapsed time. The runner rejects moving pairs with different median speeds or displacement. Baseline-only runs report measurements without enforcing incremental limits.
+- Each trial normally starts a fresh browser context to isolate storage and renderer caches. Use `--reuse` for a faster diagnostic sweep with shared caches. Counts for textures and shader programs reflect resident Three.js resources, including cached assets. A zero change can mean the asset stays allocated when hidden. Use fresh contexts for acceptance. By default, `--warmup 6` presentations precede `--samples 20` measured intervals. Shorter runs are useful for smoke checks.
+- The default browser uses SwiftShader. `--native` leaves graphics backend selection to Chrome. Verify hardware acceleration on the target laptop before interpreting results. The runner requests WebGL developer extensions and opts into timer queries before navigation. Queries span lighting prepasses through the final scene or post-processing draw. They exclude DOM, simulation and the software readback. GPU milliseconds are the median of valid samples attributed to their submitting frames. Disjoint or unavailable results are discarded. If either side has no valid samples, the GPU delta is null and the interval budget still applies. SwiftShader query times describe software execution only. The built-in GPU targets apply only with `--native`. An explicit custom GPU limit applies on either backend.
 
 ### Incremental budgets
 
-The following are proposed integration limits per new boolean toggle at every preset. Round 1 switches are included as calibration controls and may exceed these incremental targets. The original whole-scene check remains independent. No round 2 visual switch has merged at the initial baseline 17c25ea. The explicit postfx IDs below reserve budgets for planned controls. Every other new ID automatically uses the shared row until given its own entry in `scripts/perf-budgets.json`.
+The following are proposed integration limits per new boolean toggle at every preset. The original 23 switches are calibration controls. They report all deltas and enforce only explicit overrides. The original whole-scene check remains independent. No round 2 visual switch has merged at the initial baseline 17c25ea. The explicit IDs below reserve budgets for planned or in-progress controls. Every other new ID automatically uses the shared row until given its own entry in `scripts/perf-budgets.json`.
 
 | Toggle | Median interval ms | GPU ms | Calls | Triangles | Textures | Programs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Each unlisted toggle, including dressing and crowd additions | 100 | 1.0 | 30 | 75,000 | 8 | 6 |
+| surfaces.noise | 100 | 0.5 | 4 | 10,000 | 4 | 4 |
+| cars.bodies | 100 | 1.0 | 30 | 75,000 | 8 | 6 |
+| cars.reflections | 100 | 0.8 | 6 | 10,000 | 3 | 3 |
+| cars.contactShadow | 100 | 0.3 | 6 | 500 | 2 | 2 |
+| streetlamps.fixtures | 100 | 0.6 | 12 | 50,000 | 4 | 3 |
+| streetlamps.glow | 100 | 0.5 | 6 | 10,000 | 2 | 2 |
 | postfx.motionBlur | 100 | 0.8 | 3 | 6 | 3 | 3 |
 | postfx.ssr | 100 | 2.0 | 6 | 12 | 6 | 6 |
 | postfx.filmGrade | 100 | 0.3 | 1 | 2 | 3 | 1 |
 
-These targets allocate a fraction of the available frame headroom per feature. Their sum can exceed the remaining capacity, so the combined build must still pass the whole-scene gate. A custom `--budgets path.json` supplies partial overrides by metric. File-wide `*` overrides apply first, followed by exact `lane.id` overrides. Limits must be finite and nonnegative. Equality passes. For a deliberate failure, run this on a build with the crowd enabled and check that the reported reason includes the draw-call overrun.
-
-```sh
-printf '%s\n' '{"crowd.enabled":{"calls":0}}' > /tmp/strict-crowd.json
-node scripts/perf-features.mjs --feature crowd.enabled --budgets /tmp/strict-crowd.json
-```
+These targets allocate a fraction of the available frame headroom per feature. Their sum can exceed the remaining capacity, so the combined build must still pass the whole-scene gate. A custom `--budgets path.json` supplies partial overrides by metric. File-wide `*` overrides apply first, followed by exact `lane.id` overrides. Limits must be finite and nonnegative. Equality passes. Run `node scripts/check-perf-budget.mjs` after building to exercise a zero-call crowd limit. The check requires both exit status 1 and a positive draw-call overrun for the intended feature. A browser failure alone fails the check.

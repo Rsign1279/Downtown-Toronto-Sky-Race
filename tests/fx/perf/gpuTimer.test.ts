@@ -13,7 +13,7 @@ function context() {
     QUERY_RESULT: 4,
     CURRENT_QUERY: 5,
     getParameter: () => state.disjoint,
-    getQueryParameter: (_query: WebGLQuery, key: number) => key === 3 ? state.ready : state.ns,
+    getQueryParameter: vi.fn((_query: WebGLQuery, key: number) => key === 3 ? state.ready : state.ns),
     getQuery: () => null,
     createQuery: () => ({}),
     beginQuery: vi.fn(),
@@ -53,6 +53,33 @@ describe("WebGL frame timers", () => {
     timer(frame())?.();
     expect(gl.deleteQuery).toHaveBeenCalledTimes(2);
     for (const sample of frames) expect(sample).toEqual({ gpuMs: null, gpuPending: false });
+  });
+
+  it("rejects a result if the GPU becomes disjoint during polling", () => {
+    const { state, gl, timer } = context();
+    const sample = frame();
+    timer(sample)?.();
+    gl.getQueryParameter.mockImplementationOnce(() => {
+      state.disjoint = true;
+      return true;
+    });
+    timer(frame())?.();
+    expect(sample).toEqual({ gpuMs: null, gpuPending: false });
+    expect(gl.getQueryParameter).toHaveBeenCalledTimes(1);
+    expect(gl.beginQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("retires stalled queries without blocking or starving later frames", () => {
+    const { state, gl, timer } = context();
+    const frames = Array.from({ length: 13 }, frame);
+    for (const sample of frames) timer(sample)?.();
+    expect(frames[0]).toEqual({ gpuMs: null, gpuPending: false });
+    expect(frames.slice(1).every(sample => sample.gpuPending)).toBe(true);
+    expect(gl.deleteQuery).toHaveBeenCalledTimes(1);
+    expect(gl.getQueryParameter).not.toHaveBeenCalledWith(expect.anything(), gl.QUERY_RESULT);
+    state.ready = true;
+    timer(frame())?.();
+    for (const sample of frames.slice(1)) expect(sample).toEqual({ gpuMs: 2.5, gpuPending: false });
   });
 
   it.each([0, -1, NaN, Infinity])("discards invalid result %s", ns => {

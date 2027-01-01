@@ -29,3 +29,11 @@ export function compareBudget(actual, limits) {
   }
   return errors;
 }
+
+// Existing effects calibrate the sweep. Their aggregate remains gated by npm run perf.
+export function featureLimits(defaults, overrides, feature, calibration, native) {
+  const limits = calibration ? {} : { ...defaults["*"], ...defaults[feature] };
+  // SwiftShader query times cannot be compared to hardware GPU targets.
+  if (!native) delete limits.gpuMs;
+  return { ...limits, ...overrides["*"], ...overrides[feature] };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareBudget, parseBudgets } from "../../../scripts/perf-budget.mjs";
+import { compareBudget, featureLimits, parseBudgets } from "../../../scripts/perf-budget.mjs";
 
 describe("feature budget files", () => {
   it("keeps partial feature limits and zero limits alongside defaults", () => {
@@ -44,5 +44,22 @@ describe("feature deltas", () => {
     expect(compareBudget(actual, limits)).toEqual([]);
     expect(compareBudget(actual, { ...limits, medianMs: 1 }).join(" ")).toContain("medianMs");
     expect(compareBudget(actual, { calls: 0 })).toEqual([]);
+  });
+});
+
+describe("integration limits", () => {
+  const defaults = { "*": { calls: 30, medianMs: 100, gpuMs: 1 }, "postfx.motionBlur": { calls: 3 } };
+  it("reports existing controls unless explicitly budgeted", () => {
+    expect(featureLimits(defaults, {}, "crowd.enabled", true, true)).toEqual({});
+    const overrides = { "*": { calls: 1 }, "crowd.enabled": { calls: 0 } };
+    expect(featureLimits(defaults, overrides, "crowd.enabled", true, false)).toEqual({ calls: 0 });
+  });
+
+  it("uses hardware targets only in native mode and keeps new switches covered", () => {
+    expect(featureLimits(defaults, {}, "postfx.motionBlur", false, true)).toEqual({
+      calls: 3, medianMs: 100, gpuMs: 1,
+    });
+    expect(featureLimits(defaults, {}, "new.switch", false, false)).toEqual({ calls: 30, medianMs: 100 });
+    expect(featureLimits(defaults, {}, "new.switch", false, true)).toEqual(defaults["*"]);
   });
 });

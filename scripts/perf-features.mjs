@@ -3,13 +3,14 @@ import { parseArgs } from "node:util";
 import { chromium } from "playwright";
 import { preview } from "vite";
 import { measure } from "./perf-browser.mjs";
-import { compareBudget, parseBudgets } from "./perf-budget.mjs";
+import { compareBudget, featureLimits, parseBudgets } from "./perf-budget.mjs";
 
 const { values } = parseArgs({ options: {
   scenario: { type: "string", default: "stationary" },
   quality: { type: "string", default: "high" },
   feature: { type: "string", default: "all" },
   samples: { type: "string", default: "20" },
+  warmup: { type: "string", default: "6" },
   budgets: { type: "string" },
   reuse: { type: "boolean" },
   native: { type: "boolean" },
@@ -25,6 +26,8 @@ function select(input, names) {
 const scenarios = select(values.scenario, ["stationary", "drive", "rain", "snow", "night", "dusk"]);
 const qualities = select(values.quality, ["low", "medium", "high"]);
 const samples = Number(values.samples);
+const warmup = Number(values.warmup);
+if (!Number.isInteger(warmup) || warmup < 1 || warmup > 1000) throw new Error("Expected 1 to 1000 warmup frames");
 if (!Number.isInteger(samples) || samples < 1 || samples > 1000) throw new Error("Expected 1 to 1000 samples");
 const defaults = parseBudgets(await readFile(new URL("./perf-budgets.json", import.meta.url), "utf8"));
 const overrides = values.budgets ? parseBudgets(await readFile(values.budgets, "utf8")) : {};
@@ -37,7 +40,7 @@ async function trial(options) {
     if (!sharedPage) {
       page.on("pageerror", error => errors.push(error.message));
       page.on("console", msg => { if (msg.type() === "error") errors.push(msg.text()); });
-      await page.addInitScript(() => { window.__PERF_GPU__ = true; });
+      await page.addInitScript(() => { window.__PERF_GPU__ = window.__PERF_FIXED__ = true; });
       await page.goto(server.resolvedUrls.local[0], { waitUntil: "commit" });
       await page.waitForFunction(() => window.__RACE_TEST__?.ready, null, { timeout: 180000 });
       if (values.reuse) sharedPage = page;
@@ -59,7 +62,7 @@ try {
       ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])],
   });
   for (const quality of qualities) for (const scenario of scenarios) {
-    const run = { quality, scenario, samples, reuse: !!values.reuse };
+    const run = { quality, scenario, samples, warmup, reuse: !!values.reuse };
     const baseline = await trial(run);
     console.log(JSON.stringify({ ...run, baseline }));
     for (const name of Object.keys(overrides)) {
@@ -68,16 +71,20 @@ try {
     if (values.feature === "none") continue;
     const rows = [];
     for (const feature of select(values.feature, baseline.features)) {
-      const { features: ignoredOff, ...off } = await trial({ ...run, feature, on: false });
-      const { features: ignoredOn, ...on } = await trial({ ...run, feature, on: true });
-      const limits = { ...defaults["*"], ...defaults[feature], ...overrides["*"], ...overrides[feature] };
+      const off = await trial({ ...run, feature, on: false });
+      const on = await trial({ ...run, feature, on: true });
+      if (scenario !== "stationary" && (off.distance !== on.distance || off.speedKmh !== on.speedKmh)) {
+        throw new Error("Mismatched driving samples for " + feature + ". Check the production build.");
+      }
+      const calibration = baseline.calibration.includes(feature);
+      const limits = featureLimits(defaults, overrides, feature, calibration, !!values.native);
       const delta = {};
-      for (const key of Object.keys(limits)) {
+      for (const key of Object.keys(defaults["*"])) {
         delta[key] = on[key] === null || off[key] === null ? null : on[key] - off[key];
       }
       const failures = compareBudget(delta, limits);
       console.log(JSON.stringify({ ...run, feature, off, on, delta, limits, failures }));
-      rows.push({ feature, ...delta, failures: failures.length });
+      rows.push({ feature, ...delta, failures: Object.keys(limits).length ? failures.length : "report only" });
       for (const reason of failures) errors.push(`${quality} ${scenario} ${feature} ${reason}`);
     }
     console.table(rows);

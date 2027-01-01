@@ -134,11 +134,14 @@ export async function measure({ scenario, quality, feature, on, samples, warmup 
     }
 
     // Timer queries resolve asynchronously on the original frame objects.
-    for (let i = 0; i < 8 && frames.some(frame => frame.gpuPending); i++) await nextRender();
+    for (let i = 0; i < 12 && frames.some(frame => frame.gpuPending); i++) await nextRender();
     const gpu = frames.map(frame => frame.gpuMs).filter(Number.isFinite);
     const peak = key => Math.max(...frames.map(frame => frame[key]));
     return {
-      features: [...switches.keys()].sort(),
+      ...(!feature && {
+        features: [...switches.keys()].sort(),
+        calibration: Object.entries(required).flatMap(([lane, ids]) => ids.map(id => lane + "." + id)),
+      }),
       medianMs: median(intervals),
       p95Ms: intervals[Math.ceil(samples * 0.95) - 1],
       calls: peak("calls"),
@@ -148,6 +151,7 @@ export async function measure({ scenario, quality, feature, on, samples, warmup 
       gpuMs: gpu.length ? median(gpu) : null,
       gpuSamples: gpu.length,
       speedKmh,
+      distance,
     };
   }
 }
