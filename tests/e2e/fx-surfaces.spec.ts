@@ -335,7 +335,20 @@ test.describe("FX Surfaces Module", () => {
       const fx = (window as unknown as { __fx?: { herocar?: { stats: () => { ready: boolean } } } }).__fx;
       return !fx?.herocar || fx.herocar.stats().ready;
     }, null, { timeout: 60000 });
-    const initialRender = await page.evaluate(() => window.__RACE_TEST__!.renderStats());
+
+    // Draw-call stats alternate between the main frame and a heavier pass.
+    // Compare the quieter frame so a real leak still fails and a phase flip does not.
+    const sampleCalls = async () => {
+      const samples: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        samples.push(await page.evaluate(() => window.__RACE_TEST__!.renderStats().calls));
+        await page.waitForTimeout(40);
+      }
+      samples.sort((a, b) => a - b);
+      return samples[0]!;
+    };
+
+    const initialCalls = await sampleCalls();
 
     for (let i = 0; i < 10; i++) {
       await page.evaluate(() => {
@@ -347,9 +360,9 @@ test.describe("FX Surfaces Module", () => {
     }
 
     await page.waitForTimeout(200);
-    const finalRender = await page.evaluate(() => window.__RACE_TEST__!.renderStats());
+    const finalCalls = await sampleCalls();
 
-    expect(finalRender.calls).toBeLessThan(initialRender.calls + 5);
+    expect(finalCalls).toBeLessThan(initialCalls + 5);
   });
 
   test("layers and weather polish toggles stay composed", async ({ page }) => {
