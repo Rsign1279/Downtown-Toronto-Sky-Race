@@ -170,14 +170,13 @@ function wetLayerMaterial(quality: SurfacesQuality): THREE.ShaderMaterial {
         if (upFacing < 0.25) discard;
         float wet = surfWetPatchMask(vWorldPos.xz, uWetness, int(uOctaves), uSeed);
         float puddle = surfPuddleMask(vWorldPos.xz, uWetness, int(uOctaves), uSeed);
-        // Rain covers the porous road. Damp asphalt darkens hard enough to sit
-        // below the dry road, while puddle centres stay open for highlights.
-        float damp = clamp(0.90 + wet * 0.10, 0.0, 1.0);
+        // Rain covers the porous road. Keep the multiply mild enough that
+        // planar reflections still change the wet road, and leave puddle
+        // centres lighter so those highlights stay visible.
+        float damp = clamp(0.82 + wet * 0.12, 0.0, 1.0);
         if (uWetness < 0.08) discard;
         float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
-        // Rain reflections lift the road, so damp asphalt multiplies harder
-        // while puddle centres stay open for highlights.
-        float factor = mix(0.08, 0.42, smoothstep(0.36, 0.80, puddle));
+        float factor = mix(0.58, 0.86, smoothstep(0.36, 0.80, puddle));
         factor = mix(1.0, factor, wetAmount);
         gl_FragColor = vec4(vec3(factor), 1.0);
       }

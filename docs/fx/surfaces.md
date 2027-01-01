@@ -281,8 +281,8 @@ Screen space AO is not used. Only the postfx lane owns the final render, so this
 - Trees get a wide, light canopy blob and a tighter trunk blob.
 - Props, curbs, and building bases get smaller contact strips.
 - Water is skipped.
-- Car AO is scaled by `AO_CAR_CONTACT_SCALE` when `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
-- Darkening is capped at 16 percent per decal and tinted toward the sky colour. Car shade is skipped while the lighting contact shadow is active, so the two systems do not stack.
+- Car shade is skipped while `car-contact-shadows` is visible, so lighting contact shadows are not doubled.
+- Darkening is capped at 26 percent per decal and tinted toward the sky colour.
 - Instances are chunked and faded with distance. Ground decals stay unculled because instance bounds otherwise sit at the origin, far from the race start.
 - Contact shade is drawn after the surface overlays so later ground layers do not cover it.
 
