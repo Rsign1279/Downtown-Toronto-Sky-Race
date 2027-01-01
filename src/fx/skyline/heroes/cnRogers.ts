@@ -715,7 +715,7 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
     );
     panel.position.set(x, 0, z);
     panel.name = i === 0 ? "hero-rogers-dome" : `hero-rogers-panel-${i}`;
-    addMesh(group, panel, "metal");
+    addMesh(group, panel, "concrete");
   }
 
   const hoopPhis = [0.18, 0.34, 0.5, 0.66, 0.82];
@@ -725,7 +725,7 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
       hoopMat,
     );
     hoop.position.set(x, 0, z);
-    addMesh(group, hoop, "metal");
+    addMesh(group, hoop, "concrete");
   }
 
   for (let i = 0; i < panelCount; i++) {
@@ -742,7 +742,7 @@ export function addRogers(group: THREE.Group, spec: HeroSpec): number {
   const crown = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 4.2, 1.1, 16), roofMat);
   crown.position.set(x, yPeak - 0.55, z);
   crown.name = "hero-rogers-crown";
-  addMesh(group, crown, "metal");
+  addMesh(group, crown, "concrete");
 
   return height;
 }

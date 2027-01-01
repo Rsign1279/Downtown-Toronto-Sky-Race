@@ -52,6 +52,7 @@ function extendView(ctx: SkylineContext, quality: SkylineQuality): void {
   }
 }
 
+const SHADE_GREY = new THREE.Color();
 const SHADE_WARMTH = new THREE.Color().setRGB(1.1, 0.95, 0.68);
 
 export function createModule(ctx: SkylineContext): FxModule {
@@ -116,7 +117,8 @@ export function createModule(ctx: SkylineContext): FxModule {
         if (material.userData.skylineFacade || material.userData.shadeWarmed) return;
         // Plain materials get the same warm fill from streets and neighbours that the facade shader mixes in.
         material.userData.shadeWarmed = true;
-        material.color.multiply(SHADE_WARMTH);
+        const grey = material.color.r * 0.21 + material.color.g * 0.72 + material.color.b * 0.07;
+        material.color.lerp(SHADE_GREY.setRGB(grey, grey, grey), 0.38).multiply(SHADE_WARMTH);
       });
     }
   };

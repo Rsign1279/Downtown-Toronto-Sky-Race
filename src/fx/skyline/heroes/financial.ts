@@ -1113,14 +1113,14 @@ function addRoyalBank(
   x: number,
   z: number,
 ): void {
-  const gold = 0xe8b423;
+  const gold = 0xb8924a;
   const goldMap = tiledMap(
     facadeTexture("gold", gold, quality),
     bayRepeats(spec.width, 8),
     floorRepeats(spec.height, 12),
   );
   const goldGlass = glass(gold, 0.16, 0.45, goldMap);
-  goldGlass.emissive.setHex(0xc49212);
+  goldGlass.emissive.setHex(0x6e5220);
   goldGlass.emissiveIntensity = 0.12;
   const frame = std(0xc9a227, 0.26, 0.42);
   const podiumMap = tiledMap(facadeTexture("gold", 0xd4a024, quality), 3, 2);
@@ -1157,7 +1157,7 @@ function addRoyalBank(
   const northZ = z + shaftD * 0.34;
   const northMap = tiledMap(facadeTexture("gold", gold, quality), bayRepeats(spec.width * 0.78, 8), floorRepeats(Math.max(40, northH), 12));
   const northGlass = glass(gold, 0.16, 0.45, northMap);
-  northGlass.emissive.setHex(0xc49212);
+  northGlass.emissive.setHex(0x6e5220);
   northGlass.emissiveIntensity = 0.12;
   const northRing = trianglePoints(shaftW * 0.78, shaftD * 0.82);
   const north = new THREE.Mesh(prismFromRing(northRing, northH), northGlass);
