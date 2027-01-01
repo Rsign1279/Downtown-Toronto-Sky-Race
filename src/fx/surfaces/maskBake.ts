@@ -152,7 +152,7 @@ export function createMaskBake(ctx: SurfacesContext): MaskBake {
       const heightMoved = Math.hypot(cameraX - lastHeightX, cameraZ - lastHeightZ);
       const weatherChanged = Math.abs(state.wetness - lastWet) > 0.02 || Math.abs(state.snowCover - lastSnow) > 0.02;
       const bakeMasks = moved >= 24 || weatherChanged || lastWet < 0;
-      const bakeHeight = heightMoved >= 16 || lastHeightX === Number.POSITIVE_INFINITY;
+      const bakeHeight = heightMoved >= 28 || lastHeightX === Number.POSITIVE_INFINITY;
       if (!bakeMasks && !bakeHeight) return;
 
       const renderer = ctx.renderer;

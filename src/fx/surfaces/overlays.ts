@@ -88,8 +88,7 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         float upFacing = clamp(vWorldNormal.y, 0.0, 1.0);
         if (upFacing < 0.3) discard;
         
-        vec4 masks = surfSampleMasks(vWorldPos.xz);
-        float snow = masks.g;
+        float snow = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed);
         
         snow = smoothstep(0.10, 0.70, snow);
         if (snow < 0.03) discard;
@@ -102,9 +101,9 @@ function createSnowOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMateri
         float coarse = surfFbmSeeded(vWorldPos.xz * 0.18, 3, uSeed + 200.0);
         float fine = surfFbmSeeded(vWorldPos.xz * 0.85, 3, uSeed + 211.0);
         float grain = surfFbmSeeded(vWorldPos.xz * 3.4, 2, uSeed + 223.0);
-        float signedNoise = (coarse - 0.50) * 1.20 + (fine - 0.50) * 1.35 + (grain - 0.50) * 0.90;
+        float signedNoise = (coarse - 0.50) * 0.55 + (fine - 0.50) * 0.62 + (grain - 0.50) * 0.40;
         float sparkle = step(0.955, surfHash3(vec3(vWorldPos.xz * 4.8, uSeed)));
-        float modulate = 0.500 + signedNoise * snow * upFacing * mix(0.95, 1.45, snowFace) + sparkle * 0.012;
+        float modulate = 0.512 + signedNoise * snow * upFacing * mix(0.70, 1.05, snowFace) + sparkle * 0.008;
         gl_FragColor = vec4(vec3(clamp(modulate, 0.28, 0.72)), 1.0);
       }
     `,

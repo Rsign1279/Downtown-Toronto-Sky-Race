@@ -584,7 +584,7 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
       if (state.wetness > 0.05 || state.snowCover > 0.05) trackBuffer.sync();
 
       // Show overlay only when relevant and not in menu
-      overlayMesh.visible = enabled && !state.inMenu;
+      overlayMesh.visible = enabled && !state.inMenu && (state.wetness > 0.05 || state.snowCover > 0.05);
     },
 
     getRoughnessAt(x: number, z: number): number {

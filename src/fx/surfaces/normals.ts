@@ -590,11 +590,9 @@ function createNormalOverlayMaterial(quality: SurfacesQuality): THREE.ShaderMate
         vec3 mudNormal = mudDetailNormal(worldXZ, uWetness, vDistToCamera);
         
         // Signed screen-space slope keeps mean luma stable while raising local contrast.
-        float grain = surfFbmSeeded(worldXZ * 22.0, 2, 4.7) - 0.5;
-        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.62
+        float slope = (asphaltNormal.x + asphaltNormal.z) * 0.72
           + (mudNormal.x + mudNormal.z) * 0.18
-          + (trackNormal.x + trackNormal.z) * 0.85
-          + grain * 0.16;
+          + (trackNormal.x + trackNormal.z) * 0.85;
         float modulate = 0.5 + clamp(slope, -0.11, 0.11) * upFacing;
         if (abs(modulate - 0.5) < 0.004) discard;
         gl_FragColor = vec4(vec3(modulate), 1.0);
