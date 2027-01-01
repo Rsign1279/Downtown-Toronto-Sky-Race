@@ -447,18 +447,30 @@ function createRoughnessOverlayMaterial(quality: SurfacesQuality): THREE.ShaderM
         // High roughness = low specularity = diffuse
         float specularity = 1.0 - roughness;
         
-        // Only show overlay where there's significant deviation from neutral
+        // Only show overlay where there's significant deviation from neutral.
+        // Ice often lands near 0.5 roughness, so that gate must not hide ice.
+        float iceHighlight = smoothstep(0.34, 0.56, ice);
         float neutralRoughness = 0.5;
         float deviation = abs(roughness - neutralRoughness);
-        if (deviation < 0.05) discard;
+        if (iceHighlight < 0.06 && deviation < 0.05) discard;
         
         // Encode roughness as luminance variation
         // < 0.5 roughness = brighter (more specular)
         // > 0.5 roughness = darker (more matte)
         // Dry asphalt stays near the base look. Wet film does not lift albedo.
         // Ice keeps a highlight later; rain puddles stay dark.
-        float wetLift = ice > 0.35 ? 0.08 : 0.0;
-        float lumaDelta = clamp((neutralRoughness - roughness) * 0.16, -0.025, wetLift);
+        // Snow itself stays matte. Only icy patches get the glossy lift.
+        if (uSnowCover > 0.08 && iceHighlight < 0.06) discard;
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float graze = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 1.15);
+        float iceCore = smoothstep(0.28, 0.58, ice);
+        // Ice body stays a little darker; the core and grazing angle carry the gloss.
+        float iceBody = -0.05 * iceHighlight;
+        float iceSpec = iceHighlight * (0.58 + 0.18 * graze) + iceCore * 0.16;
+        float wetLift = iceHighlight * 0.74;
+        float lumaDelta = uSnowCover > 0.08
+          ? clamp(iceBody + iceSpec, -0.06, wetLift)
+          : clamp((neutralRoughness - roughness) * 0.16, -0.025, 0.0);
         float modulate = 0.5 + lumaDelta * distFade * upFacing;
         gl_FragColor = vec4(vec3(modulate), 1.0);
       }
@@ -520,7 +532,8 @@ export function createRoughnessSystem(ctx: SurfacesContext): RoughnessSystem {
 
   const overlayMesh = new THREE.Mesh(roadGeometry, material);
   overlayMesh.name = "surfaces-roughness-overlay";
-  overlayMesh.renderOrder = 108;
+  // Draw after snow polish so icy highlights are not multiplied away.
+  overlayMesh.renderOrder = 114;
   overlayMesh.position.y = 0.04; // 4cm lift
   markContactOverlay(overlayMesh);
 

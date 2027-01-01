@@ -119,7 +119,7 @@ function snowLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shade
         float walk = 1.0 - uRoad;
         float settle = smoothstep(0.22, 0.88, upFacing) * mix(1.0, 1.0, walk);
         float mask = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed) * settle;
-        mask *= mix(1.0, 0.42, uRoad);
+        mask *= mix(1.0, 0.18, uRoad);
         float breakup = surfFbmSeeded(vWorldPos.xz * 0.28, 3, uSeed + 41.0);
         mask *= mix(0.88, 1.0, breakup);
         float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, uSeed + 63.0);
@@ -130,7 +130,7 @@ function snowLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shade
         vec3 snowColor = mix(vec3(0.82, 0.86, 0.91), vec3(0.96, 0.97, 0.99), grain);
         vec3 slushColor = mix(vec3(0.42, 0.44, 0.46), vec3(0.58, 0.60, 0.62), grain);
         vec3 color = mix(mix(snowColor, vec3(0.94, 0.96, 0.98), walk), slushColor, uRoad * wheel);
-        float alpha = mix(min(1.0, mask + 0.35), mask * 0.42, uRoad);
+        float alpha = mix(min(1.0, mask + 0.35), mask * 0.18, uRoad);
         gl_FragColor = vec4(color, alpha);
       }
     `,
