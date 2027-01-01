@@ -19,6 +19,7 @@ import { createModule as createCrowd } from "./fx/crowd";
 import { createModule as createDressing, type DressingModule } from "./fx/dressing";
 import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
 import { createModule as createSurfaces, vehicleToTrackData, type SurfacesModule } from "./fx/surfaces";
+import { createModule as createParticles, type ParticlesModule } from "./fx/particles";
 import type { FxState } from "./fx/postfx/types";
 import { RaceAudio } from "./audio/raceAudio";
 import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
@@ -94,6 +95,7 @@ let postfx: PostfxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
 let lighting: LightingModule | null = null;
 let surfacesFx: SurfacesModule | null = null;
+let particlesFx: ParticlesModule | null = null;
 let skyline: SkylineModule | null = null;
 let cityQuality: GraphicsQuality | undefined;
 let activeCircuit: string | null = null;
@@ -304,6 +306,8 @@ function replaceView(world: RaceSession["world"]): void {
   lighting = null;
   surfacesFx?.dispose();
   surfacesFx = null;
+  particlesFx?.dispose();
+  particlesFx = null;
   skyline?.dispose();
   skyline = null;
   dressing = null;
@@ -326,6 +330,20 @@ function surfacesState(speedKmh: number, inMenu: boolean) {
     inReplay: screen === "replay",
     inMenu,
   };
+}
+
+function bindParticles(): void {
+  if (particlesFx || !view) return;
+  particlesFx = createParticles({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
 }
 
 function bindSurfaces(): void {
@@ -407,6 +425,7 @@ function rebuildScene(next: RaceSession): void {
   bindMaterials();
   bindLighting();
   bindSurfaces();
+  bindParticles();
 }
 
 function showMenuWorld(): void {
@@ -444,6 +463,7 @@ function showMenuWorld(): void {
   bindMaterials();
   bindLighting();
   bindSurfaces();
+  bindParticles();
   menuWorldReady = true;
   attachPostfx();
 }
@@ -731,6 +751,7 @@ function updatePresentation(dt: number, telemetry: VehicleTelemetry): void {
   materialsFx?.update(dt, materialsState(telemetry.speedKmh, session.track.wetness, false, screen === "replay"));
   surfacesFx?.update(dt, surfacesState(telemetry.speedKmh, false));
   stampSurfaceWheels();
+  particlesFx?.update(dt, surfacesState(telemetry.speedKmh, false), session.allTelemetry().map((car) => car.telemetry));
   const slip = telemetry.wheels.reduce((sum, wheel) => sum + Math.hypot(wheel.slipRatio, Math.tan(wheel.slipAngle)), 0) / 4;
   audio.update({
     rpm: telemetry.rpm,
@@ -836,6 +857,7 @@ function drawFrame(now: number): void {
     dressing?.update(dt, dressingState());
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
     surfacesFx?.update(dt, surfacesState(0, true));
+    particlesFx?.update(dt, surfacesState(0, true), []);
     updateView(dt, true);
     postfx?.update(dt, currentFxState());
     presentScene();
@@ -1065,6 +1087,7 @@ window.addEventListener("resize", () => {
   postfx?.resize(window.innerWidth, window.innerHeight);
   materialsFx?.resize(window.innerWidth, window.innerHeight);
   surfacesFx?.resize(window.innerWidth, window.innerHeight);
+  particlesFx?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();

@@ -50,9 +50,10 @@ export class RaceEffects {
     ) {
       this.rebuild(budget);
     }
-    this.weather.visible = budget.particles > 0;
-    this.smoke.visible = budget.smoke > 0;
-    this.spray.visible = budget.spray > 0;
+    const hideBase = Boolean((globalThis as { __fx?: { particles?: { hidesBase?: () => boolean } } }).__fx?.particles?.hidesBase?.());
+    this.weather.visible = !hideBase && budget.particles > 0;
+    this.smoke.visible = !hideBase && budget.smoke > 0;
+    this.spray.visible = !hideBase && budget.spray > 0;
     this.skids.visible = budget.skidMarks > 0;
   }
 
@@ -117,6 +118,7 @@ export class RaceEffects {
     this.updateSmoke(cars, budget.smoke);
     this.updateSpray(cars, track, budget.spray);
     this.updateSkids(cars, budget.skidMarks);
+    this.applyQuality(this.quality);
   }
 
   private updateWeather(track: TrackState, camera: THREE.Vector3, count: number, dt: number): void {
