@@ -7,7 +7,7 @@ Soft shadows, global illumination, planar reflections, sky, fog, and lake water 
 | Id | What it does |
 | --- | --- |
 | shadows | Cascaded sun shadows with texel snapping, blended cascades, contact-hardening softness, softer overcast filtering, and a small night budget of shadowed local lights |
-| gi | Probe or baked sky occlusion and color bleed, with light ratios kept near the existing scene exposure |
+| gi | Light bounced between walls and street. Rays over a 5 m height map find which walls and ground the sun reaches, 16 fixed street probes light the ground, and each pixel picks its share by the way it faces. No extra textures |
 | reflections | Planar reflections on wet roads, puddles, and the lake, with oblique clipping, Fresnel, roughness blur, and ripple distortion |
 | sky | Physical sky, weather clouds, Toronto sun angles, environment map, deep blue lake water, and a farther fog and camera plane |
 
@@ -56,7 +56,7 @@ Measured sky samples on the HUD-hidden aerial poses:
 
 - Planar wet-road reflections are visible but weaker than the blue-hour street reference.
 - Lake glitter and ripple contrast are milder than the harbour reference.
-- GI uses a baked heightfield and camera-local occlusion rather than a full per-pixel probe volume.
+- GI describes the blocks around the car. Beyond 320 m and above 110 m surfaces keep plain sky light.
 - Night sky is very dark after the sun drops below the horizon.
 - Some reference camera poses land inside the current blocky city massing, which the skyline stream owns.
 - Aerial comparison shots are limited by the current building mesh, not only by lighting.

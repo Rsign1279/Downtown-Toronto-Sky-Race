@@ -118,6 +118,8 @@ export function createModule(ctx: LightingContext): LightingModule {
       // It is set before the mirror pass so reflections match the main view.
       if (!lastState.inMenu) {
         const look = skyLookFor(lastState.timeOfDay, lastState.weather);
+        ctx.hemi.color.setHex(look.hemiSky);
+        ctx.hemi.groundColor.setHex(look.hemiGround);
         // Without the sky map, the flat light has to carry what that map gave the shade.
         ctx.hemi.intensity = ctx.scene.userData.environmentMuted ? look.hemi * 2.2 : look.hemi;
         ctx.scene.environmentIntensity = Math.min(ctx.scene.environmentIntensity, look.environment);

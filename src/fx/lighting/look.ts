@@ -30,6 +30,9 @@ export interface SkyLook {
   hemiGround: number;
 }
 
+/** How much of the sky's blue is taken out before it lights the street. Haze and pale walls do this outside. */
+export const ENV_GREY = 0.66;
+
 const MORNING: SkyLook = {
   zenith: [0.05, 0.16, 0.44],
   middle: [0.13, 0.31, 0.62],
