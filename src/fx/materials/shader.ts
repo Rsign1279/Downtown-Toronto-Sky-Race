@@ -2,7 +2,7 @@ import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
 import type { ShaderUniforms, Surface } from "./types";
 import { SURFACE_KIND } from "./types";
-import { LEAF_ALBEDO, LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_SKY, LEAF_TINT, sssApplies } from "./translucency";
+import { LEAF_ALBEDO, LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_SKY, LEAF_THROUGH, LEAF_TINT, sssApplies } from "./translucency";
 import {
   hasSkyMirror,
   PAINT_COVER_STEP,
@@ -138,9 +138,9 @@ float fxFbm(vec2 p) {
   return s;
 }
 
-// The rounded nose of a kerb or barrier, found by its slope. Flat tops and faces are left alone.
+// The rounded nose of a kerb or barrier, found by its slope. The flat top keeps a little of it and the face none.
 float fxNose(float rise) {
-  return uEdgeWear * uImperfection * smoothstep(0.12, 0.4, rise) * (1.0 - smoothstep(0.9, 0.99, rise));
+  return uEdgeWear * uImperfection * smoothstep(0.12, 0.4, rise) * (1.0 - 0.55 * smoothstep(0.9, 0.99, rise));
 }
 
 vec2 fxWarp(vec2 p) {
@@ -189,8 +189,8 @@ const FRAGMENT_ALBEDO = `
       diffuseColor.rgb *= 1.0 - joint * 0.12 * uImperfection * up;
       // Kerb stones hold the gutter's dirt everywhere but on the nose, which tyres and shoes keep clean.
       float grimy = uEdgeWear * uImperfection;
-      diffuseColor.rgb *= 1.0 - grimy * mix(0.42, 0.3, up);
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.60, 0.56), fxNose(up) * 0.85);
+      diffuseColor.rgb *= 1.0 - grimy * mix(0.5, 0.12, up);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.75, 0.72), fxNose(up) * 0.9);
     } else if (uSurfaceKind > 2.5 && uSurfaceKind < 4.5) {
       float baseDirt = (1.0 - smoothstep(0.0, 3.2, vFxWorldPos.y)) * 0.28;
       diffuseColor.rgb *= 1.0 - streak * 0.28 * uImperfection * (1.0 - up);
@@ -291,7 +291,8 @@ if (uSss > 0.001 && uSssGate > 0.001) {
   ${leaf ? `float rim = 1.0 - clamp(abs(dot(geometryNormal, geometryViewDir)), 0.0, 1.0);
     amount *= ${LEAF_FORWARD.toFixed(2)} * pow(ahead, ${LEAF_FORWARD_POWER.toFixed(1)}) * (${LEAF_CORE.toFixed(2)} + ${LEAF_RIM.toFixed(2)} * rim * rim);
     vec3 tint = vec3(${LEAF_TINT.map((value) => value.toFixed(2)).join(", ")}) * fxLeaf;
-    through *= tint;
+    // Pale young leaves pass more than dark ones, which keeps single leaves apart in the glow.
+    through = vec3(${LEAF_THROUGH.map((value) => value.toFixed(3)).join(", ")}) * fxLeaf * clamp(0.5 + diffuseColor.g * 4.0, 0.5, 1.5);
     reach = uSssReach;
     // The open sky shines on the far side too, and some of it comes through.
     reflectedLight.indirectDiffuse *= 1.0 + tint * ${LEAF_SKY.toFixed(2)} * uSss * uSssGate;` : "amount *= 0.3;"}
@@ -434,7 +435,7 @@ export function patchMaterialShader(
       }
     }
   };
-  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear14|${translucent ? (leaf ? "leaf8" : "sss7") : "solid"}${painted ? "|painted" : ""}${mirror ? `|mirror-${surface}` : ""}${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
+  std.customProgramCacheKey = () => `${previousKey()}|${PATCH_KEY}|detail|wear15|${translucent ? (leaf ? "leaf9" : "sss7") : "solid"}${painted ? "|painted" : ""}${mirror ? `|mirror-${surface}` : ""}${road ? `|road${roadTier}` : ""}${sharesPackedMap(std) ? "|packed" : ""}`;
   std.needsUpdate = true;
   // Three clones userData via JSON. Keep live samplers out of that serialization.
   Object.defineProperty(std.userData, "fxUniforms", { value: uniforms, configurable: true });

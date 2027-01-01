@@ -1,8 +1,8 @@
 import type * as THREE from "three";
 import { uniformsOf } from "./shader";
-import { LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_TINT, sssApplies } from "./translucency";
+import { LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_THROUGH, sssApplies } from "./translucency";
 
-export { LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_TINT, SSS_SURFACES, sssApplies } from "./translucency";
+export { LEAF_CORE, LEAF_FORWARD, LEAF_FORWARD_POWER, LEAF_RIM, LEAF_THROUGH, LEAF_TINT, SSS_SURFACES, sssApplies } from "./translucency";
 
 /**
  * Metres of leaves the light may cross: the tree's own crown and the next one or two in the row, which let sun through
@@ -27,7 +27,7 @@ export function transmission(thickness: number, backlight: number, occluded: boo
 }
 
 /**
- * What FRAGMENT_SSS adds for one light, as a share of the leaf colour lit head on.
+ * What FRAGMENT_SSS adds for one light, as an albedo: compare it with leaf colour times the light's cosine.
  * Every dot product uses the rounded crown normal: with the light, with the camera, and camera with light.
  */
 export function leafGlow(
@@ -41,7 +41,7 @@ export function leafGlow(
   const forward = LEAF_FORWARD * Math.max(0, -viewDotLight) ** LEAF_FORWARD_POWER;
   const thin = LEAF_CORE + LEAF_RIM * (1 - Math.min(1, Math.abs(normalDotView))) ** 2;
   const amount = Math.exp(-Math.max(0.04, thickness) * 2.4) * behind * forward * thin * lit;
-  return [LEAF_TINT[0] * amount, LEAF_TINT[1] * amount, LEAF_TINT[2] * amount];
+  return [LEAF_THROUGH[0] * amount, LEAF_THROUGH[1] * amount, LEAF_THROUGH[2] * amount];
 }
 
 interface SunLight {
@@ -68,7 +68,7 @@ export function activeSun(scene: THREE.Scene, sun: THREE.DirectionalLight): { in
 
 export function sssGate(sunIntensity: number, timeOfDay: "morning" | "day" | "dusk" | "night"): number {
   if (timeOfDay === "night" || sunIntensity < 0.4) return 0;
-  if (timeOfDay === "dusk") return Math.min(1, Math.max(0, (sunIntensity - 0.4) / 0.5)) * 0.72;
+  if (timeOfDay === "dusk") return Math.min(1, Math.max(0, (sunIntensity - 0.4) / 0.5)) * 0.95;
   return Math.min(1, Math.max(0, (sunIntensity - 0.4) / 0.7));
 }
 

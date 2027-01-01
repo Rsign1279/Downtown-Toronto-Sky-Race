@@ -31,11 +31,11 @@ describe("backlit leaves", () => {
 
   it("glows at the rim against the sun, brighter and greener than a front lit crown", () => {
     const leaf = [0.16, 0.3, 0.05].map((value) => value * LEAF_ALBEDO);
-    const back = leaf.map((value, i) => value * rim[i]!);
-    const front = leaf.map((value, i) => value * (0.75 + inside[i]!));
+    const back = [...rim];
+    const front = leaf.map((value, i) => value * 0.75 + inside[i]!);
     const luma = (c: number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
     expect(luma(back)).toBeGreaterThan(luma(front) * 1.15);
-    expect(luma(back)).toBeLessThan(luma(front) * 4);
+    expect(luma(back)).toBeLessThan(luma(front) * 5);
     expect(back[1]! / back[2]!).toBeGreaterThan((front[1]! / front[2]!) * 1.15);
   });
 
@@ -163,6 +163,20 @@ describe("surfaces answer light differently", () => {
     const curtain = new THREE.Mesh();
     curtain.name = "buildings-0,0,glass";
     expect(facadeSurface(curtain)).toBe("glass");
+  });
+
+  it("keeps the depth offset of surfaces laid over others", () => {
+    const scene = new THREE.Scene();
+    const overlay = new THREE.Mesh(
+      new THREE.PlaneGeometry(4, 4),
+      new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, depthWrite: false }),
+    );
+    overlay.userData.surface = "concrete";
+    const original = overlay.material;
+    scene.add(overlay);
+    applyMaterials(scene, "high", new THREE.PerspectiveCamera(), ON);
+    expect(overlay.material).not.toBe(original);
+    expect(overlay.material).toMatchObject({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, depthWrite: false });
   });
 
   it("darkens car glass and leaves the paint its own colour under a clear coat", () => {

@@ -199,6 +199,11 @@ function upgradeMaterial(
   next.emissiveIntensity = std.emissiveIntensity;
   next.alphaTest = std.alphaTest;
   next.side = std.side;
+  // Surfaces laid over others rely on these to win the depth test at a distance.
+  next.polygonOffset = std.polygonOffset;
+  next.polygonOffsetFactor = std.polygonOffsetFactor;
+  next.polygonOffsetUnits = std.polygonOffsetUnits;
+  next.depthWrite = std.depthWrite;
   mesh.userData.fxOriginalMaterial = std;
   return next;
 }

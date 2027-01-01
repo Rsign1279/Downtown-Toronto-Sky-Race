@@ -795,7 +795,8 @@ function solidFromSegment(
   segments: number,
   withColor: boolean,
 ): THREE.BufferGeometry {
-  const length = segment.start.distanceTo(segment.end);
+  // Running each stone into its neighbour hides the rounded ends, which would leave a notch at every joint.
+  const length = segment.start.distanceTo(segment.end) + radius * 2;
   const height = segment.y1 - segment.y0;
   const geometry = bevelRibbonSegment(length, height, thickness, radius, segments);
   const xAxis = segment.end.clone().sub(segment.start).setY(0).normalize();
