@@ -37,6 +37,12 @@ const shots = {
   "skyline.facades": { view: "aerial-core-lake", time: "night" },
   "skyline.viewpoints": { view: "harbour-panorama" },
   "skyline.flyover": {},
+  "cars.bodies": {},
+  "cars.reflections": { pose: [-10.8, 1.9, 363.4, -6.6, 0.6, 365.6] },
+  "cars.contactShadow": {},
+  "cars.layeredPaint": { pose: [-10.8, 1.9, 363.4, -6.6, 0.6, 365.6] },
+  "streetlamps.fixtures": {},
+  "streetlamps.glow": { time: "night" },
 };
 
 // Hold the race clock and drive the real game loop one presentation at a time.
