@@ -107,7 +107,7 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
           // The driving lane stays grey slush and dark asphalt, including the
           // near chase road. Ice gloss is added later by the roughness overlay.
           // The polish mesh sits 6.8 cm up, so road height cannot gate curbs.
-          float factor = mix(0.13, 0.05, wheel) * mix(1.0, 0.96, uSnowCover);
+          float factor = mix(0.10, 0.030, wheel) * mix(1.0, 0.96, uSnowCover);
           gl_FragColor = vec4(vec3(factor), 1.0);
           return;
         }
