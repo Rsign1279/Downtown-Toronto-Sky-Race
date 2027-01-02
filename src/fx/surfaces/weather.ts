@@ -126,14 +126,14 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         float standing = surfPuddleMask(puddlePos, uWetness, 3, 0.0);
         puddle = max(smoothstep(0.36, 0.56, pool) * smoothstep(0.10, 0.38, bite) * smoothstep(0.20, 0.50, lobe), standing * 0.72);
         puddle *= smoothstep(0.18, 0.55, uWetness);
-        if (puddle < 0.08) discard;
         float rings = sin((vWorldPos.x * 1.7 + vWorldPos.z * 1.1) * 3.4 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
         float edge = smoothstep(0.10, 0.28, puddle) * (1.0 - smoothstep(0.55, 0.86, puddle));
-        // Dark water that still carries reflection contrast. A heavier multiply
-        // hid the wet-road reflection toggle and made the puddles read flat.
-        float water = mix(0.48, 0.62, edge * 0.40 + ripple * 0.10);
-        float factor = mix(1.0, water, smoothstep(0.08, 0.34, puddle));
+        // Full wetness reflections cover the road, so leftover bright patches
+        // sit outside a sparse puddle mask. A mild film multiply catches those
+        // patches, and puddle cores stay darker water with ripple contrast.
+        float water = mix(0.26, 0.38, edge * 0.35 + ripple * 0.12);
+        float factor = mix(0.64, water, smoothstep(0.06, 0.28, puddle));
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,
