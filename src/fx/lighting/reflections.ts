@@ -192,8 +192,10 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
         float sheet = valueNoise(puddlePos * 0.07);
         float lobe = valueNoise(turned * 0.16 + 5.0);
         float bite = valueNoise(puddlePos * 0.29 + 11.0);
-        float puddle = mix(0.38, 1.0, smoothstep(0.28, 0.58, sheet * 0.50 + lobe * 0.32 + bite * 0.18)) * smoothstep(0.08, 0.28, wetness);
-        float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
+        float puddle = mix(0.52, 1.0, smoothstep(0.28, 0.58, sheet * 0.50 + lobe * 0.32 + bite * 0.18)) * smoothstep(0.08, 0.28, wetness);
+        // Wet asphalt stays dark in albedo. Shine comes from this reflection,
+        // and the chase toggle needs enough contrast after the wet multiply.
+        float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.62, 0.98, fres)) * inside;
         if (alpha < 0.03) discard;
         gl_FragColor = vec4(refl, alpha);
       }
