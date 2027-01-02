@@ -130,8 +130,8 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         // Full wetness reflections cover the road, so leftover bright patches
         // sit outside a sparse puddle mask. A mild film multiply catches those
         // patches, and puddle cores stay darker water with ripple contrast.
-        float water = mix(0.26, 0.38, edge * 0.35 + ripple * 0.12);
-        float factor = mix(0.64, water, smoothstep(0.06, 0.28, puddle));
+        float water = mix(0.22, 0.32, edge * 0.35 + ripple * 0.12);
+        float factor = mix(0.52, water, smoothstep(0.06, 0.28, puddle));
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,
