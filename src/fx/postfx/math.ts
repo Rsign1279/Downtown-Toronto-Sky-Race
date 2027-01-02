@@ -322,7 +322,8 @@ export function applyGradeRgb(
     };
     return [response(rr), response(gg), response(bb)];
   }
-  const contrast = (c: number) => (c - 0.5) * params.contrast + 0.5;
+  // Contrast pivots around linear middle gray (0.18) so dark asphalt and shadows are not crushed below zero.
+  const contrast = (c: number) => 0.18 * Math.pow(Math.max(c, 0) / 0.18, params.contrast);
   const shoulder = (c: number) => {
     const x = contrast(c);
     return x < 0.82 ? x : 0.82 + (1 - Math.exp(-(x - 0.82) * 2.4)) * 0.18;
