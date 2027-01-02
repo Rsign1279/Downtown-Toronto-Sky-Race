@@ -6,9 +6,11 @@ import { getCar } from "./sim/cars";
 import { yawFromQuat } from "./sim/math";
 import type { DriveInput, VehicleTelemetry } from "./sim/types";
 import { bindControls, sampleControls, setControlSettings } from "./input/controls";
-import { createCarView, type CarView } from "./render/carMesh";
+import { createCarView as createBoxCarView, type CarView } from "./render/carMesh";
+import { bindHeroCarRuntime, installHeroCarFactory, updateHeroCars } from "./fx/herocar";
 import { CAMERA_FOLLOW_RATE, CHASE_FOLLOW_RATE, followBlend } from "./render/cameraFollow";
 import { createScene, disposeObject, disposeScene, resizeScene, type SceneView } from "./render/scene";
+import { createGpuTimer } from "./fx/postfx/gpuTimer";
 import { finishDrawing, softwareRenderer } from "./render/software";
 import { SIM_DT } from "./sim/world";
 import { applyAtmosphere, type AtmosphereStats } from "./render/atmosphere";
@@ -18,7 +20,12 @@ import { qualityBudget } from "./render/quality";
 import { createModule as createCrowd } from "./fx/crowd";
 import { createModule as createDressing, type DressingModule } from "./fx/dressing";
 import { createModule as createPostfx, type PostfxModule } from "./fx/postfx";
+import { createModule as createSurfaces, vehicleToTrackData, type SurfacesModule } from "./fx/surfaces";
+import { createModule as createParticles, type ParticlesModule } from "./fx/particles";
 import type { FxState } from "./fx/postfx/types";
+import { createModule as createCarsFx, type CarsModule } from "./fx/cars";
+import { createModule as createStreetlampsFx } from "./fx/streetlamps";
+import type { FxModule } from "./fx/streetlamps/types";
 import { RaceAudio } from "./audio/raceAudio";
 import { defaultTrack, lightingFor, type TimeOfDay, type Weather } from "./sim/conditions";
 import { RaceSession, type RaceMode, type RaceSnapshot } from "./game/race";
@@ -90,12 +97,18 @@ let atmosphere: AtmosphereStats | null = null;
 let crowd: ReturnType<typeof createCrowd> | null = null;
 let dressing: DressingModule | null = null;
 let postfx: PostfxModule | null = null;
+let carsFx: CarsModule | null = null;
+let streetlampsFx: FxModule | null = null;
 let materialsFx: MaterialsModule | null = null;
 let lighting: LightingModule | null = null;
+let surfacesFx: SurfacesModule | null = null;
+let particlesFx: ParticlesModule | null = null;
 let skyline: SkylineModule | null = null;
 let cityQuality: GraphicsQuality | undefined;
 let activeCircuit: string | null = null;
 const audio = new RaceAudio();
+const createCarView = createBoxCarView;
+installHeroCarFactory();
 
 function skylineState(inMenu: boolean) {
   return {
@@ -144,6 +157,8 @@ function featureFlags() {
 
 function clearCars(): void {
   if (!view) return;
+  carsFx?.dispose();
+  carsFx = null;
   for (const car of carViews) {
     view.scene.remove(car.group);
     disposeObject(car.group);
@@ -159,6 +174,30 @@ function clearCars(): void {
     effects.dispose();
     effects = null;
   }
+}
+
+// Lamps belong to the city, which the menu and the race share. Cars belong to the car views.
+function bindCarsAndLamps(): void {
+  const ctx = { THREE, ...view, quality: settings.graphics };
+  streetlampsFx ??= createStreetlampsFx(ctx);
+  carsFx?.dispose();
+  carsFx = createCarsFx(ctx);
+  carsFx.attach(carViews, ghostView);
+}
+
+function updateCarsAndLamps(dt: number): void {
+  const state = {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather: session?.weather ?? settings.weather,
+    wetness: session?.track.wetness ?? defaultTrack(settings.weather).wetness,
+    cameraMode,
+    speedKmh: session?.telemetry().speedKmh ?? 0,
+    inReplay: screen === "replay",
+    inMenu: screen === "menu" || screen === "settings",
+    streetGlow: atmosphere?.streetGlow,
+  };
+  carsFx?.update(dt, state);
+  streetlampsFx?.update(dt, state);
 }
 
 function dressingCircuit(world: RaceSession["world"]): string | null {
@@ -231,25 +270,36 @@ function attachPostfx(): void {
 // Viewpoints and flyover move the camera, so shadows and sky are fitted afterwards. Fitting them
 // resets the projection, so the skyline mirrors it again before anything is drawn.
 function updateView(dt: number, inMenu: boolean): void {
-  crowd?.update(dt);
+  crowd?.update(dt, view.camera, dressing?.detail());
   skyline?.update(dt, skylineState(inMenu));
   lighting?.update(dt, lightingState());
   skyline?.alignCamera();
 }
 
-let frameStats = { calls: 0, triangles: 0 };
+// The benchmark advances the race once per presentation, independent of GPU speed.
+const perfWindow = window as Window & { __PERF_GPU__?: boolean; __PERF_FIXED__?: boolean };
+const emptyFrame = { calls: 0, triangles: 0, textures: 0, programs: 0, gpuMs: null as number | null, gpuPending: false };
+let frameStats = emptyFrame;
+let gpuTimer: ReturnType<typeof createGpuTimer> | null = null;
 
 function presentScene(): void {
   const info = view.renderer.info;
   const autoReset = info.autoReset;
   info.autoReset = false;
   info.reset();
+  const stats = { ...emptyFrame };
+  if (gpuTimer === null && perfWindow.__PERF_GPU__) {
+    gpuTimer = createGpuTimer(view.renderer.getContext() as WebGL2RenderingContext);
+  }
+  const endTimer = gpuTimer?.(stats);
   try {
     lighting?.preRender();
     if (postfx) postfx.render();
     else view.renderer.render(view.scene, view.camera);
-    frameStats = { calls: info.render.calls, triangles: info.render.triangles };
+    frameStats = Object.assign(stats, { calls: info.render.calls, triangles: info.render.triangles,
+      textures: info.memory.textures, programs: info.programs?.length ?? 0 });
   } finally {
+    endTimer?.();
     info.autoReset = autoReset;
   }
 }
@@ -288,6 +338,7 @@ function replaceView(world: RaceSession["world"]): void {
     // The menu preview and the race share static geometry, textures and GPU programs.
     view.camera.fov = 62;
     view.camera.updateProjectionMatrix();
+    bindHeroCarRuntime({ renderer: view.renderer, camera: view.camera });
     return;
   }
   activeCircuit = circuit;
@@ -295,18 +346,76 @@ function replaceView(world: RaceSession["world"]): void {
   const renderer = view?.renderer;
   materialsFx?.dispose();
   materialsFx = null;
+  streetlampsFx?.dispose();
+  streetlampsFx = null;
   crowd?.dispose();
   crowd = null;
   dressing?.dispose();
   lighting?.dispose();
   lighting = null;
+  surfacesFx?.dispose();
+  surfacesFx = null;
+  particlesFx?.dispose();
+  particlesFx = null;
   skyline?.dispose();
   skyline = null;
   dressing = null;
   if (view) disposeScene(view);
   view = createScene(world, settings.graphics, renderer);
+  bindHeroCarRuntime({ renderer: view.renderer, camera: view.camera });
   attachDressing(world);
   attachSkyline();
+}
+
+function surfacesState(speedKmh: number, inMenu: boolean) {
+  const weather = session?.weather ?? settings.weather;
+  const track = session?.track ?? defaultTrack(weather);
+  return {
+    timeOfDay: session?.timeOfDay ?? settings.timeOfDay,
+    weather,
+    wetness: track.wetness,
+    snowCover: track.snowCover,
+    cameraMode,
+    speedKmh,
+    inReplay: screen === "replay",
+    inMenu,
+  };
+}
+
+function bindParticles(): void {
+  if (particlesFx || !view) return;
+  particlesFx = createParticles({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
+
+function bindSurfaces(): void {
+  if (surfacesFx || !view) return;
+  surfacesFx = createSurfaces({
+    THREE,
+    scene: view.scene,
+    camera: view.camera,
+    renderer: view.renderer,
+    sun: view.sun,
+    hemi: view.hemi,
+    city: view.city,
+    quality: settings.graphics,
+  });
+}
+
+function stampSurfaceWheels(): void {
+  if (!surfacesFx || !session) return;
+  surfacesFx.stampWheels(session.allTelemetry().map((car) => vehicleToTrackData(
+    car.telemetry.wheels,
+    yawFromQuat(car.telemetry.orientation),
+  )));
 }
 
 function bindMaterials(): void {
@@ -360,11 +469,14 @@ function rebuildScene(next: RaceSession): void {
     });
     view.scene.add(ghostView.group);
   }
+  bindCarsAndLamps();
   cameraSnap = true;
   cameraLocked = false;
   attachPostfx();
   bindMaterials();
   bindLighting();
+  bindSurfaces();
+  bindParticles();
 }
 
 function showMenuWorld(): void {
@@ -399,8 +511,11 @@ function showMenuWorld(): void {
   const rightZ = -Math.sin(yaw);
   view.camera.position.set(pose.position.x - forwardX * 9, 3.6, pose.position.z - forwardZ * 9);
   view.camera.lookAt(pose.position.x + rightX * 7, 1.1, pose.position.z + rightZ * 7);
+  bindCarsAndLamps();
   bindMaterials();
   bindLighting();
+  bindSurfaces();
+  bindParticles();
   menuWorldReady = true;
   attachPostfx();
 }
@@ -493,6 +608,7 @@ hud.addEventListener("click", (event) => {
   }
   if (action === "restart" && session) {
     session.restart();
+    carsFx?.restart();
     screen = "race";
     cameraSnap = true;
   }
@@ -649,6 +765,7 @@ function syncViews(dt: number): void {
       if (!viewCar) return;
       viewCar.group.position.set(car.x, car.y, car.z);
       viewCar.group.rotation.set(0, car.yaw, 0);
+      viewCar.rig.replaySpeed = car.speedKmh / 3.6;
     });
     return;
   }
@@ -686,6 +803,9 @@ function updatePresentation(dt: number, telemetry: VehicleTelemetry): void {
     dt,
   );
   materialsFx?.update(dt, materialsState(telemetry.speedKmh, session.track.wetness, false, screen === "replay"));
+  surfacesFx?.update(dt, surfacesState(telemetry.speedKmh, false));
+  stampSurfaceWheels();
+  particlesFx?.update(dt, surfacesState(telemetry.speedKmh, false), session.allTelemetry().map((car) => car.telemetry));
   const slip = telemetry.wheels.reduce((sum, wheel) => sum + Math.hypot(wheel.slipRatio, Math.tan(wheel.slipAngle)), 0) / 4;
   audio.update({
     rpm: telemetry.rpm,
@@ -783,13 +903,18 @@ function frame(now: number): void {
 }
 
 function drawFrame(now: number): void {
-  const dt = Math.min(1, Math.max(0, (now - last) / 1000));
+  const dt = perfWindow.__PERF_FIXED__ ? 1 / 30 : Math.min(1, Math.max(0, (now - last) / 1000));
+  if (perfWindow.__PERF_FIXED__) simulate(dt);
   last = now;
   if (screen === "menu" || screen === "settings") {
     showMenuWorld();
     effects?.update([], defaultTrack(settings.weather), view.camera.position, dt);
     dressing?.update(dt, dressingState());
+    updateCarsAndLamps(dt);
     materialsFx?.update(dt, materialsState(0, defaultTrack(settings.weather).wetness, true, false));
+    surfacesFx?.update(dt, surfacesState(0, true));
+    particlesFx?.update(dt, surfacesState(0, true), []);
+    updateHeroCars();
     updateView(dt, true);
     postfx?.update(dt, currentFxState());
     presentScene();
@@ -805,7 +930,9 @@ function drawFrame(now: number): void {
   syncViews(dt);
   if (!cameraLocked) placeCamera(telemetry, dt);
   updatePresentation(dt, telemetry);
+  updateHeroCars();
   dressing?.update(dt, dressingState());
+  updateCarsAndLamps(dt);
   updateView(dt, false);
   postfx?.update(dt, currentFxState(telemetry.speedKmh));
   if (screen === "replay" && paintedScreen === "replay") {
@@ -818,6 +945,7 @@ function drawFrame(now: number): void {
 
 // Moves the race up to the present, and the camera with it.
 function catchUp(now: number): void {
+  if (perfWindow.__PERF_FIXED__) return;
   const elapsed = Math.min(MAX_CATCHUP_STEPS * SIM_DT, Math.max(0, (now - lastSim) / 1000));
   lastSim = now;
   simulate(elapsed);
@@ -856,7 +984,7 @@ export interface RaceTestHook {
   setAssists: (assists: { abs?: boolean; tractionControl?: boolean; stabilityControl?: boolean }) => void;
   setCamera: (mode: CameraMode) => void;
   lookAt: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => void;
-  renderStats: () => { calls: number; triangles: number };
+  renderStats: () => typeof frameStats;
   graphics: () => { quality: string; pixelRatio: number; fogFar: number; shadows: boolean; particles: number; streetLights: number };
   setWeather: (weather: Weather) => void;
   setTimeOfDay: (time: TimeOfDay) => void;
@@ -897,7 +1025,9 @@ const hook: RaceTestHook = {
     syncViews(1 / 60);
     cameraSnap = true;
     if (!cameraLocked) placeCamera(session.telemetry(), 1 / 60);
+    updateHeroCars();
     paint();
+    updateCarsAndLamps(1 / 60);
     updateView(1 / 60, !session);
     postfx?.update(1 / 60, currentFxState(session.telemetry().speedKmh));
     presentScene();
@@ -1017,7 +1147,11 @@ window.addEventListener("resize", () => {
   lighting?.resize(window.innerWidth, window.innerHeight);
   dressing?.resize(window.innerWidth, window.innerHeight);
   postfx?.resize(window.innerWidth, window.innerHeight);
+  carsFx?.resize(window.innerWidth, window.innerHeight);
+  streetlampsFx?.resize(window.innerWidth, window.innerHeight);
   materialsFx?.resize(window.innerWidth, window.innerHeight);
+  surfacesFx?.resize(window.innerWidth, window.innerHeight);
+  particlesFx?.resize(window.innerWidth, window.innerHeight);
 });
 try {
   showMenuWorld();

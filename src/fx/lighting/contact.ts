@@ -36,17 +36,35 @@ void main() {
 `;
 
 const part = new THREE.Box3();
+const carInverse = new THREE.Matrix4();
+const localMatrix = new THREE.Matrix4();
 
-/** Bounds of the body panels in the car's own axes. Wheels are placed later, by the first sync. */
+function shownUnder(object: THREE.Object3D, root: THREE.Object3D): boolean {
+  let node: THREE.Object3D | null = object;
+  while (node) {
+    if (!node.visible) return false;
+    if (node === root) return true;
+    node = node.parent;
+  }
+  return false;
+}
+
+/** Bounds of the visible body panels in the car's own axes, including nested hero lods. */
 function bodyBounds(car: THREE.Object3D): THREE.Box3 {
   const box = new THREE.Box3();
-  for (const child of car.children) {
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh) continue;
+  car.updateMatrixWorld(true);
+  carInverse.copy(car.matrixWorld).invert();
+  car.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry || !shownUnder(mesh, car)) return;
+    // Box-car wheels stay at a stale spawn pose until the first sync. Hero meshes are nested and tagged.
+    if (mesh.parent !== car && !mesh.userData.herocar) return;
     if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-    mesh.updateMatrix();
-    box.union(part.copy(mesh.geometry.boundingBox!).applyMatrix4(mesh.matrix));
-  }
+    if (!mesh.geometry.boundingBox) return;
+    localMatrix.copy(carInverse).multiply(mesh.matrixWorld);
+    part.copy(mesh.geometry.boundingBox).applyMatrix4(localMatrix);
+    box.union(part);
+  });
   return box;
 }
 
@@ -81,7 +99,6 @@ export function createContactShadows(scene: THREE.Scene): ContactShadows {
   mesh.visible = false;
   scene.add(mesh);
 
-  const bounds = new WeakMap<THREE.Object3D, THREE.Box3>();
   const center = new THREE.Vector3();
   const forward = new THREE.Vector3();
   const size = new THREE.Vector3();
@@ -96,12 +113,8 @@ export function createContactShadows(scene: THREE.Scene): ContactShadows {
       if (on) {
         for (const car of scene.children) {
           if (car.userData.kind !== "car" || !car.visible || count >= MAX_CARS) continue;
-          let box = bounds.get(car);
-          if (!box) {
-            box = bodyBounds(car);
-            if (box.isEmpty()) continue;
-            bounds.set(car, box);
-          }
+          const box = bodyBounds(car);
+          if (box.isEmpty()) continue;
           const lift = car.position.y + box.min.y;
           box.getCenter(center).applyQuaternion(car.quaternion).add(car.position);
           forward.set(0, 0, 1).applyQuaternion(car.quaternion);

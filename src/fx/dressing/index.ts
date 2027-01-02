@@ -1,6 +1,6 @@
 import { softwareRenderer } from "../../render/software";
 import * as THREE from "three";
-import { ChunkedLayer } from "./instancing";
+import { ChunkedLayer, type LayerOptions } from "./instancing";
 import {
   barrierGeometry,
   benchGeometry,
@@ -18,11 +18,15 @@ import {
   broadleafTreeGeometry,
   foliageMaterial,
   impostorMaterial,
+  treeCard,
+  treeCardMaterial,
   treeImpostorGeometry,
 } from "./trees";
+import { detailScale, type Detail } from "./lod";
 import { buildRailBridges } from "./bridges";
 import { buildStreetcars, updateStreetcars, type StreetcarAgent } from "./streetcars";
 import { planDressing, type DressingPlan } from "./place";
+import { views } from "./atlas";
 import { buildParks } from "./parks";
 import { buildRail, updateTrains, type TrainAgent } from "./rail";
 import { buildStreets } from "./streets";
@@ -44,6 +48,7 @@ export interface DressingModule extends FxModule {
   setCircuit(circuitId: string | null): void;
   stats(): DressingStats;
   plan(): DressingPlan;
+  detail(): Detail | null;
 }
 
 function metalMaterial(): THREE.MeshStandardMaterial {
@@ -60,13 +65,47 @@ function concreteMaterial(): THREE.MeshStandardMaterial {
 
 
 const PROP_LOD = 140;
+const PROP_NEAR = 90;
+// Range for cars and streetcars, which stay visible further than props on software renderers.
+const VEHICLE_RANGE = 900;
+
+// Distance at which each prop is down to a pixel or two.
+const REACH = {
+  streetlights: 1400,
+  lamps: 900,
+  signals: 900,
+  hydrants: 350,
+  benches: 450,
+  bins: 350,
+  shelters: 900,
+  barriers: 1100,
+  cones: 350,
+  fences: 1100,
+};
+
+function propLayer(options: LayerOptions, reach: number): ChunkedLayer {
+  const { geometry, material, lodGeometry, lodMaterial } = options;
+  const detail = [{ geometry, material, cut: lodGeometry ? PROP_NEAR : reach }];
+  if (lodGeometry) detail.push({ geometry: lodGeometry, material: lodMaterial ?? material, cut: reach });
+  return new ChunkedLayer({ ...options, detail });
+}
 
 function treeLayer(species: number): ChunkedLayer {
+  const geometry = broadleafTreeGeometry(species, "high");
+  const lodGeometry = broadleafTreeGeometry(species, "low");
+  const material = foliageMaterial();
   return new ChunkedLayer({
     name: `dressing-trees-${species}`,
-    geometry: broadleafTreeGeometry(species, "high"),
-    lodGeometry: broadleafTreeGeometry(species, "low"),
-    material: foliageMaterial(),
+    geometry,
+    lodGeometry,
+    material,
+    crossfade: true,
+    detailCell: 1640,
+    detail: [
+      { geometry, material, cut: 110 },
+      { geometry: lodGeometry, material, cut: 220 },
+      { geometry: treeCard(species), material: treeCardMaterial(), cut: 2400, card: true, views },
+    ],
     surface: "foliage",
     kind: "vegetation",
     lodDistance: 150,
@@ -95,6 +134,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
   let circuitId = initialCircuit;
   let toggles: DressingToggles = loadToggles();
   let plan: DressingPlan;
+  let plansFor = "";
+  const plans = new Map<boolean, DressingPlan>();
   let time = 0;
   let trains: TrainAgent[] = [];
   let trainMesh: THREE.InstancedMesh | null = null;
@@ -114,7 +155,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
   let sailMesh: THREE.InstancedMesh | null = null;
 
   const layers: Record<string, ChunkedLayer> = {
-    streetlights: new ChunkedLayer({
+    streetlights: propLayer({
       name: "dressing-streetlights",
       geometry: streetlightGeometry("high"),
       lodGeometry: streetlightGeometry("low"),
@@ -122,8 +163,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: paintedMetalMaterial(),
       surface: "metal",
       kind: "prop",
-    }),
-    lamps: new ChunkedLayer({
+    }, REACH.streetlights),
+    lamps: propLayer({
       name: "dressing-lamps",
       geometry: lampGeometry(),
       material: new THREE.MeshStandardMaterial({
@@ -134,8 +175,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       }),
       surface: "emissive",
       kind: "prop",
-    }),
-    signals: new ChunkedLayer({
+    }, REACH.lamps),
+    signals: propLayer({
       name: "dressing-signals",
       geometry: signalGeometry("high"),
       lodGeometry: signalGeometry("low"),
@@ -143,8 +184,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: paintedMetalMaterial(),
       surface: "metal",
       kind: "prop",
-    }),
-    hydrants: new ChunkedLayer({
+    }, REACH.signals),
+    hydrants: propLayer({
       name: "dressing-hydrants",
       geometry: hydrantGeometry("high"),
       lodGeometry: hydrantGeometry("low"),
@@ -152,8 +193,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: paintedMetalMaterial(),
       surface: "metal",
       kind: "prop",
-    }),
-    benches: new ChunkedLayer({
+    }, REACH.hydrants),
+    benches: propLayer({
       name: "dressing-benches",
       geometry: benchGeometry("high"),
       lodGeometry: benchGeometry("low"),
@@ -163,8 +204,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       kind: "prop",
       varyColor: true,
       tintMode: "prop",
-    }),
-    bins: new ChunkedLayer({
+    }, REACH.benches),
+    bins: propLayer({
       name: "dressing-bins",
       geometry: binGeometry("high"),
       lodGeometry: binGeometry("low"),
@@ -172,8 +213,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: paintedMetalMaterial(),
       surface: "metal",
       kind: "prop",
-    }),
-    shelters: new ChunkedLayer({
+    }, REACH.bins),
+    shelters: propLayer({
       name: "dressing-shelters",
       geometry: shelterGeometry("high"),
       lodGeometry: shelterGeometry("low"),
@@ -181,7 +222,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: metalMaterial(),
       surface: "glass",
       kind: "prop",
-    }),
+    }, REACH.shelters),
     trees0: treeLayer(0),
     trees1: treeLayer(1),
     trees2: treeLayer(2),
@@ -195,7 +236,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       minDistance: 420,
       varyColor: true,
     }),
-    barriers: new ChunkedLayer({
+    barriers: propLayer({
       name: "dressing-barriers",
       geometry: barrierGeometry("high"),
       lodGeometry: barrierGeometry("low"),
@@ -203,8 +244,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: concreteMaterial(),
       surface: "plastic",
       kind: "prop",
-    }),
-    cones: new ChunkedLayer({
+    }, REACH.barriers),
+    cones: propLayer({
       name: "dressing-cones",
       geometry: coneGeometry("high"),
       lodGeometry: coneGeometry("low"),
@@ -212,8 +253,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: concreteMaterial(),
       surface: "plastic",
       kind: "prop",
-    }),
-    fences: new ChunkedLayer({
+    }, REACH.cones),
+    fences: propLayer({
       name: "dressing-fences",
       geometry: fenceGeometry("high"),
       lodGeometry: fenceGeometry("low"),
@@ -221,7 +262,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       material: paintedMetalMaterial(),
       surface: "metal",
       kind: "prop",
-    }),
+    }, REACH.fences),
   };
 
   for (const layer of Object.values(layers)) root.add(layer.group);
@@ -237,6 +278,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     }));
 
   function applyPlan(): void {
+    const detailed = toggles.enabled.lod;
+    for (const layer of Object.values(layers)) layer.setDetailed(detailed);
     layers.streetlights?.setPlacements(plan.streetlights);
     layers.lamps?.setPlacements(quality === "low" ? [] : lampPlacements(plan.streetlights));
     layers.signals?.setPlacements(plan.signals);
@@ -247,7 +290,8 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     for (let species = 0; species < 4; species++) {
       layers[`trees${species}`]?.setPlacements(plan.trees.filter((item) => item.variant % 4 === species));
     }
-    layers.treeImpostors?.setPlacements(plan.trees);
+    // Each tree layer carries its own cards while detail levels are on.
+    layers.treeImpostors?.setPlacements(detailed ? [] : plan.trees);
     layers.barriers?.setPlacements(plan.barriers);
     layers.cones?.setPlacements(plan.cones);
     layers.fences?.setPlacements(plan.fences);
@@ -318,9 +362,19 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     if (bridges) bridges.visible = toggles.enabled.rail;
   }
 
-  function rebuildAll(): void {
-    plan = planDressing(quality, circuitId);
+  // The baseline keeps its original planting.
+  function replan(): void {
+    const key = `${quality}|${circuitId}`;
+    if (key !== plansFor) plans.clear();
+    plansFor = key;
+    const dense = toggles.enabled.lod;
+    plan = plans.get(dense) ?? planDressing(quality, circuitId, undefined, dense);
+    plans.set(dense, plan);
     applyPlan();
+  }
+
+  function rebuildAll(): void {
+    replan();
     rebuildStatic();
   }
 
@@ -332,7 +386,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
 
   function replacePropLayer(
     key: "streetlights" | "hydrants" | "benches" | "bins",
-    options: ConstructorParameters<typeof ChunkedLayer>[0],
+    options: LayerOptions,
   ): void {
     const previous = layers[key];
     const enabled = previous ? previous.group.visible : true;
@@ -340,7 +394,7 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       root.remove(previous.group);
       previous.dispose();
     }
-    const layer = new ChunkedLayer(options);
+    const layer = propLayer(options, REACH[key]);
     layer.setQuality(quality);
     layer.setEnabled(key === "streetlights" || key === "hydrants" || key === "benches" || key === "bins" ? toggles.enabled.instancing : enabled);
     layers[key] = layer;
@@ -402,7 +456,15 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     module.setEnabled(feature, on);
   });
 
+  const software = softwareRenderer(ctx.renderer);
+  const range = software ? 200 : Infinity;
+  const detail: Detail = { range, scale: 1 };
+
   const api = {
+    /** Shows every tree at one level, or none below zero. Null returns to normal. */
+    forceLevel(level: number | null) {
+      for (let species = 0; species < 4; species++) layers[`trees${species}`]!.forceLevel(level);
+    },
     setEnabled(featureId: string, on: boolean) {
       module.setEnabled(featureId, on);
     },
@@ -423,13 +485,28 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
   host.__fx = host.__fx ?? {};
   host.__fx.dressing = api;
 
+  function currentDetail(): Detail | null {
+    if (!toggles.enabled.lod) return null;
+    detail.range = range;
+    detail.scale = detailScale(quality, software);
+    return detail;
+  }
+
+  function vehicles(): Detail | null {
+    const current = currentDetail();
+    if (current) current.range = software ? 300 : VEHICLE_RANGE * current.scale;
+    return current;
+  }
+
   const module: DressingModule = {
     id: "dressing",
     features: FEATURES.map((feature) => ({ id: feature.id, label: feature.label })),
     setEnabled(featureId, on) {
       if (!(featureId in toggles.enabled)) return;
+      const changed = toggles.enabled[featureId as FeatureId] !== on;
       toggles.enabled[featureId as FeatureId] = on;
       saveToggles(toggles);
+      if (featureId === "lod" && changed) replan();
       applyVisibility();
       const input = typeof panel.querySelector === "function"
         ? panel.querySelector<HTMLInputElement>(`input[data-feature="${featureId}"]`)
@@ -448,11 +525,11 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
     },
     update(dt, state: DressingState) {
       time += dt;
-      for (const layer of Object.values(layers)) layer.update(ctx.camera, softwareRenderer(ctx.renderer) ? 200 : Infinity);
+      for (const layer of Object.values(layers)) layer.update(ctx.camera, range);
       if (toggles.enabled.rail) updateTrains(trains, trainMesh, dt);
       if (toggles.enabled.waterfront) updateBoats(boats, boatMesh ?? sailMesh, time);
-      if (toggles.enabled.traffic) updateTraffic(traffic, trafficMesh, dt, ctx.camera);
-      if (toggles.enabled.traffic) updateStreetcars(streetcars, streetcarMesh, dt);
+      if (toggles.enabled.traffic) updateTraffic(traffic, trafficMesh, dt, ctx.camera, vehicles());
+      if (toggles.enabled.traffic) updateStreetcars(streetcars, streetcarMesh, dt, ctx.camera, vehicles());
       const lampLayer = layers.lamps;
       const glow = state.timeOfDay === "night" ? 1.4 : state.timeOfDay === "dusk" ? 0.7 : 0.08;
       lampLayer?.group.traverse((node) => {
@@ -487,8 +564,13 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
       let chunks = 0;
       let visibleChunks = 0;
       let triangles = 0;
+      const lod = { near: 0, mid: 0, impostor: 0 };
       for (const layer of Object.values(layers)) {
         const stats = layer.stats();
+        const [near, mid, impostor] = layer.levelCounts();
+        lod.near += near;
+        lod.mid += mid;
+        lod.impostor += impostor;
         instances += stats.instances;
         visibleInstances += layer.visibleInstances;
         drawCalls += stats.drawCalls;
@@ -513,9 +595,11 @@ export function createModule(ctx: DressingContext, initialCircuit: string | null
         chunks,
         visibleChunks,
         triangles: Math.round(triangles),
+        lod,
         hash: plan.hash,
       };
     },
+    detail: currentDetail,
     plan() {
       return plan;
     },

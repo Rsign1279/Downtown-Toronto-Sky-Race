@@ -15,6 +15,7 @@ const grangePark = [-980, 39, 745, -938, 5, 822];
 const shots = {
   "crowd.enabled": {},
   "dressing.instancing": {},
+  "dressing.lod": { pose: grangePark },
   "dressing.streets": { pose: [-560, 15, 197, -530, 0, 206] },
   "dressing.vegetation": { pose: grangePark },
   "dressing.rail": { pose: [-1200, 28, -405, -1120, 0, -383] },
@@ -27,8 +28,17 @@ const shots = {
   "materials.imperfections": {},
   "materials.sss": { pose: [-947, 1.5, 775, -943.5, 8, 769] },
   "materials.bevels": {},
+  "surfaces.normals": {},
+  "surfaces.roughness": { time: "dusk", weather: "rain", warm: 4 },
+  "surfaces.ao": {},
+  "surfaces.noise": { weather: "snow", warm: 12 },
+  "surfaces.layers": { weather: "snow", warm: 12 },
+  "surfaces.weatherPolish": { time: "dusk", weather: "rain", warm: 4 },
   "postfx.dof": { pose: [-11, 1.35, 364.45, -7.84, 0.95, 364.84] },
-  "postfx.grading": {},
+  "postfx.grading": { grading: true },
+  "postfx.grain": { grading: true, look: "film", quality: "medium", pairTolerance: 1 },
+  "postfx.vignette": { grading: true, look: "film", quality: "medium", pose: [-80, 280, 620, -260, 70, -40] },
+  "postfx.ssr": { time: "dusk", weather: "rain" },
   "lighting.reflections": { time: "dusk", weather: "rain" },
   "postfx.bloom": { time: "night" },
   "postfx.volumetrics": { time: "night", weather: "rain" },
@@ -36,6 +46,18 @@ const shots = {
   "skyline.landmarks": { view: "cn-rogers" },
   "skyline.facades": { view: "aerial-core-lake", time: "night" },
   "skyline.viewpoints": { view: "harbour-panorama" },
+  "cars.bodies": {},
+  "cars.reflections": { pose: [-10.8, 1.9, 363.4, -6.6, 0.6, 365.6] },
+  "cars.contactShadow": {},
+  "cars.layeredPaint": { pose: [-10.8, 1.9, 363.4, -6.6, 0.6, 365.6] },
+  "herocar.enabled": { pose: [-10.8, 1.9, 363.4, -6.6, 0.6, 365.6] },
+  "streetlamps.fixtures": {},
+  "streetlamps.glow": { time: "night" },
+  "particles.weatherParticles": { weather: "rain", quality: "medium", spawn: 12 },
+  // Moving-car shots run near the end so earlier static shots keep the same start pose.
+  "particles.wheelSpray": { weather: "rain", quality: "medium", drive: 220, spawn: 12 },
+  "postfx.motionBlur": { time: "night", quality: "medium", drive: 220, pan: true },
+  // Last, because the flyover keeps the camera once it is on.
   "skyline.flyover": {},
 };
 
@@ -43,11 +65,14 @@ const shots = {
 // Reading the canvas in the same task avoids WebGL buffer discard and excludes DOM overlays.
 function installClock() {
   let seed = 42;
+  let clock = 1000;
   Math.random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 2 ** 32;
-  performance.now = () => 1000;
+  window.reseedRandom = () => { seed = 42; };
+  performance.now = () => clock;
   let queue = [];
   window.requestAnimationFrame = callback => queue.push(callback);
-  window.present = () => {
+  window.present = (dtMs = 0) => {
+    if (dtMs > 0) clock += dtMs;
     const game = window.__RACE_TEST__;
     const previous = game.renderStats();
     for (let i = 0; i < 3; i++) {
@@ -63,6 +88,7 @@ function installClock() {
 function initialize() {
   window.present();
   window.__RACE_TEST__.start("time-trial");
+  window.__visualBaseQuality = window.__RACE_TEST__.graphics().quality;
   const fx = window.__fx;
   fx.postfx.setDofMode("cinematic");
   window.present();
@@ -82,23 +108,59 @@ function initialize() {
   });
 }
 
+function prepare({ shot }) {
+  const game = window.__RACE_TEST__;
+  const { time = "day", weather = "dry", drive = 0, warm = 0, quality } = shot;
+  const targetQuality = quality ?? window.__visualBaseQuality;
+  if (game.graphics().quality !== targetQuality) game.setGraphics(targetQuality);
+  game.setWeather(weather);
+  game.setTimeOfDay(time);
+  game.setCamera("chase");
+  if (drive > 0 && !window.__visualDriven) {
+    window.__visualDriven = true;
+    game.drivePlayer(true);
+    game.step(drive);
+    game.drivePlayer(false);
+  }
+  for (let i = 0; i < warm; i++) window.present(100);
+}
+
 function capture({ name, shot, on }) {
   const game = window.__RACE_TEST__;
   const fx = window.__fx;
   const [lane, id] = name.split(".");
-  const { time = "day", weather = "dry", pose, view = null } = shot;
+  const { time = "day", weather = "dry", pose, view = null, grading = false, look, pan = false, quality, spawn = 0 } = shot;
+  const targetQuality = quality ?? window.__visualBaseQuality;
+  if (game.graphics().quality !== targetQuality) game.setGraphics(targetQuality);
   game.setWeather(weather);
   game.setTimeOfDay(time);
   game.setCamera("chase");
   if (pose) game.lookAt(...pose);
   fx.skyline.setViewpoint(view);
   // Keep adaptive exposure from carrying the previous camera into a new pair.
-  if (name !== "postfx.grading") fx.postfx.setEnabled("grading", false);
+  fx.postfx.setEnabled("grading", Boolean(grading));
+  if (look) fx.postfx.setLook(look);
   if (name === "crowd.enabled") fx.crowd.setEnabled(on);
+  else if (name === "herocar.enabled") fx.herocar.setEnabled(on);
   else if (name === "skyline.flyover") fx.skyline.setFlyover(on);
   else fx[lane].setEnabled(id, on);
-  window.present();
-  window.present();
+  if (pan) {
+    const { position: p, orientation: q } = game.getState();
+    const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x));
+    const s = Math.sin(yaw);
+    const c = Math.cos(yaw);
+    const back = (dist) => [p.x - s * dist, p.y + 2.2, p.z - c * dist];
+    const ahead = [p.x + s * 10, p.y + 0.8, p.z + c * 10];
+    game.lookAt(...back(8.2), ...ahead);
+    window.present(33);
+    game.lookAt(...back(5.4), ...ahead);
+    window.present(33);
+  } else if (spawn > 0) {
+    for (let i = 0; i < spawn; i++) window.present(33);
+  } else {
+    window.present();
+    window.present();
+  }
   return document.querySelector("#view").toDataURL().split(",")[1];
 }
 
@@ -125,17 +187,41 @@ async function recordProof(page) {
     "-frames:v", "120", "-c:v", "libx264", "-pix_fmt", "yuv420p", dir + "/crowd.mp4"]);
 }
 
+// Models are still being unpacked after the last request. Waits until what is in the scene holds still for two
+// seconds. No frame is drawn meanwhile, so every run goes on from the same frame count.
+async function propsPlaced(page) {
+  const placed = () => page.evaluate(() => JSON.stringify([
+    window.__fx.dressing.stats(),
+    window.__fx.materials.stats(),
+    window.__fx.herocar?.stats().ready ?? true,
+  ]));
+  let last = await placed();
+  for (let quiet = 0, tries = 0; quiet < 4; tries++) {
+    if (tries > 120) throw new Error("The scene never stopped loading");
+    await page.waitForTimeout(500);
+    const now = await placed();
+    const ready = await page.evaluate(() => window.__fx.herocar?.stats().ready ?? true);
+    quiet = ready && now === last ? quiet + 1 : 0;
+    last = now;
+  }
+}
+
 async function checkShots(page, failures) {
   const pending = new Map();
   await mkdir(output, { recursive: true });
+  // Props that load after the first frame keep stale shadows until the camera moves, so a slow machine would
+  // start from a different picture. One unused look from somewhere else brings every start to the same state.
+  const elsewhere = "dressing.streets";
+  await page.evaluate(capture, { name: elsewhere, shot: shots[elsewhere], on: true });
   for (const [name, shot] of Object.entries(shots)) {
+    if (shot.drive || shot.warm || shot.quality) await page.evaluate(prepare, { shot });
     let off;
     for (const on of [false, true]) {
       const file = name + (on ? "-on.png" : "-off.png");
       const actual = Buffer.from(await page.evaluate(capture, { name, shot, on }), "base64");
       if (!on) off = actual;
       else {
-        const pair = compare(actual, off);
+        const pair = compare(actual, off, shot.pairTolerance);
         console.log(name, pair.changed, "pixels between states");
         if (pair.pass) failures.push("Insufficient visual difference for " + name);
       }
@@ -184,6 +270,8 @@ try {
     throw new Error("Update visual shot list for runtime switches: " + inventory.join(", "));
   }
   await page.waitForLoadState("networkidle");
+  await propsPlaced(page);
+  await page.evaluate(() => window.reseedRandom());
   if (proof) await recordProof(page);
   else await checkShots(page, failures);
   if (failures.length) throw new Error(failures.join("\n"));

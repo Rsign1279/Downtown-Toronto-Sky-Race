@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { DetailField, type DetailLevel } from "./detail";
+import { detailScale } from "./lod";
 import type { Placement, Quality } from "./types";
 
 const CHUNK = 820;
@@ -31,6 +33,11 @@ export interface LayerOptions {
   castShadow?: boolean;
   varyColor?: boolean;
   tintMode?: "foliage" | "prop";
+  /** Levels used instead of the meshes above while detail levels are on. */
+  detail?: Omit<DetailLevel, "name">[];
+  crossfade?: boolean;
+  /** Cell size while detail levels are on. Bounds are tight, so larger cells save draw calls. */
+  detailCell?: number;
 }
 
 export class ChunkedLayer {
@@ -40,6 +47,9 @@ export class ChunkedLayer {
   private readonly color = new THREE.Color();
   private quality: Quality = "high";
   private enabled = true;
+  private detailed = false;
+  private field: DetailField | null = null;
+  private forced: number | null = null;
   visibleInstances = 0;
   visibleChunks = 0;
 
@@ -56,9 +66,39 @@ export class ChunkedLayer {
     this.group.visible = on;
   }
 
+  /** Takes effect with the next placements. */
+  setDetailed(on: boolean): void {
+    this.detailed = on;
+  }
+
+  forceLevel(level: number | null): void {
+    this.forced = level;
+    if (this.field) this.field.forced = level;
+  }
+
+  /** Instances drawn by each level: near mesh, low mesh, then facing card. */
+  levelCounts(): [number, number, number] {
+    const counts: [number, number, number] = [0, 0, 0];
+    if (this.enabled) this.field?.counts.forEach((count, i) => counts[i]! += count);
+    return counts;
+  }
+
   setPlacements(items: Placement[]): void {
     this.clearMeshes();
     this.buckets.clear();
+    if (this.detailed && this.options.detail) {
+      this.field = new DetailField(
+        this.group,
+        items,
+        this.options.detail.map((level, i) => ({ ...level, name: `${this.options.name}-${["near", "mid", "far"][i]}` })),
+        this.options.crossfade ?? false,
+        this.options.detailCell ?? CHUNK,
+        (mesh, index, item) => this.writeInstance(mesh, index, item),
+        (mesh) => this.tag(mesh),
+      );
+      this.field.forced = this.forced;
+      return;
+    }
     for (const item of items) {
       const cx = Math.floor(item.x / CHUNK);
       const cz = Math.floor(item.z / CHUNK);
@@ -77,6 +117,12 @@ export class ChunkedLayer {
     this.visibleInstances = 0;
     this.visibleChunks = 0;
     if (!this.enabled) return;
+    if (this.field) {
+      this.field.update(camera.position, range, detailScale(this.quality, Number.isFinite(range)));
+      this.visibleInstances = this.field.shown;
+      this.visibleChunks = this.field.shownCells;
+      return;
+    }
     const cull = this.options.maxDistance ?? (this.quality === "low" ? 720 : this.quality === "medium" ? 1100 : 1650);
     const minDistance = this.options.minDistance ?? 0;
     const lodDistance = this.options.lodDistance ?? 280;
@@ -170,6 +216,15 @@ export class ChunkedLayer {
     let drawCalls = 0;
     let triangles = 0;
     let instances = 0;
+    if (this.field) {
+      const drawn = this.enabled ? this.field.stats() : { drawCalls: 0, triangles: 0 };
+      return {
+        drawCalls: drawn.drawCalls,
+        triangles: Math.round(drawn.triangles),
+        chunks: this.field.cellCount,
+        instances: this.field.instances,
+      };
+    }
     for (const bucket of this.buckets.values()) {
       instances += bucket.items.length;
       if (!this.enabled) continue;
@@ -223,11 +278,7 @@ export class ChunkedLayer {
   ): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
     mesh.name = name;
-    mesh.castShadow = this.options.castShadow ?? false;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = true;
-    mesh.userData.surface = this.options.surface;
-    mesh.userData.kind = this.options.kind;
+    this.tag(mesh);
     items.forEach((item, index) => {
       this.dummy.position.set(item.x, item.y, item.z);
       this.dummy.rotation.set(0, item.yaw, 0);
@@ -256,7 +307,17 @@ export class ChunkedLayer {
     return mesh;
   }
 
+  private tag(mesh: THREE.InstancedMesh): void {
+    mesh.castShadow = this.options.castShadow ?? false;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
+    mesh.userData.surface = this.options.surface;
+    mesh.userData.kind = this.options.kind;
+  }
+
   private clearMeshes(): void {
+    this.field?.dispose();
+    this.field = null;
     for (const bucket of this.buckets.values()) {
       if (bucket.mesh) {
         this.group.remove(bucket.mesh);

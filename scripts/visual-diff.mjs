@@ -6,7 +6,7 @@ export const { PNG } = createRequire(import.meta.url)("playwright-core/lib/utils
 const CHANNEL_TOLERANCE = 8;
 const MAX_CHANGED_RATIO = 0.001;
 
-export function compare(actualBuffer, expectedBuffer) {
+export function compare(actualBuffer, expectedBuffer, tolerance = CHANNEL_TOLERANCE) {
   const actual = PNG.sync.read(actualBuffer);
   const expected = PNG.sync.read(expectedBuffer);
   const width = Math.max(actual.width, expected.width);
@@ -27,7 +27,7 @@ export function compare(actualBuffer, expectedBuffer) {
       const b = 4 * (y * expected.width + x);
       let different = !inActual || !inExpected;
       for (let channel = 0; !different && channel < 4; channel++) {
-        different = Math.abs(actual.data[a + channel] - expected.data[b + channel]) > CHANNEL_TOLERANCE;
+        different = Math.abs(actual.data[a + channel] - expected.data[b + channel]) > tolerance;
       }
 
       // Highlight regressions in red over a muted grayscale reference.

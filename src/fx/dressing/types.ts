@@ -52,6 +52,8 @@ export interface DressingStats {
   chunks: number;
   visibleChunks: number;
   triangles: number;
+  /** Instances at each level of detail, all zero while the levels are off. */
+  lod: { near: number; mid: number; impostor: number };
   hash: string;
 }
 
@@ -71,6 +73,7 @@ export const FEATURES = [
   { id: "rail", label: "Rail corridor" },
   { id: "waterfront", label: "Waterfront" },
   { id: "traffic", label: "Ambient traffic" },
+  { id: "lod", label: "Detail levels and impostors" },
 ] as const;
 
 export type FeatureId = (typeof FEATURES)[number]["id"];

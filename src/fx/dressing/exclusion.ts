@@ -178,3 +178,13 @@ export function insideBuildingFootprint(x: number, z: number, pad = 0.55): boole
   }
   return false;
 }
+
+// At junctions the nearest centreline can belong to the narrower street.
+export function overlapsRoad(x: number, z: number, pad: number): boolean {
+  ensureIndex();
+  for (const id of hash.get(key(x, z)) ?? []) {
+    const road = roads[id]!;
+    if (distToSegment(x, z, road.ax, road.az, road.bx, road.bz) <= road.half + pad) return true;
+  }
+  return false;
+}

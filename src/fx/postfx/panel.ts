@@ -1,4 +1,4 @@
-import type { DofMode, GradeLook, PostfxToggles } from "./types";
+import { FILM_PRESETS, type FilmPreset, type DofMode, type GradeLook, type PostfxToggles } from "./types";
 
 export function mountPanel(
   toggles: PostfxToggles,
@@ -13,6 +13,8 @@ export function mountPanel(
     style.textContent = `
       #postfx-panel {
         position: fixed;
+        max-height: calc(100vh - 32px);
+        overflow: auto;
         right: 16px;
         top: 16px;
         z-index: 4;
@@ -39,17 +41,29 @@ export function mountPanel(
   root.innerHTML = `
     <h2>Post FX</h2>
     <div class="postfx-body">
+      <label><span>Screen space reflections</span><input type="checkbox" data-fx="ssr"/></label>
       <label><span>Bloom</span><input type="checkbox" data-fx="bloom"/></label>
       <label><span>Grading</span><input type="checkbox" data-fx="grading"/></label>
       <label><span>Depth of field</span><input type="checkbox" data-fx="dof"/></label>
+      <label><span>Motion blur</span><input type="checkbox" data-fx="motionBlur"/></label>
+      <label><span>Shutter angle</span><input type="range" min="0" max="360" data-fx="shutterAngle"/></label>
       <label><span>Volumetrics</span><input type="checkbox" data-fx="volumetrics"/></label>
       <label><span>Look</span>
         <select data-fx="look">
           <option value="natural">Natural</option>
           <option value="cinematic">Cinematic</option>
           <option value="vivid">Vivid</option>
+          <option value="film">Film</option>
         </select>
       </label>
+      <div data-film hidden>
+        <label><span>Preset</span><select data-fx="filmPreset">
+          ${Object.entries(FILM_PRESETS).map(([key, name]) => `<option value="${key}">${name}</option>`).join("")}
+        </select></label>
+        <label><span>Film grain</span><input type="checkbox" data-fx="grain"/></label>
+        <label><span>Vignette</span><input type="checkbox" data-fx="vignette"/></label>
+        <small>Grain and vignette apply on medium and high.</small>
+      </div>
       <label><span>DOF mode</span>
         <select data-fx="dofMode">
           <option value="off">Off</option>
@@ -66,9 +80,17 @@ export function mountPanel(
   if (hide) hide.textContent = "Post FX";
 
   const sync = (next: PostfxToggles) => {
+    root.querySelector<HTMLElement>("[data-film]")!.hidden = next.look !== "film";
+    root.querySelector<HTMLSelectElement>('[data-fx="filmPreset"]')!.value = next.filmPreset;
+    for (const id of ["grain", "vignette"] as const) {
+      root.querySelector<HTMLInputElement>(`[data-fx="${id}"]`)!.checked = next[id];
+    }
+    (root.querySelector('[data-fx="ssr"]') as HTMLInputElement).checked = next.ssr;
     (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked = next.bloom;
     (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked = next.grading;
     (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked = next.dof;
+    (root.querySelector('[data-fx="motionBlur"]') as HTMLInputElement).checked = next.motionBlur;
+    (root.querySelector('[data-fx="shutterAngle"]') as HTMLInputElement).valueAsNumber = next.shutterAngle;
     (root.querySelector('[data-fx="volumetrics"]') as HTMLInputElement).checked = next.volumetrics;
     (root.querySelector('[data-fx="look"]') as HTMLSelectElement).value = next.look;
     (root.querySelector('[data-fx="dofMode"]') as HTMLSelectElement).value = next.dofMode;
@@ -76,9 +98,15 @@ export function mountPanel(
   sync(toggles);
 
   const read = (): PostfxToggles => ({
+    filmPreset: root.querySelector<HTMLSelectElement>('[data-fx="filmPreset"]')!.value as FilmPreset,
+    grain: root.querySelector<HTMLInputElement>('[data-fx="grain"]')!.checked,
+    vignette: root.querySelector<HTMLInputElement>('[data-fx="vignette"]')!.checked,
+    ssr: (root.querySelector('[data-fx="ssr"]') as HTMLInputElement).checked,
     bloom: (root.querySelector('[data-fx="bloom"]') as HTMLInputElement).checked,
     grading: (root.querySelector('[data-fx="grading"]') as HTMLInputElement).checked,
     dof: (root.querySelector('[data-fx="dof"]') as HTMLInputElement).checked,
+    motionBlur: (root.querySelector('[data-fx="motionBlur"]') as HTMLInputElement).checked,
+    shutterAngle: (root.querySelector('[data-fx="shutterAngle"]') as HTMLInputElement).valueAsNumber,
     volumetrics: (root.querySelector('[data-fx="volumetrics"]') as HTMLInputElement).checked,
     look: (root.querySelector('[data-fx="look"]') as HTMLSelectElement).value as GradeLook,
     dofMode: (root.querySelector('[data-fx="dofMode"]') as HTMLSelectElement).value as DofMode,

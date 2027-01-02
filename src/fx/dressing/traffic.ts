@@ -3,6 +3,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { CITY } from "../../world/cityData";
 import { polylineLength, samplePolyline } from "./geom";
+import { finishPacked, upload } from "./detail";
+import { selectLevel, type Detail } from "./lod";
 import { DressingRng } from "./rng";
 import { DRESSING_SEED, type Quality } from "./types";
 
@@ -13,6 +15,7 @@ export interface TrafficAgent {
   length: number;
   tint: number;
   lane: number;
+  level?: number;
 }
 
 interface SedanPart {
@@ -252,7 +255,7 @@ function makeInstanced(
   mesh.name = name;
   mesh.userData.surface = "carpaint";
   mesh.userData.kind = "car";
-  mesh.userData.lod = name.includes("lod2") ? "lod2" : "lod1";
+  mesh.userData.lod = name.slice(name.lastIndexOf("-") + 1);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   if (part.tintable) {
     const color = new THREE.Color();
@@ -274,6 +277,11 @@ function attachSedan(group: THREE.Group, fallback: THREE.InstancedMesh, agents: 
   fallback.visible = false;
   for (const part of kit.lod1) group.add(makeInstanced(part, agents.length, "ambient-traffic-lod1", agents));
   for (const part of kit.lod2) group.add(makeInstanced(part, agents.length, "ambient-traffic-lod2", agents));
+  // One plain body past the point where trim and glass can be seen. Hidden while detail levels are off.
+  const { geometry, material } = fallback;
+  const far = makeInstanced({ geometry, material: material as THREE.Material, tintable: true }, agents.length, "ambient-traffic-far", agents);
+  far.visible = false;
+  group.add(far);
   group.userData.sedan = {
     facing: kit.facing,
     scale: kit.scale,
@@ -358,6 +366,7 @@ export function buildTraffic(
       mesh!.setColorAt(index, color);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.userData.agentColors = (mesh.instanceColor!.array as Float32Array).slice();
     group.add(mesh);
     const host = group;
     const fallback = mesh;
@@ -369,15 +378,74 @@ export function buildTraffic(
   return { agents, mesh, group };
 }
 
+const CAR_CUTS = [70, 240, 0];
+const cuts = [0, 0, 0];
+const matrix = new THREE.Matrix4();
+
+function restoreColors(mesh: THREE.InstancedMesh, count: number): void {
+  (mesh.instanceColor!.array as Float32Array).set(mesh.userData.agentColors as Float32Array);
+  upload(mesh.instanceColor!, count);
+}
+
+/** Packs each car into the one level that draws it, and leaves distant cars out. */
+function sortTraffic(
+  agents: TrafficAgent[],
+  mesh: THREE.InstancedMesh,
+  dt: number,
+  cam: THREE.Vector3,
+  { range, scale }: Detail,
+): void {
+  const items = (mesh.parent?.children ?? [mesh]) as THREE.InstancedMesh[];
+  const loaded = items.length > 1;
+  mesh.userData.sorted = true;
+  for (let i = 0; i < 3; i++) cuts[i] = i === 2 ? range : Math.min(range, CAR_CUTS[i]! * scale);
+  for (const item of items) item.count = 0;
+  for (let index = 0; index < agents.length; index++) {
+    const agent = agents[index]!;
+    agent.distance = (agent.distance + agent.speed * dt) % Math.max(8, agent.length);
+    const sample = samplePolyline(agent.pts, agent.distance);
+    if (!sample) continue;
+    const lane = agent.lane ?? 2.2;
+    matrix.makeRotationY(sample.yaw);
+    matrix.setPosition(sample.x + Math.cos(sample.yaw) * lane, 0.035, sample.z - Math.sin(sample.yaw) * lane);
+    const at = matrix.elements;
+    const level = agent.level = selectLevel(Math.hypot(at[12]! - cam.x, at[13]! - cam.y, at[14]! - cam.z), cuts, agent.level);
+    if (level === cuts.length) continue;
+    const wanted = level === 0 ? "lod1" : level === 1 ? "lod2" : "far";
+    for (const item of items) {
+      if (loaded ? item.userData.lod !== wanted : item !== mesh) continue;
+      const slot = item.count++;
+      item.setMatrixAt(slot, matrix);
+      const colors = item.userData.agentColors as Float32Array | undefined;
+      if (colors) item.instanceColor!.setXYZ(slot, colors[index * 3]!, colors[index * 3 + 1]!, colors[index * 3 + 2]!);
+    }
+  }
+  for (const item of items) finishPacked(item);
+}
+
 export function updateTraffic(
   agents: TrafficAgent[],
   mesh: THREE.InstancedMesh | null,
   dt: number,
   camera?: THREE.Camera,
+  detail: Detail | null = null,
 ): void {
   if (!mesh) return;
+  if (detail && camera) {
+    sortTraffic(agents, mesh, dt, camera.position, detail);
+    return;
+  }
   const dummy = new THREE.Object3D();
   const meshes = trafficMeshes(mesh);
+  const sorted = Boolean(mesh.userData.sorted);
+  mesh.userData.sorted = false;
+  if (sorted) {
+    for (const item of meshes) {
+      item.visible = item.userData.lod !== "far" && (item !== mesh || meshes.length === 1);
+      item.count = agents.length;
+      if (item === mesh) restoreColors(item, agents.length);
+    }
+  }
   const cam = camera?.position;
   // Each level of detail holds only the cars it draws, packed from the front.
   const packed = new Map<THREE.InstancedMesh, number>();
@@ -401,17 +469,20 @@ export function updateTraffic(
     const near = !cam || Math.hypot(dummy.position.x - cam.x, dummy.position.z - cam.z) < LOD_DISTANCE;
     for (const item of meshes) {
       if (!item.visible && item.name === "ambient-traffic") continue;
+      if (item.userData.lod === "far") continue;
       const lod = item.userData.lod as string | undefined;
       if (!lod) item.setMatrixAt(index, dummy.matrix);
       else if ((lod === "lod1") === near) place(item, index, dummy.matrix);
     }
   });
   for (const item of meshes) {
+    if (sorted) item.instanceMatrix.clearUpdateRanges();
     item.instanceMatrix.needsUpdate = true;
     // The cars move, so the bounds used for culling have to follow them.
     item.boundingSphere = null;
     if (!item.userData.lod) continue;
     item.count = packed.get(item) ?? 0;
+    if (sorted) item.instanceColor?.clearUpdateRanges();
     if (item.instanceColor) item.instanceColor.needsUpdate = true;
   }
 }

@@ -128,6 +128,11 @@ export class EmitterBoost {
     if (!this.scene) return;
     const lamps = this.scene.getObjectByName("street-lamps") as THREE.InstancedMesh | undefined;
     if (!lamps || typeof lamps.getMatrixAt !== "function") return;
+    // The street lamp module draws its own lit lenses at these positions.
+    if (lamps.userData.lampCores === false) {
+      for (const core of this.lampCores) core.visible = false;
+      return;
+    }
     if (!this.lampMaterial) {
       this.lampMaterial = new THREE.MeshBasicMaterial({
         color: new THREE.Color(4.8, 3.6, 1.8),
