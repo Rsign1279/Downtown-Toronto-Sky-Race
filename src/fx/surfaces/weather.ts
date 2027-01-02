@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { getNoiseGlsl } from "./noise.glsl";
-import { MASK_GLSL_PUDDLE, MASK_GLSL_ICE, MASK_GLSL_SNOW } from "./masks";
+import { MASK_GLSL_PUDDLE, MASK_GLSL_SNOW } from "./masks";
 import { clamp01 } from "./noise";
 import { createNamedOverlayGeometry, markContactOverlay } from "./overlayGeom";
 import type { SurfacesContext, SurfacesFrameState, SurfacesQuality } from "./types";
@@ -89,7 +89,6 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
       ${getNoiseGlsl(quality)}
       ${MASK_GLSL_SNOW}
       ${MASK_GLSL_PUDDLE}
-      ${MASK_GLSL_ICE}
       uniform float uWetness;
       uniform float uSnowCover;
       uniform float uTime;
@@ -105,10 +104,9 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         if (uSnowCover > 0.08) {
           float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, 9.0);
           float wheel = smoothstep(0.20, 0.52, path);
+          // Wheel paths stay slush and dark asphalt. Ice gloss is added later
+          // by the roughness overlay, so ice must not punch white holes here.
           float factor = mix(0.24, 0.07, wheel) * mix(1.0, 0.96, uSnowCover);
-          // Ice keeps more of the packed surface so a later gloss can read.
-          float ice = surfIcePatchMask(vWorldPos.xz, uSnowCover, uWetness, 3, 0.0);
-          factor = mix(factor, max(factor, 0.90), smoothstep(0.34, 0.56, ice));
           gl_FragColor = vec4(vec3(factor), 1.0);
           return;
         }
