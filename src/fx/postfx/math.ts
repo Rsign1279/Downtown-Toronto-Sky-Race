@@ -69,7 +69,7 @@ export function targetExposure(avgLuma: number, key = 0.18): number {
 
 /** Limits for eye adaptation. Night may not be lifted until it reads like day. */
 export function exposureTune(time: TimeOfDay): { key: number; min: number; max: number } {
-  if (time === "night") return { key: 0.16, min: 0.6, max: 1 };
+  if (time === "night") return { key: 0.14, min: 0.55, max: 0.85 };
   if (time === "dusk") return { key: 0.17, min: 0.7, max: 1.35 };
   return { key: 0.18, min: 0.7, max: 1.72 };
 }
@@ -203,7 +203,7 @@ export function gradeFor(time: TimeOfDay, weather: Weather, look: GradeLook): Gr
   let params: GradeParams;
   if (night) {
     params = {
-      lift: [0.018, 0.028, 0.048],
+      lift: [0.002, 0.004, 0.009],
       gamma: [1.02, 1.0, 0.96],
       gain: [0.9, 0.96, 1.1],
       saturation: 0.98,
