@@ -119,18 +119,18 @@ function snowLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shade
         float walk = 1.0 - uRoad;
         float settle = smoothstep(0.22, 0.88, upFacing) * mix(1.0, 1.0, walk);
         float mask = surfSnowMask(vWorldPos, uSnowCover, int(uOctaves), uSeed) * settle;
-        mask *= mix(1.0, 0.18, uRoad);
+        mask *= mix(1.0, 0.10, uRoad);
         float breakup = surfFbmSeeded(vWorldPos.xz * 0.28, 3, uSeed + 41.0);
         mask *= mix(0.88, 1.0, breakup);
         float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, uSeed + 63.0);
         float wheel = smoothstep(0.22, 0.58, path);
-        mask *= mix(1.0, mix(0.55, 0.06, wheel), uRoad);
+        mask *= mix(1.0, mix(0.28, 0.04, wheel), uRoad);
         if (mask < 0.04) discard;
         float grain = surfFbmSeeded(vWorldPos.xz * 1.4, 2, uSeed + 17.0);
         vec3 snowColor = mix(vec3(0.82, 0.86, 0.91), vec3(0.96, 0.97, 0.99), grain);
-        vec3 slushColor = mix(vec3(0.42, 0.44, 0.46), vec3(0.58, 0.60, 0.62), grain);
-        vec3 color = mix(mix(snowColor, vec3(0.94, 0.96, 0.98), walk), slushColor, uRoad * wheel);
-        float alpha = mix(min(1.0, mask + 0.35), mask * 0.18, uRoad);
+        vec3 slushColor = mix(vec3(0.34, 0.36, 0.38), vec3(0.48, 0.50, 0.52), grain);
+        vec3 color = mix(mix(snowColor, vec3(0.94, 0.96, 0.98), walk), slushColor, uRoad);
+        float alpha = mix(min(1.0, mask + 0.35), mask * 0.10, uRoad);
         gl_FragColor = vec4(color, alpha);
       }
     `,
@@ -141,7 +141,7 @@ function wetLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shader
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    // Multiply after the reflection pass so wet film darkens albedo.
+    // Multiply before the reflection pass so wet film darkens albedo.
     // Shine stays in the reflected highlights, not in a lifted base colour.
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
@@ -180,7 +180,7 @@ function wetLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shader
         float wetAmount = smoothstep(0.08, 0.28, uWetness) * damp;
         // Wet film darkens albedo and still leaves reflection contrast.
         // Puddle centres take the stronger multiply so leftover blobs stay dark.
-        float roadFactor = mix(0.54, 0.40, smoothstep(0.34, 0.78, puddle));
+        float roadFactor = mix(0.40, 0.28, smoothstep(0.34, 0.78, puddle));
         float walkFactor = mix(0.40, 0.50, smoothstep(0.34, 0.78, puddle));
         float factor = mix(walkFactor, roadFactor, uRoad);
         factor = mix(1.0, factor, wetAmount);
@@ -214,8 +214,10 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
   wetWalkMesh.position.y = 0.062;
   snowRoadMesh.renderOrder = 104;
   snowWalkMesh.renderOrder = 104;
-  wetRoadMesh.renderOrder = 112;
-  wetWalkMesh.renderOrder = 112;
+  // Darken wet albedo before the planar reflection pass. Drawing the multiply
+  // after reflections scaled the wet-road highlight delta below the contrast bar.
+  wetRoadMesh.renderOrder = -2;
+  wetWalkMesh.renderOrder = -2;
   snowRoadMesh.name = "surfaces-layer-snow-road";
   snowWalkMesh.name = "surfaces-layer-snow-walk";
   wetRoadMesh.name = "surfaces-layer-wet-road";
