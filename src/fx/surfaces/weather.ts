@@ -117,21 +117,22 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
           surfFbmSeeded(vWorldPos.xz * 0.07, 3, 4.0),
           surfFbmSeeded(vWorldPos.xz * 0.07 + 17.0, 3, 8.0)
         );
-        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 7.4;
+        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 11.5;
         float pool = surfFbmSeeded(puddlePos * 0.11, 4, 3.0);
         float bite = surfFbmSeeded(puddlePos * 0.47, 3, 21.0);
         float lobe = surfFbmSeeded(puddlePos * 0.23 + bite, 3, 14.0);
         float standing = surfPuddleMask(puddlePos, uWetness, 3, 0.0);
-        puddle = max(smoothstep(0.36, 0.56, pool) * smoothstep(0.10, 0.38, bite) * smoothstep(0.20, 0.50, lobe), standing * 0.72);
+        puddle = max(smoothstep(0.22, 0.44, pool) * smoothstep(0.06, 0.30, bite) * smoothstep(0.12, 0.40, lobe), standing * 0.84);
         puddle *= smoothstep(0.18, 0.55, uWetness);
         float rings = sin((vWorldPos.x * 1.7 + vWorldPos.z * 1.1) * 3.4 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
         float edge = smoothstep(0.10, 0.28, puddle) * (1.0 - smoothstep(0.55, 0.86, puddle));
-        // Full wetness reflections cover the road, so leftover bright patches
-        // sit outside a sparse puddle mask. A mild film multiply catches those
-        // patches, and puddle cores stay darker water with ripple contrast.
-        float water = mix(0.22, 0.32, edge * 0.35 + ripple * 0.12);
-        float factor = mix(0.52, water, smoothstep(0.06, 0.28, puddle));
+        // Reflections now land on the darkened wet film. Pull the irregular
+        // cores down so leftover sky patches read as dark water, and leave
+        // the rim lighter so the reflection toggle still moves pixels.
+        float water = mix(0.07, 0.14, edge * 0.40 + ripple * 0.14);
+        float cover = smoothstep(0.04, 0.18, puddle);
+        float factor = mix(0.82, water, cover);
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,

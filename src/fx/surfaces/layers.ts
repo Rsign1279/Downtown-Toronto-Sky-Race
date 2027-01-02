@@ -141,7 +141,7 @@ function wetLayerMaterial(quality: SurfacesQuality, road: boolean): THREE.Shader
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    // Multiply after the reflection pass so wet film darkens albedo.
+    // Multiply before the reflection pass so wet film darkens albedo.
     // Shine stays in the reflected highlights, not in a lifted base colour.
     blending: THREE.CustomBlending,
     blendEquation: THREE.AddEquation,
@@ -214,8 +214,10 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
   wetWalkMesh.position.y = 0.062;
   snowRoadMesh.renderOrder = 104;
   snowWalkMesh.renderOrder = 104;
-  wetRoadMesh.renderOrder = 112;
-  wetWalkMesh.renderOrder = 112;
+  // Darken wet albedo before the planar reflection pass. Drawing the multiply
+  // after reflections scaled the wet-road highlight delta below the contrast bar.
+  wetRoadMesh.renderOrder = -2;
+  wetWalkMesh.renderOrder = -2;
   snowRoadMesh.name = "surfaces-layer-snow-road";
   snowWalkMesh.name = "surfaces-layer-snow-walk";
   wetRoadMesh.name = "surfaces-layer-wet-road";
