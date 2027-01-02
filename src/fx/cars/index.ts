@@ -466,6 +466,8 @@ export function createModule(ctx: FxContext): CarsModule {
     for (const entry of entries) {
       entry.root.visible = toggles.bodies;
       for (const { mesh, mask } of entry.base) mesh.layers.mask = toggles.bodies ? 0 : mask;
+      // Tag layered paint immediately so surfaces.update() does not clone freshly swapped car meshes before cars.update() runs.
+      if (entry.procedural) syncMeshes(entry);
     }
   }
 

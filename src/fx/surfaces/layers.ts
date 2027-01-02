@@ -264,6 +264,8 @@ export function createLayerSystem(ctx: SurfacesContext): LayerSystem {
       if (surface !== "carpaint" && surface !== "carbon") return;
       if (!enabled) return;
       if (mesh.userData.surfacesLayerClone) return;
+      // fx-cars owns layered paint and scratches on its own car meshes; skip them even on the frame before cars.update() re-tags after materials.update().
+      if (mesh.name.startsWith("fx-car-")) return;
       const current = mesh.material;
       const currentList = Array.isArray(current) ? current : [current];
       if (currentList.some((item) => item?.userData?.fxCarLayers || "coat" in item)) return;
