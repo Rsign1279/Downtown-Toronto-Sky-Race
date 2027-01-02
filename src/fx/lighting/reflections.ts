@@ -138,6 +138,16 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
       float hash(vec2 p) {
         return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
       }
+      float valueNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash(i);
+        float b = hash(i + vec2(1.0, 0.0));
+        float c = hash(i + vec2(0.0, 1.0));
+        float d = hash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
       // Haze thickness along a path, the closed form of what the volumetric pass adds up in steps.
       float hazeDepth(float path, float rise) {
         float k = 0.028 * max(rise, 1e-3);
@@ -176,7 +186,13 @@ function makeReflectorMaterial(kind: "water" | "road"): THREE.ShaderMaterial {
         vec3 viewDir = normalize(cameraPosition - vWorld);
         refl = throughHaze(refl, uv, vec3(-viewDir.x, abs(viewDir.y), -viewDir.z));
         float fres = 0.04 + 0.96 * pow(1.0 - clamp(abs(viewDir.y), 0.0, 1.0), 4.0);
-        float puddle = smoothstep(0.22, 0.7, hash(floor(vWorld.xz * 0.28)) * 0.55 + wetness);
+        vec2 warp = vec2(valueNoise(vWorld.xz * 0.031), valueNoise(vWorld.xz * 0.037 + 17.0));
+        vec2 puddlePos = vWorld.xz + (warp - 0.5) * 14.0;
+        vec2 turned = vec2(puddlePos.x * 0.86 - puddlePos.y * 0.51, puddlePos.x * 0.51 + puddlePos.y * 0.86);
+        float sheet = valueNoise(puddlePos * 0.07);
+        float lobe = valueNoise(turned * 0.16 + 5.0);
+        float bite = valueNoise(puddlePos * 0.29 + 11.0);
+        float puddle = mix(0.38, 1.0, smoothstep(0.28, 0.58, sheet * 0.50 + lobe * 0.32 + bite * 0.18)) * smoothstep(0.08, 0.28, wetness);
         float alpha = (water > 0.5 ? mix(0.06, 0.98, fres) : wetness * puddle * mix(0.45, 0.96, fres)) * inside;
         if (alpha < 0.03) discard;
         gl_FragColor = vec4(refl, alpha);

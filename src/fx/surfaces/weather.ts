@@ -114,25 +114,27 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         // Multiply keeps the reflection structure while the puddle stays darker
         // than the surrounding wet film.
         vec2 warp = vec2(
-          surfFbmSeeded(vWorldPos.xz * 0.07, 3, 4.0),
-          surfFbmSeeded(vWorldPos.xz * 0.07 + 17.0, 3, 8.0)
+          surfFbmSeeded(vWorldPos.xz * 0.05, 4, 4.0),
+          surfFbmSeeded(vWorldPos.xz * 0.05 + 17.0, 4, 8.0)
         );
-        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 11.5;
-        float pool = surfFbmSeeded(puddlePos * 0.11, 4, 3.0);
-        float bite = surfFbmSeeded(puddlePos * 0.47, 3, 21.0);
-        float lobe = surfFbmSeeded(puddlePos * 0.23 + bite, 3, 14.0);
+        vec2 puddlePos = vWorldPos.xz + (warp - 0.5) * 16.0;
+        float pool = surfFbmSeeded(puddlePos * 0.09, 4, 3.0);
+        float bite = surfFbmSeeded(puddlePos * 0.41, 3, 21.0);
+        float lobe = surfFbmSeeded(puddlePos * 0.19 + bite, 3, 14.0);
         float standing = surfPuddleMask(puddlePos, uWetness, 3, 0.0);
-        puddle = max(smoothstep(0.22, 0.44, pool) * smoothstep(0.06, 0.30, bite) * smoothstep(0.12, 0.40, lobe), standing * 0.84);
+        puddle = max(smoothstep(0.18, 0.42, pool) * smoothstep(0.04, 0.28, bite) * smoothstep(0.10, 0.38, lobe), standing * 0.84);
         puddle *= smoothstep(0.18, 0.55, uWetness);
-        float rings = sin((vWorldPos.x * 1.7 + vWorldPos.z * 1.1) * 3.4 + uTime * 2.4);
+        float rings = sin((puddlePos.x * 1.7 + puddlePos.y * 1.1) * 3.4 + uTime * 2.4);
         float ripple = puddle * uRipple * (0.5 + 0.5 * rings);
         float edge = smoothstep(0.10, 0.28, puddle) * (1.0 - smoothstep(0.55, 0.86, puddle));
-        // Reflections now land on the darkened wet film. Pull the irregular
-        // cores down so leftover sky patches read as dark water, and leave
-        // the rim lighter so the reflection toggle still moves pixels.
+        // The lighting reflection mask is a 0.28 m cell grid. An irregular
+        // wet-film multiply breaks those diamonds so leftover sky patches
+        // read as dark water, while the rim stays lighter for the toggle.
+        float filmNoise = surfFbmSeeded(puddlePos * 0.16, 3, 11.0);
+        float film = mix(0.54, 0.70, filmNoise);
         float water = mix(0.07, 0.14, edge * 0.40 + ripple * 0.14);
         float cover = smoothstep(0.04, 0.18, puddle);
-        float factor = mix(0.82, water, cover);
+        float factor = mix(film, water, cover);
         gl_FragColor = vec4(vec3(factor), 1.0);
       }
     `,
