@@ -322,8 +322,17 @@ export function applyGradeRgb(
     };
     return [response(rr), response(gg), response(bb)];
   }
-  // Contrast pivots around linear middle gray (0.18) so dark asphalt and shadows are not crushed below zero.
-  const contrast = (c: number) => 0.18 * Math.pow(Math.max(c, 0) / 0.18, params.contrast);
+  // Contrast keeps the original pivot at 0.5 from the lower midtones up, so highlights stay
+  // separated from the paint around them. Below the knee a power toe carries shadows down to
+  // black instead of letting the straight line cross below zero and crush them.
+  const knee = 0.12;
+  const line = (c: number) => (c - 0.5) * params.contrast + 0.5;
+  const contrast = (c: number) => {
+    const x = Math.max(c, 0);
+    if (x >= knee) return line(x);
+    const atKnee = line(knee);
+    return atKnee > 0 ? atKnee * Math.pow(x / knee, 0.8) : 0.18 * Math.pow(x / 0.18, params.contrast);
+  };
   const shoulder = (c: number) => {
     const x = contrast(c);
     return x < 0.82 ? x : 0.82 + (1 - Math.exp(-(x - 0.82) * 2.4)) * 0.18;
