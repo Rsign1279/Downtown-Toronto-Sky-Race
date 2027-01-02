@@ -104,9 +104,10 @@ export function createWeatherPolishSystem(ctx: SurfacesContext): WeatherPolishSy
         if (uSnowCover > 0.08) {
           float path = surfFbmSeeded(vWorldPos.xz * vec2(0.42, 0.05), 2, 9.0);
           float wheel = smoothstep(0.20, 0.52, path);
-          // Wheel paths stay slush and dark asphalt. Ice gloss is added later
-          // by the roughness overlay, so ice must not punch white holes here.
-          float factor = mix(0.24, 0.07, wheel) * mix(1.0, 0.96, uSnowCover);
+          // The driving lane stays grey slush and dark asphalt, including the
+          // near chase road. Ice gloss is added later by the roughness overlay.
+          // The polish mesh sits 6.8 cm up, so road height cannot gate curbs.
+          float factor = mix(0.13, 0.05, wheel) * mix(1.0, 0.96, uSnowCover);
           gl_FragColor = vec4(vec3(factor), 1.0);
           return;
         }
