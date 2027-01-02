@@ -259,6 +259,8 @@ export function createReflections(ctx: LightingContext): FeatureRuntime {
       mesh.name = "lighting-road-reflector";
       mesh.userData.kind = "road";
       mesh.userData.surface = "asphalt";
+      // Draw after the wet-road albedo darken pass (renderOrder 112) so specular reflections sit on top of wet asphalt.
+      mesh.renderOrder = 115;
       overlays.add(mesh);
     }
   };
